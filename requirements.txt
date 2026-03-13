@@ -1,0 +1,12 @@
+pandas
+matplotlib
+seaborn
+python-docx
+xlsxwriter
+dash>=2.4.0
+plotly
+aiohttp
+understat
+requests
+apscheduler
+python-dotenv
