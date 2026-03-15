@@ -46,6 +46,8 @@ LEAGUE_DISPLAY_NAMES = {
     "premier_league": "Premier League",
     "la_liga":        "La Liga",
     "bundesliga":     "Bundesliga",
+    "serie_a":        "Serie A",
+    "ligue_1":        "Ligue 1",
 }
 
 # per-theme league accent colours  (study-guide palette)
@@ -54,11 +56,15 @@ LEAGUE_COLORS = {
         "Premier League": "#00d4ff",   # cyan
         "La Liga":        "#f59e0b",   # amber
         "Bundesliga":     "#ef4444",   # danger red
+        "Serie A":        "#34d399",   # emerald
+        "Ligue 1":        "#a78bfa",   # violet
     },
     "light": {
         "Premier League": "#0891b2",   # dark cyan
         "La Liga":        "#d97706",   # dark amber
         "Bundesliga":     "#dc2626",   # dark red
+        "Serie A":        "#059669",   # dark emerald
+        "Ligue 1":        "#7c3aed",   # dark violet
     },
 }
 
@@ -152,10 +158,18 @@ class DataStore:
     def _load_from_db(self):
         with self._lock:
             self._conn.execute("DROP TABLE IF EXISTS players")
+            self._conn.execute("DROP TABLE IF EXISTS player_shots")
             src = sqlite3.connect(PERSISTENT_DB)
             df  = pd.read_sql_query("SELECT * FROM players", src)
-            src.close()
             df.to_sql("players", self._conn, if_exists="replace", index=False)
+            # Load shot-level data if available
+            try:
+                shots = pd.read_sql_query("SELECT * FROM player_shots", src)
+                shots.to_sql("player_shots", self._conn, if_exists="replace", index=False)
+                log.info("Loaded %d shot records from data.db", len(shots))
+            except Exception:
+                pass  # table may not exist yet
+            src.close()
             self._create_indexes()
             self._db_mtime = os.path.getmtime(PERSISTENT_DB)
             log.info("Loaded %d rows from data.db", len(df))
@@ -166,8 +180,12 @@ class DataStore:
             "CREATE INDEX IF NOT EXISTS idx_pos    ON players(Pos)",
             "CREATE INDEX IF NOT EXISTS idx_league ON players(League)",
             "CREATE INDEX IF NOT EXISTS idx_squad  ON players(Squad)",
+            "CREATE INDEX IF NOT EXISTS idx_shots_pid ON player_shots(player_id)",
         ]:
-            c.execute(sql)
+            try:
+                c.execute(sql)
+            except Exception:
+                pass
         self._conn.commit()
 
     def refresh_if_stale(self):
@@ -178,11 +196,31 @@ class DataStore:
             log.info("data.db updated — reloading…")
             self._load_from_db()
 
-    def query_forwards(self, leagues=None, club=None,
-                       min_shots=0, min_minutes=0) -> pd.DataFrame:
+    def query_players(self, positions=None, leagues=None, club=None,
+                      min_shots=0, min_minutes=0) -> pd.DataFrame:
+        """Query players by position(s), leagues, club, and min thresholds.
+        positions: list of single-letter codes, e.g. ['F'], ['F','M','D'].
+                   GK is always excluded.  Defaults to ['F'] (forwards).
+        """
+        positions = positions or ["F"]
+        # Build position clause: match any of the requested positions
+        pos_parts = []
+        for p in positions:
+            p = p.strip().upper()
+            if p == "GK":
+                continue  # never include goalkeepers
+            pos_parts.append(f"Pos = '{p}'")
+            pos_parts.append(f"Pos LIKE '{p} %'")
+            pos_parts.append(f"Pos LIKE '% {p} %'")
+            pos_parts.append(f"Pos LIKE '% {p}'")
+        if not pos_parts:
+            pos_parts = ["1=0"]  # no valid positions → empty result
+        pos_clause = "(" + " OR ".join(pos_parts) + ")"
+        # Always exclude pure goalkeepers
+        gk_exclude = "Pos NOT LIKE '%GK%'"
+
         clauses = [
-            "(Pos LIKE '%FW%' OR Pos='F' OR Pos LIKE 'F %' "
-            " OR Pos LIKE '% F %' OR Pos LIKE '% F')",
+            pos_clause, gk_exclude,
             "xG IS NOT NULL", "Sh IS NOT NULL", "Gls IS NOT NULL",
             f"Sh > {int(min_shots)}",
         ]
@@ -196,10 +234,14 @@ class DataStore:
         if club:
             clauses.append("Squad LIKE ?")
             params.append(f"%{club}%")
-        sql = (f"SELECT * FROM players WHERE {clauses[0]}"
-               f" AND {' AND '.join(clauses[1:])}")
+        sql = "SELECT * FROM players WHERE " + " AND ".join(clauses)
         with self._lock:
             return pd.read_sql_query(sql, self._conn, params=params)
+
+    # Backward-compatible alias
+    def query_forwards(self, **kw) -> pd.DataFrame:
+        kw.setdefault("positions", ["F"])
+        return self.query_players(**kw)
 
     def all_leagues(self) -> list[str]:
         try:
@@ -223,6 +265,28 @@ class DataStore:
         except Exception:
             return []
 
+    def player_shots(self, player_name: str) -> list[dict]:
+        """Get shot-level data for a specific player (for shot map)."""
+        try:
+            with self._lock:
+                # Get player's Understat ID
+                row = self._conn.execute(
+                    "SELECT _us_id FROM players WHERE Player = ? LIMIT 1",
+                    (player_name,)
+                ).fetchone()
+                if not row or not row[0]:
+                    return []
+                us_id = row[0]
+                df = pd.read_sql_query(
+                    "SELECT x, y, xG, outcome, on_target, minute, situation, "
+                    "shot_type, date FROM player_shots WHERE player_id = ?",
+                    self._conn, params=[us_id],
+                )
+                return df.to_dict("records") if not df.empty else []
+        except Exception as e:
+            log.warning("Failed to load shots for %s: %s", player_name, e)
+            return []
+
     def has_data(self) -> bool:
         try:
             return self._conn.execute(
@@ -239,12 +303,107 @@ class DataStore:
             return None
 
 
-# ─── Efficiency calculations ──────────────────────────────────────────────────
+# ─── FES (Finishing Efficiency Score) — composite metric ─────────────────────
+#
+# FES = 0.35×WGP + 0.25×SSQ + 0.25×CE + 0.15×BCC
+#
+# Components (uses real SoT/BC/BCM when available, otherwise approximations):
+#   WGP  = Goal overperformance weighted by shot difficulty
+#   SSQ  = Shot selection quality (xG/shot × SoT% or conversion rate)
+#   CE   = Conversion efficiency relative to league average
+#   BCC  = Big-chance conversion rate (or np:G-xG proxy)
+# ─────────────────────────────────────────────────────────────────────────────
+
+W_WGP = 0.35
+W_SSQ = 0.25
+W_CE  = 0.25
+W_BCC = 0.15
+
+
+def _safe_div(a, b, default=0.0):
+    return a / b if b and b != 0 else default
 
 
 def calculate_efficiency(df: pd.DataFrame) -> pd.DataFrame:
+    """Compute the composite FES for each player.
+
+    Uses real shot-level data (SoT, BC, BCM) when available from
+    the enriched database, otherwise falls back to approximations.
+    """
     df = df.copy()
-    df["Finishing Efficiency"] = (df["Gls"] - df["xG"]) + (df["xG"] / df["Sh"])
+
+    has_sot = "SoT" in df.columns and df["SoT"].notna().sum() > len(df) * 0.3
+    has_bc  = "BC"  in df.columns and df["BC"].notna().sum()  > len(df) * 0.3
+
+    # ── Derived columns (safe against 0 / NaN) ─────────────────────────
+    df["_xg_per_sh"] = df.apply(lambda r: _safe_div(r["xG"], r["Sh"]), axis=1)
+    df["_g_per_sh"]  = df.apply(lambda r: _safe_div(r["Gls"], r["Sh"]), axis=1)
+    df["_g_minus_xg"] = df["Gls"] - df["xG"]
+    df["_np_g_minus_xg"] = df.get("np:G-xG", df["_g_minus_xg"])
+
+    if has_sot:
+        df["_sot_pct"] = df.apply(
+            lambda r: _safe_div(r["SoT"], r["Sh"]) if pd.notna(r["SoT"]) else _safe_div(r["Gls"], r["Sh"]),
+            axis=1)
+    else:
+        df["_sot_pct"] = df["_g_per_sh"]   # fallback
+
+    # ── League-average conversion rate (for CE adjustment) ─────────────
+    league_avg_cr = df.groupby("League")["_g_per_sh"].transform("mean")
+    league_avg_cr = league_avg_cr.replace(0, 0.001)  # avoid div/0
+
+    # ── Component 1: WGP — Weighted Goal Performance ───────────────────
+    #   Goal overperformance (G − xG) scaled by inverse shot difficulty.
+    #   Players who score from hard chances (low xG/Sh) get a boost.
+    shot_difficulty_boost = 1 + (1 - df["_xg_per_sh"].clip(0, 1))
+    df["WGP"] = df["_g_minus_xg"] * shot_difficulty_boost
+
+    # ── Component 2: SSQ — Shot Selection Quality ──────────────────────
+    #   xG per shot × shot accuracy (SoT% when available, else G/Sh).
+    df["SSQ"] = df["_xg_per_sh"] * df["_sot_pct"]
+
+    # ── Component 3: CE — Conversion Efficiency ────────────────────────
+    #   Conversion rate adjusted relative to league average.
+    df["CE"] = df["_g_per_sh"] * (1 + (df["_g_per_sh"] - league_avg_cr) / league_avg_cr)
+
+    # ── Component 4: BCC — Big Chance Conversion ──────────────────────
+    if has_bc:
+        # Real data: BC_Goals / BC (how many big chances converted)
+        # Penalised by BCM ratio
+        df["BCC"] = df.apply(lambda r:
+            _safe_div(r.get("BC_Goals", 0), r.get("BC", 0))
+            * (1 - 0.5 * _safe_div(r.get("BCM", 0), max(r.get("BC", 1), 1)))
+            if pd.notna(r.get("BC")) and r.get("BC", 0) > 0
+            else _safe_div(r.get("np:G-xG", r["Gls"] - r["xG"]), max(r["Games"], 1)),
+            axis=1)
+    else:
+        # Fallback: np:G-xG per game
+        games_safe = df["Games"].clip(lower=1)
+        df["BCC"] = df["_np_g_minus_xg"] / games_safe
+
+    # ── Normalise each component to [0, 1] across the dataset ──────────
+    for col in ["WGP", "SSQ", "CE", "BCC"]:
+        cmin, cmax = df[col].min(), df[col].max()
+        span = cmax - cmin if cmax != cmin else 1
+        df[col] = (df[col] - cmin) / span
+
+    # ── Composite FES ──────────────────────────────────────────────────
+    df["Finishing Efficiency"] = (
+        W_WGP * df["WGP"]
+        + W_SSQ * df["SSQ"]
+        + W_CE  * df["CE"]
+        + W_BCC * df["BCC"]
+    )
+
+    # Scale to a 0-10 range for readability
+    fe_min = df["Finishing Efficiency"].min()
+    fe_max = df["Finishing Efficiency"].max()
+    fe_span = fe_max - fe_min if fe_max != fe_min else 1
+    df["Finishing Efficiency"] = ((df["Finishing Efficiency"] - fe_min) / fe_span * 10).round(3)
+
+    # Clean up internal columns
+    df.drop(columns=[c for c in df.columns if c.startswith("_")], inplace=True)
+
     return df.sort_values("Finishing Efficiency", ascending=False)
 
 
@@ -256,7 +415,7 @@ def add_rank_and_percentile(df: pd.DataFrame) -> pd.DataFrame:
         (100 * (1 - (df["Rank"] - 1) / (n - 1))).round(1)
         if n > 1 else [100.0] * n
     )
-    df["Finishing Efficiency"] = df["Finishing Efficiency"].round(3)
+    df["Finishing Efficiency"] = df["Finishing Efficiency"].round(2)
     return df
 
 
@@ -272,6 +431,14 @@ store       = DataStore()
 ALL_LEAGUES = store.all_leagues()
 HAS_APIF    = bool(os.environ.get("API_FOOTBALL_KEY", ""))
 DATA_SOURCES = "Understat + API-Football" if HAS_APIF else "Understat"
+
+# Position toggle options (GK excluded entirely)
+POSITION_OPTIONS = [
+    {"label": "Forwards",    "value": "F"},
+    {"label": "Midfielders", "value": "M"},
+    {"label": "Defenders",   "value": "D"},
+]
+DEFAULT_POSITIONS = ["F"]
 
 
 def current_season() -> int:
@@ -311,8 +478,9 @@ _refresh_lock = threading.Lock()
 
 # ─── Dash app ─────────────────────────────────────────────────────────────────
 
-app = Dash(__name__, suppress_callback_exceptions=True, eager_loading=True)
+app = Dash(__name__, suppress_callback_exceptions=True)
 app.title = "Finishing Efficiency"
+server = app.server  # Expose Flask server for gunicorn
 
 # CSS variable injection — all layout colours live here so one class swap
 # on #pw toggles the entire theme without Python rebuilding the layout.
@@ -324,6 +492,7 @@ app.index_string = r"""<!DOCTYPE html>
     {%favicon%}
     {%css%}
     <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/simple-statistics/7.8.3/simple-statistics.min.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&family=IBM+Plex+Mono:wght@400;600&display=swap');
 
@@ -597,6 +766,30 @@ def league_btn_style(league: str, active: bool, theme: str = "dark") -> dict:
     }
 
 
+_POS_COLORS = {"F": "#f59e0b", "M": "#22d3ee", "D": "#34d399"}
+
+def pos_btn_style(pos: str, active: bool, theme: str = "dark") -> dict:
+    color = _POS_COLORS.get(pos, "#00d4ff")
+    base = {
+        "padding": "4px 14px", "borderRadius": "2px",
+        "cursor": "pointer", "fontSize": "10px", "fontWeight": "600",
+        "fontFamily": "'IBM Plex Mono', monospace",
+        "letterSpacing": ".1em", "textTransform": "uppercase",
+        "transition": "all .15s",
+    }
+    if active:
+        return {
+            **base,
+            "backgroundColor": _rgba(color, 0.12), "color": color,
+            "border": f"1px solid {color}",
+        }
+    return {
+        **base,
+        "backgroundColor": "transparent", "color": "var(--text3)",
+        "border": "1px solid var(--border)",
+    }
+
+
 # ─── Layout ───────────────────────────────────────────────────────────────────
 
 app.layout = html.Div(
@@ -717,11 +910,11 @@ app.layout = html.Div(
                                 html.Div(style={"display": "flex", "alignItems": "center",
                                                 "gap": "14px", "flexWrap": "wrap"},
                                          children=[
-                                             html.Span("FINISHING EFFICIENCY",
+                                             html.Span("FINISHING EFFICIENCY SCORE",
                                                        className="mono-badge"),
                                              # Formula - gradient text via CSS class
                                              html.Span(
-                                                 "FE = (Goals − xG) + (xG ÷ Shots)",
+                                                 "FES = 0.35×WGP + 0.25×SSQ + 0.25×CE + 0.15×BCC",
                                                  className="formula-block",
                                              ),
                                          ]),
@@ -755,53 +948,62 @@ app.layout = html.Div(
                                     },
                                     children=[
                                         html.Div([
-                                            html.P("Component 1 · Goals − xG",
+                                            html.P("WGP · Weighted Goal Performance (35%)",
                                                    style={"fontWeight": "600", "color": "#00d4ff",
                                                           "fontSize": "10px", "marginBottom": "6px",
                                                           "textTransform": "uppercase",
                                                           "letterSpacing": "0.8px",
                                                           "fontFamily": "'IBM Plex Mono', monospace"}),
                                             html.P(
-                                                "Measures real-world over- or under-performance "
-                                                "against expected goals. A player who scores "
-                                                "more goals than their xG suggests is beating "
-                                                "the model — either through elite placement "
-                                                "or composure under pressure.",
+                                                "Goal overperformance (Goals − xG) weighted by "
+                                                "shot difficulty. Scoring from hard chances "
+                                                "(low xG/shot) earns a bigger boost than "
+                                                "tapping in easy ones.",
                                                 style={"color": "var(--text2)", "fontSize": "13px",
                                                        "lineHeight": "1.65"},
                                             ),
                                         ]),
                                         html.Div([
-                                            html.P("Component 2 · xG ÷ Shots",
+                                            html.P("SSQ · Shot Selection Quality (25%)",
                                                    style={"fontWeight": "600", "color": "#f59e0b",
                                                           "fontSize": "10px", "marginBottom": "6px",
                                                           "textTransform": "uppercase",
                                                           "letterSpacing": "0.8px",
                                                           "fontFamily": "'IBM Plex Mono', monospace"}),
                                             html.P(
-                                                "Captures average shot quality — how dangerous "
-                                                "each attempt is. High xG/Shot means the player "
-                                                "consistently picks smart positions and takes "
-                                                "high-probability chances, not speculative "
-                                                "long-range efforts.",
+                                                "Average xG per shot multiplied by conversion rate. "
+                                                "Rewards players who pick high-quality chances "
+                                                "AND convert them — not just volume shooters.",
                                                 style={"color": "var(--text2)", "fontSize": "13px",
                                                        "lineHeight": "1.65"},
                                             ),
                                         ]),
                                         html.Div([
-                                            html.P("Interpreting the score",
-                                                   style={"fontWeight": "600", "color": "#10b981",
+                                            html.P("CE · Conversion Efficiency (25%)",
+                                                   style={"fontWeight": "600", "color": "#a78bfa",
                                                           "fontSize": "10px", "marginBottom": "6px",
                                                           "textTransform": "uppercase",
                                                           "letterSpacing": "0.8px",
                                                           "fontFamily": "'IBM Plex Mono', monospace"}),
                                             html.P(
-                                                "Higher FE = more clinical finishing. "
-                                                "Elite forwards (90th+ percentile) combine "
-                                                "goal over-performance with high-quality "
-                                                "shot selection. A score above 2.0 is "
-                                                "exceptional; below 0.5 suggests a cold "
-                                                "streak or poor shot selection.",
+                                                "Goals-per-shot adjusted against the player's "
+                                                "league average. Outperforming your league's "
+                                                "conversion baseline earns a multiplier.",
+                                                style={"color": "var(--text2)", "fontSize": "13px",
+                                                       "lineHeight": "1.65"},
+                                            ),
+                                        ]),
+                                        html.Div([
+                                            html.P("BCC · Clinical Finishing (15%)",
+                                                   style={"fontWeight": "600", "color": "#34d399",
+                                                          "fontSize": "10px", "marginBottom": "6px",
+                                                          "textTransform": "uppercase",
+                                                          "letterSpacing": "0.8px",
+                                                          "fontFamily": "'IBM Plex Mono', monospace"}),
+                                            html.P(
+                                                "Non-penalty goal overperformance normalised by "
+                                                "games played. Positive values indicate clinical "
+                                                "finishing on high-value chances across the season.",
                                                 style={"color": "var(--text2)", "fontSize": "13px",
                                                        "lineHeight": "1.65"},
                                             ),
@@ -843,6 +1045,30 @@ app.layout = html.Div(
                                 ],
                             ),
                             dcc.Store(id="selected-leagues", data=ALL_LEAGUES),
+                        ]),
+
+                        # Position toggles
+                        html.Div([
+                            html.Label("Positions", style={
+                                "display": "block", "marginBottom": "10px",
+                                "fontSize": "9px", "fontWeight": "600",
+                                "color": "var(--text3)", "textTransform": "uppercase",
+                                "letterSpacing": "1.4px",
+                                "fontFamily": "'IBM Plex Mono', monospace",
+                            }),
+                            html.Div(
+                                id="pos-btn-row",
+                                style={"display": "flex", "gap": "6px", "flexWrap": "wrap"},
+                                children=[
+                                    html.Button(
+                                        opt["label"], n_clicks=0,
+                                        id={"type": "pos-btn", "index": opt["value"]},
+                                        style=pos_btn_style(opt["value"], active=(opt["value"] in DEFAULT_POSITIONS)),
+                                    )
+                                    for opt in POSITION_OPTIONS
+                                ],
+                            ),
+                            dcc.Store(id="selected-positions", data=DEFAULT_POSITIONS),
                         ]),
 
                         # Club search
@@ -979,11 +1205,48 @@ app.layout = html.Div(
                     ],
                 ),
 
-                # ── D3 Row 2: xG Performance chart ────────────────────────────
+                # ── D3 Row 2: Efficiency Scatter + Shots vs Goals ──────────────
+                html.Div(
+                    style={
+                        "display": "grid",
+                        "gridTemplateColumns": "1fr 1fr",
+                        "gap": "14px", "marginBottom": "14px",
+                    },
+                    children=[
+                        html.Div(
+                            id="d3-efficiency-scatter",
+                            className="card-hover",
+                            style={**_card_style(), "minHeight": "400px", "overflow": "hidden"},
+                        ),
+                        html.Div(
+                            id="d3-shots-goals",
+                            className="card-hover",
+                            style={**_card_style(), "minHeight": "400px", "overflow": "hidden"},
+                        ),
+                    ],
+                ),
+
+                # ── D3 Row 3: xG Performance chart ────────────────────────────
                 html.Div(
                     id="d3-performance",
                     className="card-hover",
                     style={**_card_style(), "minHeight": "300px",
+                           "overflow": "hidden", "marginBottom": "14px"},
+                ),
+
+                # ── D3 Row 4: Global Ranking Lollipop ─────────────────────────
+                html.Div(
+                    id="d3-global-ranking",
+                    className="card-hover",
+                    style={**_card_style(), "minHeight": "300px",
+                           "overflow": "hidden", "marginBottom": "14px"},
+                ),
+
+                # ── D3 Row 5: League Flow Distribution ───────────────────────
+                html.Div(
+                    id="d3-league-flow",
+                    className="card-hover",
+                    style={**_card_style(), "minHeight": "200px",
                            "overflow": "hidden", "marginBottom": "14px"},
                 ),
 
@@ -1031,6 +1294,73 @@ app.layout = html.Div(
                                           style={"color": "var(--text3)", "fontSize": "12px"}),
                             ],
                         ),
+                        # ── D3 Player Micro Card (renders when player selected) ──
+                        html.Div(
+                            id="d3-player-card",
+                            style={"minHeight": "0", "marginTop": "14px",
+                                   "overflow": "hidden", "transition": "min-height 0.3s"},
+                        ),
+                        # ── FES Radar Chart (renders when player selected) ──
+                        html.Div(
+                            id="d3-radar-chart",
+                            style={"minHeight": "0", "marginTop": "14px",
+                                   "overflow": "hidden"},
+                        ),
+                        # ── Shot Timeline Animation (renders when player selected) ──
+                        html.Div(
+                            id="d3-shot-timeline",
+                            style={"minHeight": "0", "marginTop": "14px",
+                                   "overflow": "hidden"},
+                        ),
+                    ],
+                ),
+
+                # ── Player Comparison ────────────────────────────────────────
+                html.Div(
+                    style=_card_style({"padding": "18px 24px", "marginBottom": "18px"}),
+                    children=[
+                        html.Label("Player Comparison",
+                                   style={"fontSize": "9px", "fontWeight": "700",
+                                          "textTransform": "uppercase",
+                                          "letterSpacing": "2px",
+                                          "color": "var(--accent)",
+                                          "background": "var(--surface2)",
+                                          "padding": "4px 12px",
+                                          "borderRadius": "3px",
+                                          "fontFamily": "'IBM Plex Mono', monospace"}),
+                        html.Div(
+                            style={"display": "flex", "gap": "12px", "marginTop": "12px",
+                                   "flexWrap": "wrap", "alignItems": "center"},
+                            children=[
+                                dcc.Dropdown(
+                                    id="compare-player-a",
+                                    options=[{"label": p, "value": p}
+                                             for p in store.all_players()],
+                                    placeholder="Player A…",
+                                    clearable=True, className="dark-dd",
+                                    style={"flex": "1", "fontSize": "13px",
+                                           "minWidth": "200px"},
+                                ),
+                                html.Span("vs",
+                                          style={"color": "var(--text3)",
+                                                 "fontSize": "14px",
+                                                 "fontWeight": "800"}),
+                                dcc.Dropdown(
+                                    id="compare-player-b",
+                                    options=[{"label": p, "value": p}
+                                             for p in store.all_players()],
+                                    placeholder="Player B…",
+                                    clearable=True, className="dark-dd",
+                                    style={"flex": "1", "fontSize": "13px",
+                                           "minWidth": "200px"},
+                                ),
+                            ],
+                        ),
+                        html.Div(
+                            id="d3-comparison",
+                            style={"minHeight": "0", "marginTop": "14px",
+                                   "overflow": "hidden"},
+                        ),
                     ],
                 ),
 
@@ -1042,7 +1372,7 @@ app.layout = html.Div(
                             style={"display": "flex", "justifyContent": "space-between",
                                    "alignItems": "center", "marginBottom": "16px"},
                             children=[
-                                html.H3("Ranked Forwards",
+                                html.H3("Ranked Players",
                                         style={"margin": "0", "fontSize": "15px",
                                                "fontWeight": "800", "color": "var(--text)",
                                                "fontFamily": "'Syne', sans-serif",
@@ -1128,6 +1458,13 @@ app.layout = html.Div(
         dcc.Store(id="d3-click-store"),          # D3 click → modal
         dcc.Store(id="d3-render-dummy"),         # dummy output for D3 render callback
         dcc.Store(id="d3-theme-dummy"),          # dummy output for theme-change re-render
+        dcc.Store(id="d3-card-dummy"),           # dummy output for player card render
+        dcc.Store(id="d3-shot-data"),            # shot map data for selected player
+        dcc.Store(id="compare-shot-data-a"),     # shots for comparison player A
+        dcc.Store(id="compare-shot-data-b"),     # shots for comparison player B
+        dcc.Store(id="d3-compare-dummy"),         # dummy output for comparison render
+        dcc.Store(id="d3-radar-dummy"),           # dummy output for radar render
+        dcc.Store(id="d3-timeline-dummy"),        # dummy output for timeline render
         # Hidden button for Dash < 2.9 fallback click routing
         html.Button(id="_d3-click-trigger", n_clicks=0,
                     style={"display": "none"}),
@@ -1235,6 +1572,120 @@ clientside_callback(
     prevent_initial_call=True,
 )
 
+# ── Fetch shot data for selected player (server-side) ─────────────────────
+@app.callback(
+    Output("d3-shot-data", "data"),
+    Input("player-search",  "value"),
+    Input("d3-click-store", "data"),
+    prevent_initial_call=True,
+)
+def fetch_player_shots(search_name, d3_click):
+    triggered = ctx.triggered_id
+    player_name = None
+    if triggered == "player-search":
+        player_name = search_name
+    elif triggered == "d3-click-store" and d3_click:
+        player_name = d3_click.get("Player") if isinstance(d3_click, dict) else None
+    log.info("fetch_player_shots: triggered=%s, player=%s", triggered, player_name)
+    if not player_name:
+        return None
+    shots = store.player_shots(player_name)
+    log.info("fetch_player_shots: got %d shots", len(shots) if shots else 0)
+    return shots if shots else None
+
+
+# ── D3: render player micro card + radar + timeline when player is selected ──
+clientside_callback(
+    """
+    function(playerName, shotData, d3Click, chartData, theme) {
+        var name = playerName;
+        if (!name && d3Click && d3Click.Player) { name = d3Click.Player; }
+        if (!name || !chartData || !chartData.players) {
+            var el = document.getElementById('d3-player-card');
+            if (el) { el.innerHTML = ''; el.style.minHeight = '0'; }
+            var r = document.getElementById('d3-radar-chart');
+            if (r) { r.innerHTML = ''; r.style.minHeight = '0'; }
+            var tl = document.getElementById('d3-shot-timeline');
+            if (tl) { tl.innerHTML = ''; tl.style.minHeight = '0'; }
+            return window.dash_clientside.no_update;
+        }
+        var players = chartData.players;
+        var found = null;
+        for (var i = 0; i < players.length; i++) {
+            if (players[i].Player === name) { found = players[i]; break; }
+        }
+        if (found && window._FE) {
+            var el = document.getElementById('d3-player-card');
+            if (el) el.style.minHeight = '220px';
+            if (window._FE.renderPlayerCard) {
+                window._FE.renderPlayerCard('d3-player-card', found, players, theme || 'dark', shotData);
+            }
+            if (window._FE.renderRadar) {
+                window._FE.renderRadar('d3-radar-chart', found, players, theme || 'dark');
+            }
+            if (window._FE.renderShotTimeline && shotData) {
+                window._FE.renderShotTimeline('d3-shot-timeline', shotData, found, theme || 'dark');
+            }
+        }
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("d3-card-dummy",   "data"),
+    Input("player-search",    "value"),
+    Input("d3-shot-data",     "data"),
+    Input("d3-click-store",   "data"),
+    State("d3-chart-store",   "data"),
+    State("theme-store",      "data"),
+    prevent_initial_call=True,
+)
+
+
+# ── Fetch shot data for comparison players (server-side) ──────────────────
+@app.callback(
+    Output("compare-shot-data-a", "data"),
+    Output("compare-shot-data-b", "data"),
+    Input("compare-player-a", "value"),
+    Input("compare-player-b", "value"),
+    prevent_initial_call=True,
+)
+def fetch_comparison_shots(player_a, player_b):
+    shots_a = store.player_shots(player_a) if player_a else None
+    shots_b = store.player_shots(player_b) if player_b else None
+    return shots_a, shots_b
+
+
+# ── D3: render player comparison when both players selected ───────────────
+clientside_callback(
+    """
+    function(playerA, playerB, shotsA, shotsB, chartData, theme) {
+        if (!playerA || !playerB || !chartData || !chartData.players) {
+            var el = document.getElementById('d3-comparison');
+            if (el) { el.innerHTML = ''; el.style.minHeight = '0'; }
+            return window.dash_clientside.no_update;
+        }
+        var players = chartData.players;
+        var foundA = null, foundB = null;
+        for (var i = 0; i < players.length; i++) {
+            if (players[i].Player === playerA) foundA = players[i];
+            if (players[i].Player === playerB) foundB = players[i];
+        }
+        if (foundA && foundB && window._FE && window._FE.renderComparison) {
+            window._FE.renderComparison('d3-comparison', foundA, foundB,
+                                        players, theme || 'dark', shotsA, shotsB);
+        }
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("d3-compare-dummy",     "data"),
+    Input("compare-player-a",     "value"),
+    Input("compare-player-b",     "value"),
+    Input("compare-shot-data-a",  "data"),
+    Input("compare-shot-data-b",  "data"),
+    State("d3-chart-store",       "data"),
+    State("theme-store",          "data"),
+    prevent_initial_call=True,
+)
+
 
 # League toggle
 @app.callback(
@@ -1254,6 +1705,26 @@ def toggle_league(_, selected, theme):
     if not new_sel:
         new_sel = selected
     return new_sel, [league_btn_style(lg, lg in new_sel, theme) for lg in ALL_LEAGUES]
+
+
+# Position toggle
+@app.callback(
+    Output("selected-positions", "data"),
+    Output({"type": "pos-btn", "index": ALL}, "style"),
+    Input({"type": "pos-btn",  "index": ALL}, "n_clicks"),
+    State("selected-positions", "data"),
+    State("theme-store",        "data"),
+    prevent_initial_call=True,
+)
+def toggle_position(_, selected, theme):
+    triggered = ctx.triggered_id
+    if not triggered or not isinstance(triggered, dict):
+        return selected, [pos_btn_style(o["value"], o["value"] in selected, theme) for o in POSITION_OPTIONS]
+    pos = triggered["index"]
+    new_sel = [x for x in selected if x != pos] if pos in selected else selected + [pos]
+    if not new_sel:
+        new_sel = selected  # must have at least one position
+    return new_sel, [pos_btn_style(o["value"], o["value"] in new_sel, theme) for o in POSITION_OPTIONS]
 
 
 # Slider labels
@@ -1290,6 +1761,7 @@ def toggle_explainer(n):
     Output("last-updated-text",  "children"),
     Output("table-subtitle",     "children"),
     Input("selected-leagues",    "data"),
+    Input("selected-positions",  "data"),
     Input("club-filter",         "value"),
     Input("min-shots",           "value"),
     Input("min-minutes",         "value"),
@@ -1297,7 +1769,7 @@ def toggle_explainer(n):
     Input("refresh-interval",    "n_intervals"),
     State("theme-store",         "data"),
 )
-def update_dashboard(leagues, club, min_shots, min_minutes, top_n, _n, theme):
+def update_dashboard(leagues, positions, club, min_shots, min_minutes, top_n, _n, theme):
     store.refresh_if_stale()
     th = theme or "dark"
 
@@ -1345,12 +1817,18 @@ def update_dashboard(leagues, club, min_shots, min_minutes, top_n, _n, theme):
         ef = _empty("Fetching live data…")
         return [card], None, ef, [], 1, updated_label, ""
 
-    forwards = store.query_forwards(
+    sel_pos = positions or DEFAULT_POSITIONS
+    forwards = store.query_players(
+        positions=sel_pos,
         leagues=leagues or list(LEAGUE_DISPLAY_NAMES.values()),
         club=club or None,
         min_shots=int(min_shots or 0),
         min_minutes=int(min_minutes or 0),
     )
+
+    # Build human-readable position label for subtitle
+    _pos_labels = {"F": "forwards", "M": "midfielders", "D": "defenders"}
+    pos_label = " + ".join(_pos_labels.get(p, p) for p in sorted(sel_pos))
 
     if forwards.empty:
         ef = _empty("No players match current filters")
@@ -1376,7 +1854,8 @@ def update_dashboard(leagues, club, min_shots, min_minutes, top_n, _n, theme):
 
     # ── D3 chart data — serialise ranked df for browser-side rendering ────────
     d3_cols = ["Player", "Squad", "League", "Gls", "xG", "Sh",
-               "Finishing Efficiency", "Percentile", "Rank"]
+               "Finishing Efficiency", "Percentile", "Rank",
+               "WGP", "SSQ", "CE", "BCC"]
     available_d3 = [c for c in d3_cols if c in ranked.columns]
     d3_data = {"players": ranked[available_d3].to_dict("records")}
 
@@ -1442,7 +1921,7 @@ def update_dashboard(leagues, club, min_shots, min_minutes, top_n, _n, theme):
     return (
         cards, d3_data, scatter3d,
         store_data, page_count, updated_label,
-        f"Top {len(top)} of {len(ranked)} forwards",
+        f"Top {len(top)} of {len(ranked)} {pos_label}",
     )
 
 
@@ -1604,13 +2083,12 @@ def _build_modal(player_data: dict, ranked: pd.DataFrame | None = None):
                                 "borderRadius": "2px",
                             })],
                         ),
-                        html.P(f"{pct:.0f}th percentile among filtered forwards",
+                        html.P(f"{pct:.0f}th percentile among filtered players",
                                style={"margin": "8px 0 0", "fontSize": "10px",
                                       "color": "var(--text3)",
                                       "fontFamily": "'IBM Plex Mono', monospace"}),
                         html.P(
-                            f"FE = (Goals − xG) + (xG ÷ Shots)  =  "
-                            f"({gls} − {xg_v:.2f}) + ({xg_v:.2f} ÷ {sh})  =  {fe:.3f}",
+                            f"FES = 0.35×WGP + 0.25×SSQ + 0.25×CE + 0.15×BCC  =  {fe:.2f}",
                             style={"margin": "10px 0 0", "fontSize": "10px",
                                    "color": "var(--accent)", "fontFamily": "'IBM Plex Mono', monospace"},
                         ),

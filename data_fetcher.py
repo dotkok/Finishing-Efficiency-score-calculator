@@ -38,6 +38,8 @@ LEAGUES = {
     "premier_league": ("Premier League", "epl",        39),
     "la_liga":        ("La Liga",        "La_Liga",    140),
     "bundesliga":     ("Bundesliga",     "Bundesliga",  78),
+    "serie_a":        ("Serie A",        "Serie_A",    135),
+    "ligue_1":        ("Ligue 1",        "Ligue_1",     61),
 }
 
 API_FOOTBALL_BASE = "https://v3.football.api-sports.io"
@@ -103,6 +105,7 @@ async def fetch_understat(season: int) -> pd.DataFrame:
                     "Games":       int(p.get("games", 0)),
                     "Time":        int(p.get("time", 0)),
                     "xA":          float(p.get("xA", 0)),
+                    "_us_id":      str(p.get("id", "")),
                     "_source":     "understat",
                     "_league_key": key,
                     "_norm_name":  _normalise_name(p.get("player_name", "")),
@@ -111,6 +114,131 @@ async def fetch_understat(season: int) -> pd.DataFrame:
             log.info("  → %d players", len(players))
 
     return pd.DataFrame(rows)
+
+
+# ─── Shot-level enrichment (SoT, Big Chances from Understat) ──────────────────
+
+BIG_CHANCE_XG_THRESHOLD = 0.35   # shots with xG above this are "big chances"
+MAX_CONCURRENT_SHOTS    = 8      # parallel requests to Understat
+
+
+async def _fetch_player_shots(session, us: "Understat", player_id: str,
+                              season: int) -> tuple:
+    """Fetch a single player's shots. Returns (aggregates_dict, raw_shots_list)."""
+    try:
+        shots = await us.get_player_shots(
+            player_id, {"season": str(season)}
+        )
+    except Exception:
+        return ({"_us_id": player_id}, [])
+
+    sot = 0
+    bc = 0     # big chances (xG >= threshold)
+    bc_goals = 0  # goals from big chances
+    bcm = 0    # big chances missed
+    raw_rows = []
+
+    for s in shots:
+        result = s.get("result", "")
+        xg = float(s.get("xG", 0))
+
+        # Shots on target: Goal or SavedShot
+        if result in ("Goal", "SavedShot"):
+            sot += 1
+
+        # Big chance classification
+        if xg >= BIG_CHANCE_XG_THRESHOLD:
+            bc += 1
+            if result == "Goal":
+                bc_goals += 1
+            else:
+                bcm += 1
+
+        # Map Understat result to simplified outcome
+        outcome_map = {"Goal": "goal", "SavedShot": "saved",
+                       "MissedShots": "miss", "BlockedShot": "blocked",
+                       "ShotOnPost": "post"}
+
+        raw_rows.append({
+            "player_id": player_id,
+            "shot_id":   s.get("id", ""),
+            "x":         float(s.get("X", 0)),
+            "y":         float(s.get("Y", 0)),
+            "xG":        xg,
+            "outcome":   outcome_map.get(result, "miss"),
+            "on_target":  1 if result in ("Goal", "SavedShot") else 0,
+            "minute":    int(s.get("minute", 0)),
+            "situation": s.get("situation", ""),
+            "shot_type": s.get("shotType", ""),
+            "match_id":  s.get("match_id", ""),
+            "date":      s.get("date", ""),
+        })
+
+    agg = {
+        "_us_id":    player_id,
+        "SoT":       sot,
+        "BC":        bc,
+        "BC_Goals":  bc_goals,
+        "BCM":       bcm,
+    }
+    return (agg, raw_rows)
+
+
+async def enrich_with_shots(df: pd.DataFrame, season: int) -> tuple:
+    """Enrich the player DataFrame with shot-level stats (SoT, BC, BCM).
+
+    Returns (enriched_df, all_raw_shots_list).
+    Only fetches for players with Sh > 0 and non-GK positions.
+    Uses a semaphore to limit concurrent requests.
+    """
+    from understat import Understat
+
+    eligible = df[(df["Sh"] > 0) & (~df["Pos"].str.contains("GK", na=False))]
+    player_ids = eligible["_us_id"].dropna().unique().tolist()
+
+    if not player_ids:
+        log.info("No players eligible for shot enrichment.")
+        return df, []
+
+    log.info("Shot enrichment: fetching %d players (concurrency=%d)…",
+             len(player_ids), MAX_CONCURRENT_SHOTS)
+
+    sem = asyncio.Semaphore(MAX_CONCURRENT_SHOTS)
+    agg_results = []
+    all_raw_shots = []
+
+    async def _limited(session, us, pid):
+        async with sem:
+            return await _fetch_player_shots(session, us, pid, season)
+
+    async with aiohttp.ClientSession() as session:
+        us = Understat(session)
+        tasks = [_limited(session, us, pid) for pid in player_ids]
+
+        done = 0
+        for coro in asyncio.as_completed(tasks):
+            agg, raw = await coro
+            agg_results.append(agg)
+            all_raw_shots.extend(raw)
+            done += 1
+            if done % 100 == 0:
+                log.info("  → %d / %d players fetched", done, len(player_ids))
+
+    log.info("Shot enrichment complete: %d players, %d total shots.",
+             len(agg_results), len(all_raw_shots))
+
+    # Merge aggregates back into the DataFrame
+    shot_df = pd.DataFrame(agg_results)
+    if shot_df.empty:
+        return df, all_raw_shots
+
+    # Drop any existing shot columns to avoid conflicts
+    for col in ["SoT", "BC", "BC_Goals", "BCM"]:
+        if col in df.columns:
+            df = df.drop(columns=[col])
+
+    df = df.merge(shot_df, on="_us_id", how="left")
+    return df, all_raw_shots
 
 
 # ─── API-Football fetcher ─────────────────────────────────────────────────────
@@ -299,12 +427,13 @@ def merge_sources(us_df: pd.DataFrame, apif_df: pd.DataFrame) -> pd.DataFrame:
 # Columns to persist (superset of what app.py needs)
 DB_COLUMNS = [
     "Player", "Squad", "League", "Pos", "Gls", "xG", "Sh", "npxG", "npg",
-    "Games", "Time", "xA", "SoT", "apif_Gls", "apif_Sh", "_league_key",
+    "Games", "Time", "xA", "SoT", "BC", "BC_Goals", "BCM",
+    "apif_Gls", "apif_Sh", "_league_key", "_us_id",
 ]
 
 
-def write_to_db(df: pd.DataFrame, db_path: str = DB_PATH):
-    """Write the merged DataFrame to a persistent SQLite database."""
+def write_to_db(df: pd.DataFrame, raw_shots: list = None, db_path: str = DB_PATH):
+    """Write the merged DataFrame + raw shots to a persistent SQLite database."""
     out = df[[c for c in DB_COLUMNS if c in df.columns]].copy()
 
     # Per-90 base
@@ -341,11 +470,19 @@ def write_to_db(df: pd.DataFrame, db_path: str = DB_PATH):
     conn = sqlite3.connect(db_path)
     out.to_sql("players", conn, if_exists="replace", index=False)
 
+    # Write raw shot-level data for shot maps
+    if raw_shots:
+        shots_df = pd.DataFrame(raw_shots)
+        shots_df.to_sql("player_shots", conn, if_exists="replace", index=False)
+        log.info("Wrote %d shot records to player_shots table", len(shots_df))
+
     # Indexes for fast filtering
     cur = conn.cursor()
     cur.execute("CREATE INDEX IF NOT EXISTS idx_pos ON players(Pos)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_league ON players(League)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_squad ON players(Squad)")
+    if raw_shots:
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_shots_pid ON player_shots(player_id)")
     conn.commit()
     conn.close()
 
@@ -397,8 +534,11 @@ def run_fetch(understat_only: bool = False):
     # 3. Merge
     merged = merge_sources(us_df, apif_df)
 
-    # 4. Write to DB
-    write_to_db(merged)
+    # 4. Enrich with shot-level data (SoT, Big Chances, raw shots for maps)
+    merged, raw_shots = _run_async(enrich_with_shots(merged, season))
+
+    # 5. Write to DB (players table + player_shots table)
+    write_to_db(merged, raw_shots=raw_shots)
 
     log.info("✓ Data fetch complete.")
     return True
