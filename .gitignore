@@ -32,3 +32,6 @@ Thumbs.db
 *.xlsx
 *.html
 *.docx
+
+# Archived old scripts and data
+_archive/
