@@ -487,6 +487,7 @@ server = app.server  # Expose Flask server for gunicorn
 app.index_string = r"""<!DOCTYPE html>
 <html>
 <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
     {%metas%}
     <title>{%title%}</title>
     {%favicon%}
@@ -640,6 +641,32 @@ app.index_string = r"""<!DOCTYPE html>
             font-family: 'IBM Plex Mono', monospace;
             font-size: .78rem; color: var(--accent);
             overflow-x: auto; line-height: 1.8;
+        }
+
+        /* ── Responsive: Tablet (≤ 768px) ── */
+        @media (max-width: 768px) {
+            #navbar > div { flex-wrap: wrap; height: auto; padding: 10px 0; gap: 8px; }
+            .main-container { padding: 0 12px !important; }
+            .filter-bar { gap: 12px !important; padding: 14px 14px !important; }
+            .grid-2col, .grid-2-1 { grid-template-columns: 1fr !important; }
+            .chart-card { min-height: 280px !important; }
+            .kpi-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 10px !important; }
+            .comparison-row { flex-direction: column !important; }
+            .comparison-row .dark-dd { min-width: 100% !important; }
+            .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+            .formula-block { font-size: 13px; }
+        }
+
+        /* ── Responsive: Phone (≤ 480px) ── */
+        @media (max-width: 480px) {
+            #navbar { padding: 0 10px !important; }
+            #navbar > div { gap: 6px; }
+            .main-container { padding: 0 8px !important; }
+            .filter-bar { gap: 8px !important; padding: 10px 10px !important; }
+            .kpi-grid { grid-template-columns: 1fr !important; }
+            .chart-card { min-height: 220px !important; }
+            .formula-block { font-size: 11px; word-break: break-all; }
+            .mono-badge { font-size: 8px; padding: .15rem .35rem; }
         }
     </style>
 </head>
@@ -895,6 +922,7 @@ app.layout = html.Div(
 
         # ── Page body ─────────────────────────────────────────────────────────
         html.Div(
+            className="main-container",
             style={"maxWidth": "1440px", "margin": "0 auto", "padding": "24px 32px"},
             children=[
 
@@ -1017,6 +1045,7 @@ app.layout = html.Div(
 
                 # ── Filter bar ────────────────────────────────────────────────
                 html.Div(
+                    className="filter-bar",
                     style=_card_style({
                         "padding": "18px 24px", "marginBottom": "18px",
                         "display": "flex", "gap": "24px",
@@ -1177,6 +1206,7 @@ app.layout = html.Div(
                 # ── KPI cards ─────────────────────────────────────────────────
                 html.Div(
                     id="summary-stats",
+                    className="kpi-grid",
                     style={
                         "display": "grid",
                         "gridTemplateColumns": "repeat(auto-fit, minmax(200px, 1fr))",
@@ -1186,6 +1216,7 @@ app.layout = html.Div(
 
                 # ── D3 Row 1: Bubble + Beeswarm ──────────────────────────────
                 html.Div(
+                    className="grid-2-1",
                     style={
                         "display": "grid",
                         "gridTemplateColumns": "2fr 1fr",
@@ -1194,12 +1225,12 @@ app.layout = html.Div(
                     children=[
                         html.Div(
                             id="d3-bubble",
-                            className="card-hover",
+                            className="card-hover chart-card",
                             style={**_card_style(), "minHeight": "400px", "overflow": "hidden"},
                         ),
                         html.Div(
                             id="d3-beeswarm",
-                            className="card-hover",
+                            className="card-hover chart-card",
                             style={**_card_style(), "minHeight": "400px", "overflow": "hidden"},
                         ),
                     ],
@@ -1207,6 +1238,7 @@ app.layout = html.Div(
 
                 # ── D3 Row 2: Efficiency Scatter + Shots vs Goals ──────────────
                 html.Div(
+                    className="grid-2col",
                     style={
                         "display": "grid",
                         "gridTemplateColumns": "1fr 1fr",
@@ -1215,12 +1247,12 @@ app.layout = html.Div(
                     children=[
                         html.Div(
                             id="d3-efficiency-scatter",
-                            className="card-hover",
+                            className="card-hover chart-card",
                             style={**_card_style(), "minHeight": "400px", "overflow": "hidden"},
                         ),
                         html.Div(
                             id="d3-shots-goals",
-                            className="card-hover",
+                            className="card-hover chart-card",
                             style={**_card_style(), "minHeight": "400px", "overflow": "hidden"},
                         ),
                     ],
@@ -1229,7 +1261,7 @@ app.layout = html.Div(
                 # ── D3 Row 3: xG Performance chart ────────────────────────────
                 html.Div(
                     id="d3-performance",
-                    className="card-hover",
+                    className="card-hover chart-card",
                     style={**_card_style(), "minHeight": "300px",
                            "overflow": "hidden", "marginBottom": "14px"},
                 ),
@@ -1237,7 +1269,7 @@ app.layout = html.Div(
                 # ── D3 Row 4: Global Ranking Lollipop ─────────────────────────
                 html.Div(
                     id="d3-global-ranking",
-                    className="card-hover",
+                    className="card-hover chart-card",
                     style={**_card_style(), "minHeight": "300px",
                            "overflow": "hidden", "marginBottom": "14px"},
                 ),
@@ -1245,7 +1277,7 @@ app.layout = html.Div(
                 # ── D3 Row 5: League Flow Distribution ───────────────────────
                 html.Div(
                     id="d3-league-flow",
-                    className="card-hover",
+                    className="card-hover chart-card",
                     style={**_card_style(), "minHeight": "200px",
                            "overflow": "hidden", "marginBottom": "14px"},
                 ),
@@ -1282,8 +1314,7 @@ app.layout = html.Div(
                             children=[
                                 dcc.Dropdown(
                                     id="player-search",
-                                    options=[{"label": p, "value": p}
-                                             for p in store.all_players()],
+                                    options=[],
                                     placeholder="Search a player by name…",
                                     clearable=True,
                                     className="dark-dd",
@@ -1329,13 +1360,13 @@ app.layout = html.Div(
                                           "borderRadius": "3px",
                                           "fontFamily": "'IBM Plex Mono', monospace"}),
                         html.Div(
+                            className="comparison-row",
                             style={"display": "flex", "gap": "12px", "marginTop": "12px",
                                    "flexWrap": "wrap", "alignItems": "center"},
                             children=[
                                 dcc.Dropdown(
                                     id="compare-player-a",
-                                    options=[{"label": p, "value": p}
-                                             for p in store.all_players()],
+                                    options=[],
                                     placeholder="Player A…",
                                     clearable=True, className="dark-dd",
                                     style={"flex": "1", "fontSize": "13px",
@@ -1347,8 +1378,7 @@ app.layout = html.Div(
                                                  "fontWeight": "800"}),
                                 dcc.Dropdown(
                                     id="compare-player-b",
-                                    options=[{"label": p, "value": p}
-                                             for p in store.all_players()],
+                                    options=[],
                                     placeholder="Player B…",
                                     clearable=True, className="dark-dd",
                                     style={"flex": "1", "fontSize": "13px",
@@ -1366,7 +1396,8 @@ app.layout = html.Div(
 
                 # ── Table ─────────────────────────────────────────────────────
                 html.Div(
-                    style=_card_style({"padding": "20px"}),
+                    className="table-wrap",
+                    style=_card_style({"padding": "20px", "overflowX": "auto"}),
                     children=[
                         html.Div(
                             style={"display": "flex", "justifyContent": "space-between",
@@ -1481,8 +1512,9 @@ app.layout = html.Div(
                         "borderTop": "3px solid var(--accent)",
                         "borderRadius": "6px",
                         "maxWidth": "460px", "width": "92%",
+                        "maxHeight": "90vh", "overflowY": "auto",
                         "boxShadow": "0 40px 100px rgba(0,0,0,0.8)",
-                        "overflow": "hidden", "position": "relative",
+                        "position": "relative",
                     },
                     children=[
                         html.Button(
@@ -1685,6 +1717,21 @@ clientside_callback(
     State("theme-store",          "data"),
     prevent_initial_call=True,
 )
+
+
+# ── Sync player dropdown options with chart data ──────────────────────────
+@app.callback(
+    Output("player-search",    "options"),
+    Output("compare-player-a", "options"),
+    Output("compare-player-b", "options"),
+    Input("d3-chart-store",    "data"),
+)
+def sync_player_dropdowns(chart_data):
+    if not chart_data or not chart_data.get("players"):
+        return [], [], []
+    names = sorted({p["Player"] for p in chart_data["players"]})
+    opts = [{"label": n, "value": n} for n in names]
+    return opts, opts, opts
 
 
 # League toggle
@@ -2042,7 +2089,7 @@ def _build_modal(player_data: dict, ranked: pd.DataFrame | None = None):
             children=[
                 html.Div(
                     style={"display": "grid",
-                           "gridTemplateColumns": "1fr 1fr 1fr 1fr",
+                           "gridTemplateColumns": "repeat(auto-fit, minmax(70px, 1fr))",
                            "gap": "8px", "marginBottom": "18px"},
                     children=[
                         mini_stat("Goals",  gls),
@@ -2110,14 +2157,18 @@ def _build_modal(player_data: dict, ranked: pd.DataFrame | None = None):
     Input("close-modal-btn",       "n_clicks"),
     State("ranked-table",          "data"),
     State("ranked-store",          "data"),
+    State("d3-chart-store",        "data"),
     prevent_initial_call=True,
 )
 def toggle_player_modal(scatter_click, active_cell, search_val,
-                        d3_click, _close, table_page, store_data):
+                        d3_click, _close, table_page, store_data,
+                        chart_data):
     triggered = ctx.triggered_id
     if triggered == "close-modal-btn":
         return MODAL_HIDDEN, []
 
+    # Full ranked player list (all positions/ranks, not just top-N)
+    all_players = chart_data.get("players", []) if chart_data else []
     # Rebuild ranked df for league rank lookups
     ranked_df = pd.DataFrame(store_data) if store_data else None
 
@@ -2140,8 +2191,8 @@ def toggle_player_modal(scatter_click, active_cell, search_val,
         if row is not None and row < len(table_page):
             player_data = table_page[row]
 
-    elif triggered == "player-search" and search_val and store_data:
-        matches = [r for r in store_data if r.get("Player") == search_val]
+    elif triggered == "player-search" and search_val and all_players:
+        matches = [r for r in all_players if r.get("Player") == search_val]
         if matches:
             player_data = matches[0]
 
