@@ -107,6 +107,7 @@ app.layout = html.Div(
         dash.page_container,
         # Global stores
         dcc.Store(id="theme-store", data="dark"),
+        dcc.Store(id="skin-store", data="default"),
     ],
 )
 
@@ -118,7 +119,8 @@ clientside_callback(
     """
     function(n, current) {
         var next = current === 'dark' ? 'light' : 'dark';
-        document.getElementById('pw').className = next === 'light' ? 'light' : '';
+        var pw = document.getElementById('pw');
+        pw.className = next === 'light' ? 'light' : '';
         return [next, next === 'light' ? '🌙' : '☀️'];
     }
     """,
@@ -130,20 +132,42 @@ clientside_callback(
 )
 
 
+# Skin toggle — clientside for instant response
+clientside_callback(
+    """
+    function(n, current) {
+        var next = current === 'default' ? 'chromatic' : 'default';
+        var pw = document.getElementById('pw');
+        if (next === 'chromatic') {
+            pw.setAttribute('data-skin', 'chromatic');
+        } else {
+            pw.removeAttribute('data-skin');
+        }
+        return [next, next === 'chromatic' ? '◇' : '◈'];
+    }
+    """,
+    Output("skin-store", "data"),
+    Output("skin-btn",   "children"),
+    Input("skin-btn",    "n_clicks"),
+    State("skin-store",  "data"),
+    prevent_initial_call=True,
+)
+
+
 # ─── Visualise page: D3 clientside rendering ────────────────────────────────
 # These must live in app.py so they're registered on the app object directly.
 
 # Render H-R diagram when vis-chart-store data changes
 clientside_callback(
     """
-    function(chartData, theme) {
+    function(chartData, theme, skin) {
         if (!chartData || !chartData.players || !chartData.players.length) return window.dash_clientside.no_update;
         var t = theme || 'dark';
         requestAnimationFrame(function() {
             requestAnimationFrame(function() {
                 setTimeout(function() {
                     if (window._FE && window._FE.renderHRDiagram) {
-                        window._FE.renderHRDiagram('hr-diagram-container', chartData.players, t);
+                        window._FE.renderHRDiagram('hr-diagram-container', chartData.players, t, skin);
                     }
                 }, 80);
             });
@@ -154,12 +178,13 @@ clientside_callback(
     Output("vis-hr-dummy", "data"),
     Input("vis-chart-store", "data"),
     State("theme-store", "data"),
+    State("skin-store", "data"),
 )
 
 # Render active secondary chart when data or active tab changes
 clientside_callback(
     """
-    function(chartData, activeTab, theme) {
+    function(chartData, activeTab, theme, skin) {
         if (!chartData || !chartData.players || !chartData.players.length) return window.dash_clientside.no_update;
         var p = chartData.players;
         var t = theme || 'dark';
@@ -181,7 +206,7 @@ clientside_callback(
                     };
                     var fn = map[tab];
                     if (fn && FE[fn]) {
-                        FE[fn](tab, p, t);
+                        FE[fn](tab, p, t, skin);
                     }
                 }, 80);
             });
@@ -193,12 +218,13 @@ clientside_callback(
     Input("vis-chart-store", "data"),
     Input("vis-active-tab", "data"),
     State("theme-store", "data"),
+    State("skin-store", "data"),
 )
 
-# Re-render visualise charts on theme toggle
+# Re-render visualise charts on theme or skin toggle
 clientside_callback(
     """
-    function(theme, chartData, activeTab) {
+    function(theme, skin, chartData, activeTab) {
         if (!chartData || !chartData.players || !chartData.players.length) return window.dash_clientside.no_update;
         var p = chartData.players;
         var t = theme || 'dark';
@@ -208,7 +234,7 @@ clientside_callback(
         requestAnimationFrame(function() {
             setTimeout(function() {
                 if (FE.renderHRDiagram) {
-                    FE.renderHRDiagram('hr-diagram-container', p, t);
+                    FE.renderHRDiagram('hr-diagram-container', p, t, skin);
                 }
                 var tab = activeTab || 'd3-bubble';
                 var map = {
@@ -222,7 +248,7 @@ clientside_callback(
                 };
                 var fn = map[tab];
                 if (fn && FE[fn]) {
-                    FE[fn](tab, p, t);
+                    FE[fn](tab, p, t, skin);
                 }
             }, 80);
         });
@@ -231,6 +257,7 @@ clientside_callback(
     """,
     Output("vis-theme-dummy", "data"),
     Input("theme-store", "data"),
+    Input("skin-store", "data"),
     State("vis-chart-store", "data"),
     State("vis-active-tab", "data"),
     prevent_initial_call=True,

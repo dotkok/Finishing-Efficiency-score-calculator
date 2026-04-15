@@ -12,11 +12,31 @@
 
 (function () {
 
+    function _getSkin() {
+        var pw = document.getElementById('pw');
+        return pw && pw.dataset.skin === 'chromatic' ? 'chromatic' : 'default';
+    }
+
     function tok(isDark) {
+        var sk = _getSkin();
+        if (sk === 'chromatic') {
+            return {
+                bg:      isDark ? '#0d0d16' : '#ffffff',
+                surface: isDark ? '#121220' : '#eeeef6',
+                border:  isDark ? 'rgba(255,255,255,0.058)' : 'rgba(0,0,0,0.08)',
+                brd2:    isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.14)',
+                grid:    isDark ? 'rgba(255,255,255,0.058)' : 'rgba(0,0,0,0.06)',
+                text:    isDark ? '#e0e0f0' : '#12121e',
+                muted:   isDark ? '#5a5a7a' : '#7a7a9a',
+                dim:     isDark ? '#28283e' : '#b8b8d0',
+                accent:  '#4c68f5',
+            };
+        }
         return {
             bg:      isDark ? '#111827' : '#ffffff',
             surface: isDark ? '#1a2235' : '#f8fafc',
             border:  isDark ? '#1e2d45' : '#d1dce8',
+            brd2:    isDark ? '#2a3d55' : '#b8c8d8',
             grid:    isDark ? '#162032' : '#eef2f7',
             text:    isDark ? '#e2e8f0' : '#0d1117',
             muted:   isDark ? '#8899aa' : '#4a5568',
@@ -161,15 +181,17 @@
             .text('Bubble size = goals scored');
 
         // Tooltip
+        var chromatic = _getSkin() === 'chromatic';
         var tip = d3.select(el).append('div')
             .style('position', 'absolute').style('pointer-events', 'none')
             .style('background', isDark ? 'rgba(10,14,26,0.95)' : 'rgba(255,255,255,0.97)')
-            .style('border', '1px solid ' + c.border).style('border-radius', '6px')
+            .style('border', '1px solid ' + (chromatic ? (c.brd2 || c.border) : c.border))
+            .style('border-radius', chromatic ? '7px' : '6px')
             .style('padding', '10px 14px').style('font-size', '11px')
             .style('line-height', '1.6').style('color', c.text)
-            .style('box-shadow', '0 4px 12px rgba(0,0,0,0.25)')
+            .style('box-shadow', chromatic ? '0 8px 24px rgba(0,0,0,0.4)' : '0 4px 12px rgba(0,0,0,0.25)')
             .style('display', 'none').style('z-index', '20')
-            .style('max-width', '240px');
+            .style('max-width', chromatic ? '210px' : '240px');
 
         // Bubbles
         var bubbles = g.selectAll('.hr-bubble')

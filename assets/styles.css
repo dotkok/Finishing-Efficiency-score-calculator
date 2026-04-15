@@ -41,6 +41,185 @@
     --input-bg: #f8fafc;
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   Chromatic skin — togglable design-language overlay
+   Applies deeper surfaces, indigo accent, film grain, refined hover
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── Chromatic Dark ──────────────────────────── */
+#pw[data-skin="chromatic"] {
+    --bg:       #07070c;
+    --surface:  #0d0d16;
+    --surface2: #121220;
+    --surf:     #18182a;
+    --surf2:    #1e1e30;
+    --border:   rgba(255,255,255,0.058);
+    --brd2:     rgba(255,255,255,0.10);
+    --text:     #e0e0f0;
+    --text2:    #5a5a7a;
+    --text3:    #28283e;
+    --accent:   #4c68f5;
+    --accent2:  #7c3aed;
+    --accent3:  #12d990;
+    --accent4:  #f0a428;
+    --danger:   #ef4560;
+    --muted:    #5a5a7a;
+    --input-bg: #0d0d16;
+    --acg:      rgba(76,104,245,0.15);
+    --cyan:     #07bcd4;
+    --gold:     #c9a25a;
+}
+
+/* ── Chromatic Light ─────────────────────────── */
+#pw.light[data-skin="chromatic"] {
+    --bg:       #f4f4f8;
+    --surface:  #ffffff;
+    --surface2: #eeeef6;
+    --surf:     #e8e8f4;
+    --surf2:    #dcdce8;
+    --border:   rgba(0,0,0,0.07);
+    --brd2:     rgba(0,0,0,0.13);
+    --text:     #12121e;
+    --text2:    #7a7a9a;
+    --text3:    #b8b8d0;
+    --accent:   #4c68f5;
+    --accent2:  #7c3aed;
+    --accent3:  #059669;
+    --accent4:  #d97706;
+    --danger:   #dc2626;
+    --muted:    #7a7a9a;
+    --input-bg: #eeeef6;
+    --acg:      rgba(76,104,245,0.12);
+    --brd2:     rgba(0,0,0,0.13);
+}
+
+/* ── Chromatic: component overrides ──────────── */
+
+/* Cards: 10px radius, no translateY, border-opacity hover */
+#pw[data-skin="chromatic"] .card-hover,
+#pw.light[data-skin="chromatic"] .card-hover {
+    border-radius: 10px;
+    transition: border-color 0.14s ease, background 0.14s ease;
+}
+#pw[data-skin="chromatic"] .card-hover:hover,
+#pw.light[data-skin="chromatic"] .card-hover:hover {
+    transform: none !important;
+    border-color: var(--brd2) !important;
+    background: var(--surface2);
+}
+
+/* Segmented control: subtle recessed active, not accent-filled */
+#pw[data-skin="chromatic"] .seg-control {
+    border-radius: 6px;
+}
+#pw[data-skin="chromatic"] .seg-control button.active {
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+#pw.light[data-skin="chromatic"] .seg-control button.active {
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+/* Navbar background */
+#pw[data-skin="chromatic"] .nav-top {
+    background: rgba(7,7,12,0.94);
+}
+#pw.light[data-skin="chromatic"] .nav-top {
+    background: rgba(244,244,248,0.94);
+}
+
+/* Slider handle glow */
+#pw[data-skin="chromatic"] .rc-slider-handle {
+    box-shadow: 0 0 0 3px var(--acg) !important;
+}
+
+/* Dropdown focused option */
+#pw[data-skin="chromatic"] .dark-dd .Select-option.is-focused {
+    background: rgba(76,104,245,0.08) !important;
+}
+
+/* Form input focus ring */
+#pw[data-skin="chromatic"] input:focus {
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 3px var(--acg) !important;
+    outline: none;
+}
+
+/* Formula gradient: indigo-purple-amber */
+#pw[data-skin="chromatic"] .formula-block {
+    background: linear-gradient(90deg, #4c68f5, #7c3aed, #f0a428);
+    -webkit-background-clip: text;
+    background-clip: text;
+}
+
+/* Mono badge */
+#pw[data-skin="chromatic"] .mono-badge {
+    background: rgba(76,104,245,0.08);
+    border: 1px solid rgba(76,104,245,0.2);
+}
+
+/* Section title: tighter letter-spacing */
+#pw[data-skin="chromatic"] .section-title {
+    letter-spacing: -0.03em;
+}
+/* Section subtitle, eyebrow: use muted for readability */
+#pw[data-skin="chromatic"] .section-subtitle {
+    color: var(--muted);
+}
+
+/* Page enter animation */
+#pw[data-skin="chromatic"] .page-container {
+    animation: fadeInUp 220ms ease both;
+}
+@keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(5px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Film grain overlay */
+#pw[data-skin="chromatic"]::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.04;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+}
+
+/* Nav links: use muted (not dim) for readability */
+#pw[data-skin="chromatic"] .nav-links a {
+    color: var(--muted);
+}
+#pw[data-skin="chromatic"] .nav-links a:hover,
+#pw[data-skin="chromatic"] .nav-links a.active {
+    color: var(--text);
+}
+
+/* Bottom nav: same fix */
+#pw[data-skin="chromatic"] .nav-bottom a {
+    color: var(--muted);
+}
+#pw[data-skin="chromatic"] .nav-bottom a.active {
+    color: var(--accent);
+}
+
+/* Scrollbar refinement */
+#pw[data-skin="chromatic"] ::-webkit-scrollbar-thumb {
+    background: var(--surface2);
+}
+
+/* Player drawer: rounded */
+#pw[data-skin="chromatic"] .player-drawer {
+    border-radius: 10px 0 0 10px;
+}
+
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
     background: var(--bg);

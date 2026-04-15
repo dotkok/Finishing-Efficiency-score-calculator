@@ -16,12 +16,36 @@
 
 (function () {
 
+    // ── Skin detection ─────────────────────────────────────────────────────────
+    function _getSkin() {
+        var pw = document.getElementById('pw');
+        return pw && pw.dataset.skin === 'chromatic' ? 'chromatic' : 'default';
+    }
+
     // ── Theme tokens ──────────────────────────────────────────────────────────
-    function tok(isDark) {
+    function tok(isDark, skin) {
+        var sk = skin || _getSkin();
+        if (sk === 'chromatic') {
+            return {
+                bg:      isDark ? '#0d0d16' : '#ffffff',
+                surface: isDark ? '#121220' : '#eeeef6',
+                border:  isDark ? 'rgba(255,255,255,0.058)' : 'rgba(0,0,0,0.08)',
+                brd2:    isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.14)',
+                grid:    isDark ? 'rgba(255,255,255,0.058)' : 'rgba(0,0,0,0.06)',
+                text:    isDark ? '#e0e0f0' : '#12121e',
+                muted:   isDark ? '#5a5a7a' : '#7a7a9a',
+                dim:     isDark ? '#28283e' : '#b8b8d0',
+                accent:  '#4c68f5',
+                green:   isDark ? '#12d990' : '#059669',
+                red:     isDark ? '#ef4560' : '#dc2626',
+                amber:   '#f0a428',
+            };
+        }
         return {
             bg:      isDark ? '#111827' : '#ffffff',
             surface: isDark ? '#1a2235' : '#f8fafc',
             border:  isDark ? '#1e2d45' : '#d1dce8',
+            brd2:    isDark ? '#2a3d55' : '#b8c8d8',
             grid:    isDark ? '#162032' : '#eef2f7',
             text:    isDark ? '#e2e8f0' : '#0d1117',
             muted:   isDark ? '#8899aa' : '#4a5568',
@@ -41,46 +65,54 @@
         return (isDark ? LC.dark : LC.light)[league] || (isDark ? '#00d4ff' : '#0891b2');
     }
 
-    // FE colour scale: navy → deep-blue → purple → cyan → amber
+    // FE colour scale: navy → deep-blue → purple → cyan/indigo → amber
     const FE_CS = ['#0a0e1a', '#1e3a5f', '#7c3aed', '#00d4ff', '#f59e0b'];
+    const FE_CS_CHROMATIC = ['#07070c', '#1e3a5f', '#7c3aed', '#4c68f5', '#f0a428'];
 
     function feColorScale(extent) {
+        var cs = _getSkin() === 'chromatic' ? FE_CS_CHROMATIC : FE_CS;
         return d3.scaleSequential().domain(extent)
-            .interpolator(d3.interpolateRgbBasis(FE_CS));
+            .interpolator(d3.interpolateRgbBasis(cs));
     }
 
     // ── Tooltip ───────────────────────────────────────────────────────────────
-    function makeTip(el, isDark) {
-        const c = tok(isDark);
-        return d3.select(el).append('div')
+    function makeTip(el, isDark, skin) {
+        var sk = skin || _getSkin();
+        var chromatic = sk === 'chromatic';
+        const c = tok(isDark, sk);
+        var tip = d3.select(el).append('div')
             .style('position', 'absolute')
             .style('pointer-events', 'none')
             .style('opacity', 0)
             .style('background', c.surface)
-            .style('border', `1px solid ${c.accent}`)
-            .style('border-left', `3px solid ${c.accent}`)
-            .style('border-radius', '4px')
+            .style('border', chromatic ? ('1px solid ' + c.brd2) : ('1px solid ' + c.accent))
+            .style('border-radius', chromatic ? '7px' : '4px')
             .style('padding', '10px 14px')
             .style('font-family', '"IBM Plex Mono", monospace')
             .style('font-size', '11px')
             .style('color', c.text)
             .style('z-index', 500)
-            .style('min-width', '190px')
+            .style('min-width', chromatic ? '210px' : '190px')
             .style('line-height', '1.55')
-            .style('box-shadow', '0 8px 32px rgba(0,0,0,0.5)');
+            .style('box-shadow', chromatic ? '0 8px 24px rgba(0,0,0,0.4)' : '0 8px 32px rgba(0,0,0,0.5)');
+        if (!chromatic) {
+            tip.style('border-left', '3px solid ' + c.accent);
+        }
+        return tip;
     }
 
     function tipHTML(d, isDark) {
-        const c   = tok(isDark);
+        const sk  = _getSkin();
+        const c   = tok(isDark, sk);
         const col = lc(d.League, isDark);
         const fe  = parseFloat(d['Finishing Efficiency']);
         const diff = (+d.Gls - +d.xG);
         const over = diff >= 0;
         const pct  = parseFloat(d.Percentile || 0);
-        const tier = pct >= 90 ? ['Elite', '#f59e0b']
-                   : pct >= 75 ? ['Above Avg', '#10b981']
-                   : pct >= 50 ? ['Average', '#00d4ff']
-                   :             ['Below Avg', '#8899aa'];
+        const tier = pct >= 90 ? ['Elite', c.amber]
+                   : pct >= 75 ? ['Above Avg', c.green]
+                   : pct >= 50 ? ['Average', c.accent]
+                   :             ['Below Avg', c.muted];
         return `
 <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:13px;color:${c.text};margin-bottom:3px">${d.Player}</div>
 <div style="font-size:9px;color:${c.muted};margin-bottom:8px;letter-spacing:.05em">${d.Squad} · <span style="color:${col}">${d.League}</span></div>
@@ -130,12 +162,15 @@
 
     // ── Colour-bar legend ─────────────────────────────────────────────────────
     function colorBar(svg, W, marginRight, h, marginTop, isDark) {
+        const sk   = _getSkin();
         const uid  = 'cb' + Math.random().toString(36).slice(2);
         const defs = svg.append('defs');
         const grad = defs.append('linearGradient').attr('id', uid).attr('gradientTransform', 'rotate(90)');
-        [['0%','#f59e0b'],['25%','#00d4ff'],['55%','#7c3aed'],['80%','#1e3a5f'],['100%','#0a0e1a']]
-            .forEach(([o,col]) => grad.append('stop').attr('offset',o).attr('stop-color',col));
-        const c  = tok(isDark);
+        var stops = sk === 'chromatic'
+            ? [['0%','#f0a428'],['25%','#4c68f5'],['55%','#7c3aed'],['80%','#1e3a5f'],['100%','#07070c']]
+            : [['0%','#f59e0b'],['25%','#00d4ff'],['55%','#7c3aed'],['80%','#1e3a5f'],['100%','#0a0e1a']];
+        stops.forEach(([o,col]) => grad.append('stop').attr('offset',o).attr('stop-color',col));
+        const c  = tok(isDark, sk);
         const cx = W - marginRight + 18;
         const cy = marginTop + h / 2 - 60;
         svg.append('rect').attr('x',cx).attr('y',cy).attr('width',7).attr('height',120)

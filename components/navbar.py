@@ -82,6 +82,19 @@ def navbar_layout():
                                 "fontFamily": "'IBM Plex Mono', monospace",
                             }),
                             html.Button(
+                                id="skin-btn", n_clicks=0,
+                                children="◈",
+                                title="Toggle chromatic skin",
+                                style={
+                                    "backgroundColor": "var(--surface2)",
+                                    "border": "1px solid var(--border)",
+                                    "color": "var(--text2)",
+                                    "padding": "4px 10px", "borderRadius": "2px",
+                                    "cursor": "pointer", "fontSize": "13px",
+                                    "lineHeight": "1",
+                                },
+                            ),
+                            html.Button(
                                 id="theme-btn", n_clicks=0,
                                 children="☀️",
                                 title="Toggle light / dark mode",
