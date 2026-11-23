@@ -1,0 +1,13 @@
+{
+  "name": "fes-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Static browser build of the Finishing Efficiency Score calculator.",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "parity": "python ../tests/test_parity.py"
+  }
+}
