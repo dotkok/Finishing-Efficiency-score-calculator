@@ -1,0 +1,35 @@
+{
+  "about": "Reviewed failures that validate_snapshot.py downgrades to WARN 'accepted:<code>'. Each entry is a decision, not a fix: it names the row, the check, why it is accepted, and when. A NEW failure still blocks publishing. When an issue is fixed, delete its entry - the validator reports entries that match nothing as 'baseline-stale'.",
+  "accepted": [
+    {
+      "code": "K1-shot-count",
+      "who": "Idrissa Gueye (Everton, Premier League)",
+      "reason": "season row 33 shots/2 goals, shot list 7/0; cause unknown and the source (Understat) is down, so it cannot be re-fetched. Pending D13 (quarantine policy).",
+      "reviewed": "2026-11-23"
+    },
+    {
+      "code": "K1-shot-count",
+      "who": "Vitinha (Genoa, Serie A)",
+      "reason": "season row 79 shots/6 goals, shot list 31/1; cause unknown (source down). Pending D13.",
+      "reviewed": "2026-11-23"
+    },
+    {
+      "code": "K2-shot-xg",
+      "who": "David López (Girona, La Liga)",
+      "reason": "two rows (Girona, Mallorca) share one Understat id in ONE league; the shared shot list does not match them (xG 0.82 vs 0.16, and a 0-xG own-end shot). Cause unknown (source down). Pending D13.",
+      "reviewed": "2026-11-23"
+    },
+    {
+      "code": "K3-shot-sot",
+      "who": "David López (Girona, La Liga)",
+      "reason": "same cause as his K2 entry.",
+      "reviewed": "2026-11-23"
+    },
+    {
+      "code": "K3-shot-bc",
+      "who": "David López (Girona, La Liga)",
+      "reason": "same cause as his K2 entry.",
+      "reviewed": "2026-11-23"
+    }
+  ]
+}

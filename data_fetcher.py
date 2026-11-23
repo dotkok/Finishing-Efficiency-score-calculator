@@ -140,6 +140,14 @@ async def _fetch_player_shots(session, us: "Understat", player_id: str,
 
     for s in shots:
         result = s.get("result", "")
+        # An own goal is listed in the SCORER'S shot list (result "OwnGoal",
+        # xG 0, at his own goal line) but is not one of his attempts and is not
+        # in his season "shots" total. It used to fall through the outcome map
+        # below as a "miss", so 84 players' shot lists ran one longer than their
+        # season row and every shot map drew the own goal as a miss at the
+        # wrong end (found 2026-11-23 by reconciling shots against season rows).
+        if result == "OwnGoal":
+            continue
         xg = float(s.get("xG", 0))
 
         # Shots on target: Goal or SavedShot
@@ -158,6 +166,10 @@ async def _fetch_player_shots(session, us: "Understat", player_id: str,
         outcome_map = {"Goal": "goal", "SavedShot": "saved",
                        "MissedShots": "miss", "BlockedShot": "blocked",
                        "ShotOnPost": "post"}
+        if result not in outcome_map:
+            # never silently relabel an outcome we do not recognise
+            log.warning("Unknown Understat shot result %r for player %s; stored as 'miss'",
+                        result, player_id)
 
         raw_rows.append({
             "player_id": player_id,

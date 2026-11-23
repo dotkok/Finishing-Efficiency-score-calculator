@@ -53,6 +53,8 @@ PLAYER_COLS = [
 SHOT_COLS = ["x", "y", "xG", "outcome", "on_target", "minute",
              "situation", "shot_type", "match_id", "date"]
 SHOT_ROUND = {"x": 4, "y": 4, "xG": 4}
+# Understat x runs 0 (own goal line) .. 1 (opponent's). An own goal sits near 0.
+OWN_GOAL_MAX_X = 0.25
 
 LEAGUE_NAMES = {
     "premier_league": "Premier League",
@@ -81,6 +83,9 @@ CAVEATS = [
     "between leagues mid-season has two rows, and both carry the season-wide "
     "counts (so SoT can exceed Sh on one of them).",
     "Shots on target = Understat results Goal + SavedShot.",
+    "Own goals are not shots. Fetches before 2026-11-23 stored them in the "
+    "scorer's shot list as misses; the export removes them only where that "
+    "makes the shot count equal the season total (counts.ownGoalsDropped).",
     "A big chance is a shot with xG >= %.2f." % BIG_CHANCE_XG_THRESHOLD,
 ]
 
@@ -145,7 +150,6 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
     shots_by_id: dict[str, list] = {}
     sql = ("SELECT player_id, " + ", ".join(SHOT_COLS) +
            " FROM player_shots ORDER BY player_id, date, minute, shot_id")
-    n_shots = 0
     for rec in con.execute(sql):
         pid, vals = rec[0], list(rec[1:])
         for i, c in enumerate(SHOT_COLS):
@@ -153,8 +157,32 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
                 vals[i] = round(vals[i], SHOT_ROUND[c])
             vals[i] = _clean(vals[i])
         shots_by_id.setdefault(pid, []).append(vals)
-        n_shots += 1
     con.close()
+
+    # ── Own goals, recorded as shots by older fetches ───────────────────────
+    # data_fetcher used to store Understat's "OwnGoal" results in the scorer's
+    # shot list as a "miss" (fixed in the fetcher 2026-11-23, but a data.db
+    # fetched before that still carries them). An own goal has a signature:
+    # xG exactly 0, at the player's OWN end. A shot is dropped ONLY when that
+    # makes the player's shot count equal the season rows' total, so a real
+    # attempt can never be removed on the signature alone. Measured on the
+    # 2026-03-15 snapshot: 84 players reconciled this way, and no player who
+    # already reconciled carried a signature shot (0 false drops).
+    sh_idx = PLAYER_COLS.index("Sh")
+    expected: dict[str, int] = {}
+    for row in rows:
+        expected[row[id_idx]] = expected.get(row[id_idx], 0) + (row[sh_idx] or 0)
+    ix, ixg = SHOT_COLS.index("x"), SHOT_COLS.index("xG")
+    own_goals_dropped = 0
+    for pid, lst in shots_by_id.items():
+        want = expected.get(pid)
+        if want is None or len(lst) <= want:
+            continue
+        kept = [s for s in lst if not (s[ixg] == 0 and s[ix] is not None and s[ix] < OWN_GOAL_MAX_X)]
+        if len(kept) == want:
+            own_goals_dropped += len(lst) - len(kept)
+            shots_by_id[pid] = kept
+    n_shots = sum(len(v) for pid, v in shots_by_id.items() if pid in expected)
 
     os.makedirs(out_dir, exist_ok=True)
     sizes = {}
@@ -192,6 +220,7 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
             "shots": n_shots,
             "playersWithShots": len(shots_by_id) - len(orphan_ids),
             "shotOwnersWithoutPlayerRow": len(orphan_ids),
+            "ownGoalsDropped": own_goals_dropped,
         },
         "leagues": leagues_meta,
         "bigChanceXg": BIG_CHANCE_XG_THRESHOLD,
