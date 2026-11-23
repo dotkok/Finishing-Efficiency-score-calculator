@@ -119,6 +119,10 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
 
     con = sqlite3.connect(db_path)
     have = [r[1] for r in con.execute("PRAGMA table_info(players)")]
+    # what merge_sources.py used, if it ran (no table = Understat only)
+    merge = None
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='merge_info'").fetchone():
+        merge = json.loads(con.execute("SELECT info FROM merge_info").fetchone()[0])
     missing = [c for c in PLAYER_COLS + ["_league_key", "_updated_at"] if c not in have]
     if missing:
         raise SystemExit(f"players table is missing columns: {missing}")
@@ -214,7 +218,10 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
         "seasonLabel": f"{season}/{str(season + 1)[-2:]}",
         "fetchedAt": fetched_at,
         # data.db has no apif_* columns, so this snapshot was Understat-only.
-        "sources": ["Understat"] + (["API-Football"] if "apif_Gls" in have else []),
+        "sources": ["Understat"]
+        + (["FBref (manual CSV export)"] if merge else [])
+        + (["API-Football"] if "apif_Gls" in have else []),
+        **({"merge": merge} if merge else {}),
         "counts": {
             "players": len(rows),
             "shots": n_shots,

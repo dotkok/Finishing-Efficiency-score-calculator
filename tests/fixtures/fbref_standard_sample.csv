@@ -1,0 +1,8 @@
+--- SYNTHETIC FIXTURE, not FBref data: mirrors the layout of FBref's "Get table as CSV" export (group row, header row, repeated in-table header, a non-Big-5 competition, thousands separators, a second Gls under Per 90) so the parser is tested before a real export exists.
+,,,,,,,,Playing Time,Playing Time,Playing Time,Playing Time,Performance,Performance,Performance,Performance,Performance,Performance,Per 90 Minutes,Per 90 Minutes,
+Rk,Player,Nation,Pos,Squad,Comp,Age,Born,MP,Starts,Min,90s,Gls,Ast,G+A,G-PK,PK,PKatt,Gls,Ast,Matches
+1,Test Striker,eng ENG,FW,Bayern Munich,de Bundesliga,32-100,1993,25,25,"1,993",22.1,30,3,33,20,10,10,1.36,0.14,Matches
+2,Accentéd Wingér,fr FRA,"FW,MF",Paris S-G,fr Ligue 1,25-001,2000,10,8,700,7.8,4,2,6,4,0,0,0.51,0.26,Matches
+Rk,Player,Nation,Pos,Squad,Comp,Age,Born,MP,Starts,Min,90s,Gls,Ast,G+A,G-PK,PK,PKatt,Gls,Ast,Matches
+3,Out Of Scope,ned NED,DF,Ajax,nl Eredivisie,29-010,1996,12,12,"1,080",12.0,1,0,1,1,0,0,0.08,0.00,Matches
+4,,,,,,,,,,,,,,,,,,,,

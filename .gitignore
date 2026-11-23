@@ -33,6 +33,12 @@ Thumbs.db
 *.xlsx
 *.html
 *.docx
+# ...except the parser's SYNTHETIC layout fixture. Real FBref exports under
+# data/fbref/ stay ignored on purpose: FBref's terms forbid building a
+# substitute database of their tables, so raw exports are never published;
+# only the derived snapshot ships.
+!tests/fixtures/*.csv
+data/fbref/**/merge-report.json
 
 # Archived old scripts and data
 _archive/

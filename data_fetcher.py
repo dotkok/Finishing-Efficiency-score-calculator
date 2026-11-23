@@ -448,39 +448,20 @@ def write_to_db(df: pd.DataFrame, raw_shots: list = None, db_path: str = DB_PATH
     """Write the merged DataFrame + raw shots to a persistent SQLite database."""
     out = df[[c for c in DB_COLUMNS if c in df.columns]].copy()
 
-    # Per-90 base
-    out["90s"] = (out["Time"] / 90.0).round(2) if "Time" in out.columns else 0.0
-
-    # Shooting ratios
-    out["npxG/Sh"] = out.apply(
-        lambda r: round(r["npxG"] / r["Sh"], 4) if r["Sh"] > 0 else 0.0, axis=1)
-    out["G-xG"]    = (out["Gls"] - out["xG"]).round(3)
-    out["G/Sh"]    = out.apply(
-        lambda r: round(r["Gls"] / r["Sh"], 4) if r["Sh"] > 0 else 0.0, axis=1)
-    out["Sh/90"]   = out.apply(
-        lambda r: round(r["Sh"]  / r["90s"], 2) if r["90s"] > 0 else 0.0, axis=1)
-
-    # Columns that need SoT (from API-Football merge)
-    if "SoT" in out.columns:
-        out["SoT%"]   = out.apply(
-            lambda r: round(r["SoT"] / r["Sh"] * 100, 1)
-            if (r["Sh"] > 0 and pd.notna(r["SoT"])) else None, axis=1)
-        out["G/SoT"]  = out.apply(
-            lambda r: round(r["Gls"] / r["SoT"], 4)
-            if (r["SoT"] and r["SoT"] > 0 and pd.notna(r["SoT"])) else None, axis=1)
-        out["SoT/90"] = out.apply(
-            lambda r: round(r["SoT"] / r["90s"], 2)
-            if (r["90s"] > 0 and pd.notna(r["SoT"])) else None, axis=1)
-
-    # Non-penalty goal differential
-    if "npg" in out.columns and "npxG" in out.columns:
-        out["np:G-xG"] = (out["npg"] - out["npxG"]).round(3)
+    # Derived columns: ONE definition, shared with merge_sources.py
+    from sources.derive import add_derived
+    add_derived(out)
 
     # Track when data was last updated
     out["_updated_at"] = datetime.utcnow().isoformat()
 
     conn = sqlite3.connect(db_path)
+    # The raw Understat rows are kept apart from `players`, which
+    # merge_sources.py may overwrite with FBref counts (field provenance in
+    # players._prov). A fresh fetch resets both; run the merge after it.
+    out.to_sql("src_understat_players", conn, if_exists="replace", index=False)
     out.to_sql("players", conn, if_exists="replace", index=False)
+    conn.execute("DROP TABLE IF EXISTS merge_info")
 
     # Write raw shot-level data for shot maps
     if raw_shots:
