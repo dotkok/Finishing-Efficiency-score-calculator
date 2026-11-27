@@ -1,3 +1,6 @@
+# Node (web/)
+node_modules/
+
 # Python
 __pycache__/
 *.pyc
@@ -38,6 +41,8 @@ Thumbs.db
 # substitute database of their tables, so raw exports are never published;
 # only the derived snapshot ships.
 !tests/fixtures/*.csv
+# ...and the static app's entry page (Vite)
+!web/index.html
 data/fbref/**/merge-report.json
 
 # StatsBomb open data: its agreement (1.2.1) forbids providing the data to

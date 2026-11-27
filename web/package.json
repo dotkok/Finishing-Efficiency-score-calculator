@@ -1,13 +1,32 @@
 {
   "name": "fes-web",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Static browser build of the Finishing Efficiency Score calculator.",
   "engines": {
     "node": ">=22.6"
   },
   "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
     "parity": "python ../tests/test_parity.py"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "5.2.5",
+    "@fontsource/syne": "5.2.5",
+    "d3": "7.9.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "simple-statistics": "7.8.3"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.23",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "4.4.1",
+    "typescript": "5.9.3",
+    "vite": "6.3.5"
   }
 }
