@@ -40,5 +40,10 @@ Thumbs.db
 !tests/fixtures/*.csv
 data/fbref/**/merge-report.json
 
+# StatsBomb open data: its agreement (1.2.1) forbids providing the data to
+# third parties, so neither the database nor anything exported from it is
+# ever committed.
+data/statsbomb/
+
 # Archived old scripts and data
 _archive/

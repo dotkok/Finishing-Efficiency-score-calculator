@@ -118,6 +118,12 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
         raise SystemExit(f"no database at {db_path}; run data_fetcher.py first")
 
     con = sqlite3.connect(db_path)
+    # A database that carries a `licence` table (StatsBomb) holds data whose
+    # terms forbid giving it to third parties, and this export is public.
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='licence'").fetchone():
+        text = con.execute("SELECT text FROM licence").fetchone()
+        con.close()
+        raise SystemExit("refusing to export licensed data: " + (text[0] if text else "see its licence table"))
     have = [r[1] for r in con.execute("PRAGMA table_info(players)")]
     # what merge_sources.py used, if it ran (no table = Understat only)
     merge = None
