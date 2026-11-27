@@ -2,7 +2,9 @@
  * The Dash app loads the original as a classic script; this copy runs as an
  * ES module after src/legacy/setup.ts has put d3 and simple-statistics on
  * window. Changes from the original are marked [static]. Rounds 3+ replace
- * these renderers; until then, edit both copies or neither. */
+ * these renderers. Since Round 3 part A (2026-11-28) they read the portfolio's
+ * palette (src/theme/palette.ts) and no longer match assets/ on purpose: the
+ * Dash app is retired (plan D7). */
 /**
  * hr_diagram.js — H–R Diagram for Finishing Efficiency
  *
@@ -17,47 +19,12 @@
 
 (function () {
 
-    function _getSkin() {
-        var pw = document.getElementById('pw');
-        return pw && pw.dataset.skin === 'chromatic' ? 'chromatic' : 'default';
-    }
+    // [static] the chromatic skin is retired (design-language.md §9)
+    function _getSkin() { return 'default'; }
 
-    function tok(isDark) {
-        var sk = _getSkin();
-        if (sk === 'chromatic') {
-            return {
-                bg:      isDark ? '#0d0d16' : '#ffffff',
-                surface: isDark ? '#121220' : '#eeeef6',
-                border:  isDark ? 'rgba(255,255,255,0.058)' : 'rgba(0,0,0,0.08)',
-                brd2:    isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.14)',
-                grid:    isDark ? 'rgba(255,255,255,0.058)' : 'rgba(0,0,0,0.06)',
-                text:    isDark ? '#e0e0f0' : '#12121e',
-                muted:   isDark ? '#5a5a7a' : '#7a7a9a',
-                dim:     isDark ? '#28283e' : '#b8b8d0',
-                accent:  '#4c68f5',
-            };
-        }
-        return {
-            bg:      isDark ? '#111827' : '#ffffff',
-            surface: isDark ? '#1a2235' : '#f8fafc',
-            border:  isDark ? '#1e2d45' : '#d1dce8',
-            brd2:    isDark ? '#2a3d55' : '#b8c8d8',
-            grid:    isDark ? '#162032' : '#eef2f7',
-            text:    isDark ? '#e2e8f0' : '#0d1117',
-            muted:   isDark ? '#8899aa' : '#4a5568',
-            dim:     isDark ? '#4a6080' : '#94a3b8',
-            accent:  isDark ? '#00d4ff' : '#0891b2',
-        };
-    }
-
-    var LC = {
-        dark:  { 'Premier League': '#00d4ff', 'La Liga': '#f59e0b', 'Bundesliga': '#ef4444', 'Serie A': '#34d399', 'Ligue 1': '#a78bfa' },
-        light: { 'Premier League': '#0891b2', 'La Liga': '#d97706', 'Bundesliga': '#dc2626', 'Serie A': '#059669', 'Ligue 1': '#7c3aed' },
-    };
-
-    function lc(league, isDark) {
-        return (isDark ? LC.dark : LC.light)[league] || (isDark ? '#00d4ff' : '#0891b2');
-    }
+    // [static] Round 3 part A: colours from the portfolio's tokens (src/theme/palette.ts)
+    function tok() { return window._FE_PAL().tok; }
+    function lc(league) { return window._FE_PAL().league(league); }
 
     window._FE = window._FE || {};
 
@@ -81,7 +48,7 @@
 
         var svg = d3.select(el).append('svg')
             .attr('width', W).attr('height', H)
-            .style('font-family', '"IBM Plex Mono", monospace');
+            .style('font-family', 'var(--font-mono)');
 
         var g = svg.append('g')
             .attr('transform', 'translate(' + margin.left + ',' + margin.top + ')');
@@ -177,7 +144,7 @@
         svg.append('text')
             .attr('x', margin.left).attr('y', 16)
             .style('fill', c.text).style('font-size', '13px')
-            .style('font-weight', '700').style('font-family', '"Syne", sans-serif')
+            .style('font-weight', '700').style('font-family', 'var(--font-display)')
             .text('H\u2013R Diagram: Efficiency vs Expected Goals');
 
         svg.append('text')
@@ -189,12 +156,12 @@
         var chromatic = _getSkin() === 'chromatic';
         var tip = d3.select(el).append('div')
             .style('position', 'absolute').style('pointer-events', 'none')
-            .style('background', isDark ? 'rgba(10,14,26,0.95)' : 'rgba(255,255,255,0.97)')
+            .style('background', c.surface)
             .style('border', '1px solid ' + (chromatic ? (c.brd2 || c.border) : c.border))
             .style('border-radius', chromatic ? '7px' : '6px')
             .style('padding', '10px 14px').style('font-size', '11px')
             .style('line-height', '1.6').style('color', c.text)
-            .style('box-shadow', chromatic ? '0 8px 24px rgba(0,0,0,0.4)' : '0 4px 12px rgba(0,0,0,0.25)')
+            .style('box-shadow', 'none')
             .style('display', 'none').style('z-index', '20')
             .style('max-width', chromatic ? '210px' : '240px');
 

@@ -9,14 +9,14 @@
   },
   "scripts": {
     "dev": "vite",
+    "prebuild": "node scripts/portfolio-tokens.mjs --check",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
+    "tokens": "node scripts/portfolio-tokens.mjs --write",
     "parity": "python ../tests/test_parity.py"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "5.2.5",
-    "@fontsource/syne": "5.2.5",
     "d3": "7.9.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",

@@ -3,15 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Finishing Efficiency Score: who actually converts their chances, across Europe's top five leagues." />
-    <meta name="color-scheme" content="dark light" />
+    <meta name="description" content="Finishing Efficiency Score: who actually converts their chances, across Europe's top five leagues. Part of the Dotkok portfolio." />
     <title>Finishing Efficiency</title>
-    <style>
-      /* before the bundle loads: no white flash */
-      html, body { background: #0a0e1a; margin: 0; }
-    </style>
+    <!-- The visitor's portfolio theme, before first paint (same keys and rule
+         as site/app/layout.tsx; src/theme/theme.ts keeps it in step after). -->
+    <script>
+      try {
+        var h = document.documentElement, t = localStorage.getItem('theme'), d = t !== 'light';
+        h.classList.add(d ? 'dark' : 'light'); h.style.colorScheme = d ? 'dark' : 'light';
+        var s = localStorage.getItem('skin'); if (s) h.setAttribute('data-skin', s);
+        if (localStorage.getItem('themes') === 'on' && s && s !== 'gilt') h.setAttribute('data-themes', 'on');
+      } catch (e) { document.documentElement.classList.add('dark'); }
+    </script>
   </head>
-  <body>
+  <body class="grain">
     <div id="root"></div>
     <noscript>The Finishing Efficiency Score app needs JavaScript.</noscript>
     <script type="module" src="./src/main.tsx"></script>

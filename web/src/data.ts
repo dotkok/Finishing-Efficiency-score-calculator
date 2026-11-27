@@ -145,27 +145,7 @@ export async function playerShots(ds: Dataset, name: string): Promise<Shot[] | n
   });
 }
 
-// ── Display helpers shared by the pages ───────────────────────────────────
-
-export const LEAGUE_COLORS: Record<'dark' | 'light', Record<string, string>> = {
-  dark: {
-    'Premier League': '#00d4ff', 'La Liga': '#f59e0b', Bundesliga: '#ef4444',
-    'Serie A': '#34d399', 'Ligue 1': '#a78bfa',
-  },
-  light: {
-    'Premier League': '#0891b2', 'La Liga': '#d97706', Bundesliga: '#dc2626',
-    'Serie A': '#059669', 'Ligue 1': '#7c3aed',
-  },
-};
-
-export function leagueColor(league: string, theme: 'dark' | 'light'): string {
-  return LEAGUE_COLORS[theme][league] ?? (theme === 'dark' ? '#00d4ff' : '#0891b2');
-}
-
-export function rgba(hex: string, alpha: number): string {
-  const h = hex.replace('#', '');
-  return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${alpha})`;
-}
+// ── Display helpers ─────────────────────────────────────────────────────────
 
 /** "Updated 15 Mar 2026 · 14:57 UTC", the Dash navbar's format. */
 export function updatedLabel(iso: string): string {

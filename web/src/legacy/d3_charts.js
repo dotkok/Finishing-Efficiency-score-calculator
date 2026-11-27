@@ -2,7 +2,9 @@
  * The Dash app loads the original as a classic script; this copy runs as an
  * ES module after src/legacy/setup.ts has put d3 and simple-statistics on
  * window. Changes from the original are marked [static]. Rounds 3+ replace
- * these renderers; until then, edit both copies or neither. */
+ * these renderers. Since Round 3 part A (2026-11-28) they read the portfolio's
+ * palette (src/theme/palette.ts) and no longer match assets/ on purpose: the
+ * Dash app is retired (plan D7). */
 /**
  * d3_charts.js — D3 v7 chart renderers for Finishing Efficiency Dashboard
  *
@@ -22,62 +24,19 @@
 (function () {
 
     // ── Skin detection ─────────────────────────────────────────────────────────
-    function _getSkin() {
-        var pw = document.getElementById('pw');
-        return pw && pw.dataset.skin === 'chromatic' ? 'chromatic' : 'default';
-    }
+    // [static] the chromatic skin is retired (design-language.md §9)
+    function _getSkin() { return 'default'; }
 
     // ── Theme tokens ──────────────────────────────────────────────────────────
-    function tok(isDark, skin) {
-        var sk = skin || _getSkin();
-        if (sk === 'chromatic') {
-            return {
-                bg:      isDark ? '#0d0d16' : '#ffffff',
-                surface: isDark ? '#121220' : '#eeeef6',
-                border:  isDark ? 'rgba(255,255,255,0.058)' : 'rgba(0,0,0,0.08)',
-                brd2:    isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.14)',
-                grid:    isDark ? 'rgba(255,255,255,0.058)' : 'rgba(0,0,0,0.06)',
-                text:    isDark ? '#e0e0f0' : '#12121e',
-                muted:   isDark ? '#5a5a7a' : '#7a7a9a',
-                dim:     isDark ? '#28283e' : '#b8b8d0',
-                accent:  '#4c68f5',
-                green:   isDark ? '#12d990' : '#059669',
-                red:     isDark ? '#ef4560' : '#dc2626',
-                amber:   '#f0a428',
-            };
-        }
-        return {
-            bg:      isDark ? '#111827' : '#ffffff',
-            surface: isDark ? '#1a2235' : '#f8fafc',
-            border:  isDark ? '#1e2d45' : '#d1dce8',
-            brd2:    isDark ? '#2a3d55' : '#b8c8d8',
-            grid:    isDark ? '#162032' : '#eef2f7',
-            text:    isDark ? '#e2e8f0' : '#0d1117',
-            muted:   isDark ? '#8899aa' : '#4a5568',
-            dim:     isDark ? '#4a6080' : '#94a3b8',
-            accent:  isDark ? '#00d4ff' : '#0891b2',
-            green:   isDark ? '#10b981' : '#059669',
-            red:     isDark ? '#ef4444' : '#dc2626',
-            amber:   '#f59e0b',
-        };
-    }
+    // [static] Round 3 part A: colours come from the portfolio's tokens
+    // (src/theme/palette.ts), read at render time. isDark is kept in the
+    // signatures below but the palette knows the mode itself.
+    function tok() { return window._FE_PAL().tok; }
+    function lc(league) { return window._FE_PAL().league(league); }
 
-    const LC = {
-        dark:  { 'Premier League': '#00d4ff', 'La Liga': '#f59e0b', 'Bundesliga': '#ef4444', 'Serie A': '#34d399', 'Ligue 1': '#a78bfa' },
-        light: { 'Premier League': '#0891b2', 'La Liga': '#d97706', 'Bundesliga': '#dc2626', 'Serie A': '#059669', 'Ligue 1': '#7c3aed' },
-    };
-    function lc(league, isDark) {
-        return (isDark ? LC.dark : LC.light)[league] || (isDark ? '#00d4ff' : '#0891b2');
-    }
-
-    // FE colour scale: navy → deep-blue → purple → cyan/indigo → amber
-    const FE_CS = ['#0a0e1a', '#1e3a5f', '#7c3aed', '#00d4ff', '#f59e0b'];
-    const FE_CS_CHROMATIC = ['#07070c', '#1e3a5f', '#7c3aed', '#4c68f5', '#f0a428'];
-
+    // [static] FE score: one hue, faint -> gold (dataviz: sequential)
     function feColorScale(extent) {
-        var cs = _getSkin() === 'chromatic' ? FE_CS_CHROMATIC : FE_CS;
-        return d3.scaleSequential().domain(extent)
-            .interpolator(d3.interpolateRgbBasis(cs));
+        return d3.scaleSequential().domain(extent).interpolator(window._FE_PAL().feInterp);
     }
 
     // ── Tooltip ───────────────────────────────────────────────────────────────
@@ -90,18 +49,18 @@
             .style('pointer-events', 'none')
             .style('opacity', 0)
             .style('background', c.surface)
-            .style('border', chromatic ? ('1px solid ' + c.brd2) : ('1px solid ' + c.accent))
+            .style('border', '1px solid ' + c.border)
             .style('border-radius', chromatic ? '7px' : '4px')
             .style('padding', '10px 14px')
-            .style('font-family', '"IBM Plex Mono", monospace')
+            .style('font-family', 'var(--font-mono)')
             .style('font-size', '11px')
             .style('color', c.text)
             .style('z-index', 500)
             .style('min-width', chromatic ? '210px' : '190px')
             .style('line-height', '1.55')
-            .style('box-shadow', chromatic ? '0 8px 24px rgba(0,0,0,0.4)' : '0 8px 32px rgba(0,0,0,0.5)');
+            .style('box-shadow', 'none');
         if (!chromatic) {
-            tip.style('border-left', '3px solid ' + c.accent);
+            tip.style('border-left', '2px solid ' + c.accent);
         }
         return tip;
     }
@@ -119,17 +78,17 @@
                    : pct >= 50 ? ['Average', c.accent]
                    :             ['Below Avg', c.muted];
         return `
-<div style="font-family:'Syne',sans-serif;font-weight:800;font-size:13px;color:${c.text};margin-bottom:3px">${d.Player}</div>
+<div style="font-family:var(--font-display);font-weight:800;font-size:13px;color:${c.text};margin-bottom:3px">${d.Player}</div>
 <div style="font-size:9px;color:${c.muted};margin-bottom:8px;letter-spacing:.05em">${d.Squad} · <span style="color:${col}">${d.League}</span></div>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:8px">
   <div><div style="font-size:8px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">Goals</div>
-       <div style="font-size:17px;font-weight:800;font-family:'Syne',sans-serif;color:${c.text}">${d.Gls}</div></div>
+       <div style="font-size:17px;font-weight:800;font-family:var(--font-display);color:${c.text}">${d.Gls}</div></div>
   <div><div style="font-size:8px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">xG</div>
-       <div style="font-size:17px;font-weight:800;font-family:'Syne',sans-serif;color:${c.text}">${(+d.xG).toFixed(2)}</div></div>
+       <div style="font-size:17px;font-weight:800;font-family:var(--font-display);color:${c.text}">${(+d.xG).toFixed(2)}</div></div>
   <div><div style="font-size:8px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">Shots</div>
-       <div style="font-size:15px;font-weight:700;font-family:'Syne',sans-serif;color:${c.text}">${d.Sh}</div></div>
+       <div style="font-size:15px;font-weight:700;font-family:var(--font-display);color:${c.text}">${d.Sh}</div></div>
   <div><div style="font-size:8px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">FE Score</div>
-       <div style="font-size:15px;font-weight:700;font-family:'Syne',sans-serif;color:${col}">${fe.toFixed(2)}</div></div>
+       <div style="font-size:15px;font-weight:700;font-family:var(--font-display);color:${col}">${fe.toFixed(2)}</div></div>
 </div>
 <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
   <span style="background:${tier[1]}20;border:1px solid ${tier[1]};color:${tier[1]};
@@ -163,7 +122,7 @@
         sel.selectAll('.tick text')
             .style('fill', c.muted)
             .style('font-size', '9px')
-            .style('font-family', '"IBM Plex Mono", monospace');
+            .style('font-family', 'var(--font-mono)');
         sel.selectAll('.tick line').style('stroke', c.border);
     }
 
@@ -173,9 +132,8 @@
         const uid  = 'cb' + Math.random().toString(36).slice(2);
         const defs = svg.append('defs');
         const grad = defs.append('linearGradient').attr('id', uid).attr('gradientTransform', 'rotate(90)');
-        var stops = sk === 'chromatic'
-            ? [['0%','#f0a428'],['25%','#4c68f5'],['55%','#7c3aed'],['80%','#1e3a5f'],['100%','#07070c']]
-            : [['0%','#f59e0b'],['25%','#00d4ff'],['55%','#7c3aed'],['80%','#1e3a5f'],['100%','#0a0e1a']];
+        var fs = window._FE_PAL().feStops;
+        var stops = [['0%', fs[4]], ['25%', fs[3]], ['55%', fs[2]], ['80%', fs[1]], ['100%', fs[0]]];
         stops.forEach(([o,col]) => grad.append('stop').attr('offset',o).attr('stop-color',col));
         const c  = tok(isDark, sk);
         const cx = W - marginRight + 18;
@@ -183,11 +141,11 @@
         svg.append('rect').attr('x',cx).attr('y',cy).attr('width',7).attr('height',120)
             .attr('rx',2).style('fill',`url(#${uid})`);
         svg.append('text').attr('x',cx+10).attr('y',cy+8)
-            .style('fill','#f59e0b').style('font-size','8px').style('font-family','"IBM Plex Mono",monospace').text('High FE');
+            .style('fill',c.accent).style('font-size','8px').style('font-family','var(--font-mono)').text('High FE');
         svg.append('text').attr('x',cx+10).attr('y',cy+120)
-            .style('fill',c.muted).style('font-size','8px').style('font-family','"IBM Plex Mono",monospace').text('Low FE');
+            .style('fill',c.muted).style('font-size','8px').style('font-family','var(--font-mono)').text('Low FE');
         svg.append('text').attr('x',cx+3).attr('y',cy-6).attr('text-anchor','middle')
-            .style('fill',c.dim).style('font-size','8px').style('font-family','"IBM Plex Mono",monospace').text('FE');
+            .style('fill',c.dim).style('font-size','8px').style('font-family','var(--font-mono)').text('FE');
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -239,7 +197,7 @@
         g.append('text')
             .attr('x', xSc(dMax * 0.72)).attr('y', ySc(dMax * 0.79))
             .attr('transform', `rotate(-44,${xSc(dMax*0.72)},${ySc(dMax*0.79)})`)
-            .style('fill', c.dim).style('font-size','9px').style('font-family','"IBM Plex Mono",monospace')
+            .style('fill', c.dim).style('font-size','9px').style('font-family','var(--font-mono)')
             .text('Goals = xG');
 
         // Axes
@@ -250,11 +208,11 @@
 
         // Axis labels
         g.append('text').attr('x',w/2).attr('y',h+44).attr('text-anchor','middle')
-            .style('fill',c.muted).style('font-size','10px').style('font-family','"IBM Plex Mono",monospace')
+            .style('fill',c.muted).style('font-size','10px').style('font-family','var(--font-mono)')
             .text('Expected Goals (xG)');
         g.append('text').attr('transform','rotate(-90)').attr('x',-h/2).attr('y',-42)
             .attr('text-anchor','middle')
-            .style('fill',c.muted).style('font-size','10px').style('font-family','"IBM Plex Mono",monospace')
+            .style('fill',c.muted).style('font-size','10px').style('font-family','var(--font-mono)')
             .text('Actual Goals');
 
         // Tooltip
@@ -266,7 +224,7 @@
             .enter().append('circle').attr('class','bub')
             .attr('cx', xSc(0)).attr('cy', ySc(0)).attr('r', 0)
             .style('fill',    d => colSc(+d['Finishing Efficiency']))
-            .style('stroke',  isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.09)')
+            .style('stroke',  window._FE_PAL().ring)
             .style('stroke-width', 0.6)
             .style('cursor','pointer')
             .style('opacity', 0.82);
@@ -294,7 +252,7 @@
             .on('mouseout', function (ev, d) {
                 d3.select(this).transition().duration(120)
                     .attr('r', rOf(d))
-                    .style('stroke', isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.09)')
+                    .style('stroke', window._FE_PAL().ring)
                     .style('stroke-width', 0.6);
                 tip.style('opacity', 0);
             })
@@ -306,15 +264,15 @@
         // Title
         svg.append('text').attr('x', m.left).attr('y', 18)
             .style('fill', c.muted).style('font-size','10px')
-            .style('font-family','"IBM Plex Mono",monospace').style('letter-spacing','.1em')
+            .style('font-family','var(--font-mono)').style('letter-spacing','.1em')
             .text('GOALS vs xG  ·  bubble size = shots  ·  colour = finishing efficiency');
 
         // Overperform/underperform zone labels
         g.append('text').attr('x', w - 4).attr('y', 14).attr('text-anchor','end')
-            .style('fill', c.green).style('font-size','8px').style('font-family','"IBM Plex Mono",monospace')
+            .style('fill', c.green).style('font-size','8px').style('font-family','var(--font-mono)')
             .style('opacity', 0.7).text('▲ Outperforming xG');
         g.append('text').attr('x', 4).attr('y', h - 8)
-            .style('fill', c.red).style('font-size','8px').style('font-family','"IBM Plex Mono",monospace')
+            .style('fill', c.red).style('font-size','8px').style('font-family','var(--font-mono)')
             .style('opacity', 0.7).text('▼ Underperforming xG');
     };
 
@@ -352,7 +310,7 @@
             .call(d3.axisBottom(xSc).ticks(5))
             .call(sel => styleAxis(sel, c));
         g.append('text').attr('x', w/2).attr('y', leagues.length * ROW + 30).attr('text-anchor','middle')
-            .style('fill',c.muted).style('font-size','10px').style('font-family','"IBM Plex Mono",monospace')
+            .style('fill',c.muted).style('font-size','10px').style('font-family','var(--font-mono)')
             .text('Finishing Efficiency Score');
 
         const tip = makeTip(el, isDark);
@@ -375,7 +333,7 @@
                 .attr('x', m.left - 10).attr('y', m.top + cy0 - (words.length > 1 ? 6 : 0))
                 .attr('text-anchor','end')
                 .style('fill', col).style('font-size','9px')
-                .style('font-family','"IBM Plex Mono",monospace')
+                .style('font-family','var(--font-mono)')
                 .style('font-weight','600').style('letter-spacing','.06em')
                 .text(words[0].toUpperCase());
             if (words.length > 1) {
@@ -383,7 +341,7 @@
                     .attr('x', m.left - 10).attr('y', m.top + cy0 + 8)
                     .attr('text-anchor','end')
                     .style('fill', col).style('font-size','9px')
-                    .style('font-family','"IBM Plex Mono",monospace')
+                    .style('font-family','var(--font-mono)')
                     .style('font-weight','600').style('letter-spacing','.06em')
                     .text(words.slice(1).join(' ').toUpperCase());
             }
@@ -392,7 +350,7 @@
             svg.append('text')
                 .attr('x', m.left - 10).attr('y', m.top + cy0 + 22)
                 .attr('text-anchor','end')
-                .style('fill', c.dim).style('font-size','8px').style('font-family','"IBM Plex Mono",monospace')
+                .style('fill', c.dim).style('font-size','8px').style('font-family','var(--font-mono)')
                 .text(`n=${lP.length}`);
 
             // Force simulation (pre-computed, no live animation)
@@ -417,7 +375,7 @@
                 .attr('cx', n => n._x).attr('cy', cy0)
                 .attr('r', 0)
                 .style('fill',  n => colSc(+n['Finishing Efficiency']))
-                .style('stroke', isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)')
+                .style('stroke', window._FE_PAL().ring)
                 .style('stroke-width', 0.4)
                 .style('cursor','pointer')
                 .style('opacity', 0.88);
@@ -441,7 +399,7 @@
                 .on('mouseout', function (ev, n) {
                     d3.select(this).transition().duration(120)
                         .attr('r', n._r)
-                        .style('stroke', isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)')
+                        .style('stroke', window._FE_PAL().ring)
                         .style('stroke-width', 0.4);
                     tip.style('opacity',0);
                 })
@@ -458,7 +416,7 @@
             // Mean label
             g.append('text').attr('x', xSc(mean)).attr('y', cy0 - ROW * 0.42 - 5)
                 .attr('text-anchor','middle')
-                .style('fill', col).style('font-size','8px').style('font-family','"IBM Plex Mono",monospace')
+                .style('fill', col).style('font-size','8px').style('font-family','var(--font-mono)')
                 .style('opacity',0.8)
                 .text(`μ ${mean.toFixed(2)}`);
         });
@@ -466,7 +424,7 @@
         // Title
         svg.append('text').attr('x', m.left).attr('y', 20)
             .style('fill', c.muted).style('font-size','10px')
-            .style('font-family','"IBM Plex Mono",monospace').style('letter-spacing','.1em')
+            .style('font-family','var(--font-mono)').style('letter-spacing','.1em')
             .text('EFFICIENCY DISTRIBUTION  ·  per league  ·  dot size = shots');
     };
 
@@ -520,10 +478,10 @@
 
         // Zone labels above zero line
         g.append('text').attr('x', xSc(0) - 10).attr('y', -18).attr('text-anchor','end')
-            .style('fill', c.red).style('font-size','9px').style('font-family','"IBM Plex Mono",monospace')
+            .style('fill', c.red).style('font-size','9px').style('font-family','var(--font-mono)')
             .text('← Underperforming xG');
         g.append('text').attr('x', xSc(0) + 10).attr('y', -18).attr('text-anchor','start')
-            .style('fill', c.green).style('font-size','9px').style('font-family','"IBM Plex Mono",monospace')
+            .style('fill', c.green).style('font-size','9px').style('font-family','var(--font-mono)')
             .text('Outperforming xG →');
 
         const tip = makeTip(el, isDark);
@@ -568,7 +526,7 @@
                 .attr('x', -10).attr('y', y + BAR / 2 + 4)
                 .attr('text-anchor','end')
                 .style('fill', c.muted).style('font-size','10px')
-                .style('font-family','"IBM Plex Mono",monospace')
+                .style('font-family','var(--font-mono)')
                 .style('opacity', 0)
                 .text(lastName)
                 .transition().delay(i * 9).duration(250).style('opacity', 1);
@@ -578,7 +536,7 @@
                 .attr('x', w + 8).attr('y', y + BAR / 2 + 4)
                 .attr('text-anchor','start')
                 .style('fill', c.muted).style('font-size','9px')
-                .style('font-family','"IBM Plex Mono",monospace')
+                .style('font-family','var(--font-mono)')
                 .style('opacity', 0)
                 .text(`FE ${(+d['Finishing Efficiency']).toFixed(2)}  ${d.Gls}G / ${(+d.xG).toFixed(1)}xG`)
                 .transition().delay(i * 9 + 200).duration(250).style('opacity', 1);
@@ -589,8 +547,8 @@
                     .attr('x', diff >= 0 ? barX + barW - 4 : barX + 4)
                     .attr('y', y + BAR / 2 + 4)
                     .attr('text-anchor', diff >= 0 ? 'end' : 'start')
-                    .style('fill', isDark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.5)')
-                    .style('font-size','8px').style('font-family','"IBM Plex Mono",monospace')
+                    .style('fill', tok().muted)
+                    .style('font-size','8px').style('font-family','var(--font-mono)')
                     .style('opacity',0)
                     .text((diff >= 0 ? '+' : '') + diff.toFixed(2))
                     .transition().delay(i * 9 + 350).duration(250).style('opacity',1);
@@ -613,11 +571,11 @@
         // Title
         svg.append('text').attr('x', m.left).attr('y', 22)
             .style('fill', c.muted).style('font-size','10px')
-            .style('font-family','"IBM Plex Mono",monospace').style('letter-spacing','.1em')
+            .style('font-family','var(--font-mono)').style('letter-spacing','.1em')
             .text('xG PERFORMANCE  ·  goals vs expected goals  ·  top 40 by finishing efficiency');
         svg.append('text').attr('x', m.left).attr('y', 36)
             .style('fill', c.dim).style('font-size','9px')
-            .style('font-family','"IBM Plex Mono",monospace')
+            .style('font-family','var(--font-mono)')
             .text('dot = FE score  ·  left strip = league colour  ·  click row to open player card');
     };
 
@@ -668,11 +626,11 @@
 
         // Axis labels
         g.append('text').attr('x', w / 2).attr('y', h + 44).attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', '"IBM Plex Mono",monospace')
+            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
             .text('Goals Scored');
         g.append('text').attr('transform', 'rotate(-90)').attr('x', -h / 2).attr('y', -46)
             .attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', '"IBM Plex Mono",monospace')
+            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
             .text('Finishing Efficiency');
 
         // Regression trendline
@@ -707,7 +665,7 @@
             // R² badge
             g.append('text').attr('x', w - 6).attr('y', 14).attr('text-anchor', 'end')
                 .style('fill', c.muted).style('font-size', '9px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text('R\u00B2 = ' + reg.rSquared.toFixed(3));
         }
 
@@ -721,7 +679,7 @@
             .attr('cx', function (d) { return xSc(+d.Gls); })
             .attr('cy', ySc(0)).attr('r', 0)
             .style('fill', function (d) { return colSc(+d['Finishing Efficiency']); })
-            .style('stroke', isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.09)')
+            .style('stroke', window._FE_PAL().ring)
             .style('stroke-width', 0.6).style('cursor', 'pointer').style('opacity', 0.82);
 
         circles.transition()
@@ -743,7 +701,7 @@
             .on('mouseout', function (ev, d) {
                 d3.select(this).transition().duration(120)
                     .attr('r', rOf(d))
-                    .style('stroke', isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.09)')
+                    .style('stroke', window._FE_PAL().ring)
                     .style('stroke-width', 0.6);
                 tip.style('opacity', 0);
             })
@@ -755,7 +713,7 @@
         // Title
         svg.append('text').attr('x', m.left).attr('y', 18)
             .style('fill', c.muted).style('font-size', '10px')
-            .style('font-family', '"IBM Plex Mono",monospace').style('letter-spacing', '.1em')
+            .style('font-family', 'var(--font-mono)').style('letter-spacing', '.1em')
             .text('GOALS vs FINISHING EFFICIENCY  \u00b7  bubble size = xG  \u00b7  trendline shows correlation');
     };
 
@@ -804,11 +762,11 @@
 
         // Axis labels
         g.append('text').attr('x', w / 2).attr('y', h + 44).attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', '"IBM Plex Mono",monospace')
+            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
             .text('Shots Taken');
         g.append('text').attr('transform', 'rotate(-90)').attr('x', -h / 2).attr('y', -42)
             .attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', '"IBM Plex Mono",monospace')
+            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
             .text('Goals Scored');
 
         // Regression line
@@ -826,7 +784,7 @@
 
             var path = g.append('path').datum(lineData)
                 .attr('fill', 'none')
-                .attr('stroke', isDark ? '#ef4444' : '#dc2626')
+                .attr('stroke', tok().red)
                 .attr('stroke-width', 3).attr('opacity', 0.7)
                 .attr('d', lineFn);
 
@@ -840,13 +798,13 @@
             // R² badge
             g.append('text').attr('x', w - 6).attr('y', 14).attr('text-anchor', 'end')
                 .style('fill', c.muted).style('font-size', '9px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text('R\u00B2 = ' + reg.rSquared.toFixed(3));
 
             // Slope annotation
             g.append('text').attr('x', w - 6).attr('y', 28).attr('text-anchor', 'end')
                 .style('fill', c.dim).style('font-size', '8px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text('\u2248 1 goal per ' + Math.round(1 / Math.max(reg.slope, 0.001)) + ' shots');
         }
 
@@ -861,7 +819,7 @@
             .attr('cy', function (d) { return ySc(+d.Gls); })
             .attr('r', 0)
             .style('fill', function (d) { return colSc(+d['Finishing Efficiency']); })
-            .style('stroke', isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.09)')
+            .style('stroke', window._FE_PAL().ring)
             .style('stroke-width', 0.6).style('cursor', 'pointer').style('opacity', 0.82)
             .on('mouseover', function (ev, d) {
                 d3.select(this).raise().transition().duration(120)
@@ -875,7 +833,7 @@
             .on('mouseout', function (ev, d) {
                 d3.select(this).transition().duration(120)
                     .attr('r', 5)
-                    .style('stroke', isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.09)')
+                    .style('stroke', window._FE_PAL().ring)
                     .style('stroke-width', 0.6);
                 tip.style('opacity', 0);
             })
@@ -888,7 +846,7 @@
         // Title
         svg.append('text').attr('x', m.left).attr('y', 18)
             .style('fill', c.muted).style('font-size', '10px')
-            .style('font-family', '"IBM Plex Mono",monospace').style('letter-spacing', '.1em')
+            .style('font-family', 'var(--font-mono)').style('letter-spacing', '.1em')
             .text('SHOTS vs GOALS  \u00b7  colour = finishing efficiency  \u00b7  line = regression');
     };
 
@@ -937,7 +895,7 @@
             .call(function (s) { styleAxis(s, c); });
         g.append('text').attr('x', w / 2).attr('y', sorted.length * (BAR + GAP) + 30)
             .attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', '"IBM Plex Mono",monospace')
+            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
             .text('Finishing Efficiency Score');
 
         // Tooltip
@@ -970,7 +928,7 @@
             svg.append('text')
                 .attr('x', 24).attr('y', m.top + y + 4)
                 .style('fill', c.accent).style('font-size', '9px').style('font-weight', '700')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text('#' + (i + 1))
                 .transition().delay(i * 20).duration(250).style('opacity', 1);
@@ -981,7 +939,7 @@
                 .attr('x', m.left - 8).attr('y', m.top + y + 4)
                 .attr('text-anchor', 'end')
                 .style('fill', c.muted).style('font-size', '10px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(lastName)
                 .transition().delay(i * 20).duration(250).style('opacity', 1);
@@ -996,7 +954,7 @@
             g.append('text')
                 .attr('x', xSc(fe) + rOf(d) + 6).attr('y', y + 4)
                 .style('fill', c.dim).style('font-size', '8px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(fe.toFixed(2))
                 .transition().delay(i * 20 + 400).duration(200).style('opacity', 1);
@@ -1018,11 +976,11 @@
         // Title
         svg.append('text').attr('x', m.left).attr('y', 22)
             .style('fill', c.muted).style('font-size', '10px')
-            .style('font-family', '"IBM Plex Mono",monospace').style('letter-spacing', '.1em')
+            .style('font-family', 'var(--font-mono)').style('letter-spacing', '.1em')
             .text('GLOBAL RANKING  \u00b7  sorted by finishing efficiency  \u00b7  dot size = goals');
         svg.append('text').attr('x', m.left).attr('y', 36)
             .style('fill', c.dim).style('font-size', '9px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text('top 30  \u00b7  left strip = league colour  \u00b7  click row to open player card');
     };
 
@@ -1034,12 +992,10 @@
     // ── Shot map pitch renderer ─────────────────────────────────────────────
     function renderMiniPitch(container, shots, pitchW, pitchH, isDark) {
         var c = tok(isDark);
-        var pitchColor = isDark ? '#1a3a1a' : '#2d5a2d';
-        var lineColor = isDark ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.35)';
-        var outcomeColors = {
-            goal: '#2ecc71', saved: '#3498db', miss: '#e74c3c',
-            blocked: '#95a5a6', post: '#f39c12'
-        };
+        var PAL = window._FE_PAL();
+        var pitchColor = PAL.pitch;
+        var lineColor = PAL.pitchLine;
+        var outcomeColors = PAL.outcomes;
 
         var svg = d3.select(container).append('svg')
             .attr('width', pitchW).attr('height', pitchH)
@@ -1085,7 +1041,7 @@
         svg.append('rect')
             .attr('x', pitchW - 3).attr('y', pitchH / 2 - postH)
             .attr('width', 3).attr('height', postH * 2)
-            .style('fill', 'rgba(255,255,255,0.5)');
+            .style('fill', lineColor);
 
         // Understat coords: X (0→1, left→right attacking), Y (0→1, top→bottom)
         // We show attacking half: X typically 0.5→1.0 for shots
@@ -1104,9 +1060,9 @@
             .attr('cx', function (d) { return xScale(+d.x); })
             .attr('cy', function (d) { return yScale(+d.y); })
             .attr('r', 0)
-            .style('fill', function (d) { return outcomeColors[d.outcome] || '#999'; })
+            .style('fill', function (d) { return outcomeColors[d.outcome] || tok().dim; })
             .style('opacity', 0)
-            .style('stroke', 'rgba(255,255,255,0.3)')
+            .style('stroke', window._FE_PAL().ring)
             .style('stroke-width', 0.5)
             .transition()
             .delay(function (d, i) { return 300 + i * 30; })
@@ -1130,7 +1086,7 @@
             var item = legG.append('span')
                 .style('display', 'flex').style('align-items', 'center').style('gap', '3px')
                 .style('font-size', '9px').style('color', c.muted)
-                .style('font-family', '"IBM Plex Mono",monospace');
+                .style('font-family', 'var(--font-mono)');
             item.append('span')
                 .style('width', '7px').style('height', '7px')
                 .style('border-radius', '50%').style('background', l.col)
@@ -1176,11 +1132,11 @@
         // Player name header
         svg.append('text').attr('x', m.left).attr('y', 20)
             .style('fill', c.text).style('font-size', '14px').style('font-weight', '800')
-            .style('font-family', "'Syne',sans-serif")
+            .style('font-family', "var(--font-display)")
             .text(player.Player);
         svg.append('text').attr('x', m.left).attr('y', 36)
             .style('fill', c.muted).style('font-size', '10px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text(player.Squad + '  \u00b7  ' + player.League);
 
         var g = svg.append('g').attr('transform', 'translate(' + m.left + ',' + m.top + ')');
@@ -1195,12 +1151,12 @@
 
         var metrics = [
             { label: 'Goals', value: +player.Gls, barW: barScale(+player.Gls),
-              col: isDark ? '#10b981' : '#059669' },
+              col: tok().green },
             { label: 'xG',    value: +player.xG,  barW: barScale(+player.xG),
-              col: isDark ? '#00d4ff' : '#0891b2' },
+              col: tok().muted },
             { label: 'FES', value: +player['Finishing Efficiency'],
               barW: feScale(+player['Finishing Efficiency']),
-              col: isDark ? '#f59e0b' : '#d97706' },
+              col: tok().accent },
         ];
 
         var barH = 22;
@@ -1213,7 +1169,7 @@
                 .attr('x', -8).attr('y', y + barH / 2 + 4)
                 .attr('text-anchor', 'end')
                 .style('fill', c.muted).style('font-size', '10px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text(met.label);
 
             g.append('rect')
@@ -1234,8 +1190,8 @@
             g.append('text')
                 .attr('x', Math.max(met.barW - 6, 30)).attr('y', y + barH / 2 + 4)
                 .attr('text-anchor', 'end')
-                .style('fill', 'rgba(255,255,255,0.85)').style('font-size', '11px')
-                .style('font-weight', '700').style('font-family', '"IBM Plex Mono",monospace')
+                .style('fill', window._FE_PAL().onMark).style('font-size', '11px')
+                .style('font-weight', '700').style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(valStr)
                 .transition().delay(600 + i * 180).duration(250).style('opacity', 1);
@@ -1267,7 +1223,7 @@
             var txt = bg.append('text')
                 .attr('y', 13).attr('x', 7)
                 .style('fill', b.col).style('font-size', '9px').style('font-weight', '600')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text(b.text);
             var tw = txt.node().getComputedTextLength() + 14;
             bg.select('rect').attr('width', tw);
@@ -1284,7 +1240,7 @@
                 .style('font-size', '10px').style('font-weight', '600')
                 .style('color', c.muted).style('text-transform', 'uppercase')
                 .style('letter-spacing', '1px').style('margin-bottom', '6px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text('SHOT MAP  \u00b7  ' + shotData.length + ' shots');
 
             var pitchW = Math.min(W * 0.4, 300);
@@ -1303,9 +1259,9 @@
                 .style('justify-content', 'center');
 
             var miniStats = [
-                { label: 'Goals', val: goals, col: '#2ecc71' },
-                { label: 'On Target', val: onTarget, col: '#3498db' },
-                { label: 'Avg xG', val: avgXg ? avgXg.toFixed(3) : '0', col: '#f59e0b' },
+                { label: 'Goals', val: goals, col: window._FE_PAL().outcomes.goal },
+                { label: 'On Target', val: onTarget, col: window._FE_PAL().outcomes.saved },
+                { label: 'Avg xG', val: avgXg ? avgXg.toFixed(3) : '0', col: tok().amber },
             ];
             miniStats.forEach(function(ms) {
                 var cell = statRow.append('div')
@@ -1314,12 +1270,12 @@
                     .style('border', '1px solid ' + c.border);
                 cell.append('div')
                     .style('font-size', '13px').style('font-weight', '700')
-                    .style('color', ms.col).style('font-family', "'Syne',sans-serif")
+                    .style('color', ms.col).style('font-family', "var(--font-display)")
                     .text(ms.val);
                 cell.append('div')
                     .style('font-size', '8px').style('color', c.muted)
                     .style('text-transform', 'uppercase').style('letter-spacing', '0.5px')
-                    .style('font-family', '"IBM Plex Mono",monospace')
+                    .style('font-family', 'var(--font-mono)')
                     .text(ms.label);
             });
         }
@@ -1367,7 +1323,7 @@
         svg.append('text').attr('x', W / 2).attr('y', 16)
             .attr('text-anchor', 'middle')
             .style('fill', c.muted).style('font-size', '9px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .style('text-transform', 'uppercase').style('letter-spacing', '1.5px')
             .text('FES BREAKDOWN');
 
@@ -1454,7 +1410,7 @@
                     .attr('x', x).attr('y', y + li * 11 - (lines.length - 1) * 5)
                     .attr('text-anchor', 'middle')
                     .style('fill', c.muted).style('font-size', '8px')
-                    .style('font-family', '"IBM Plex Mono",monospace')
+                    .style('font-family', 'var(--font-mono)')
                     .text(line);
             });
 
@@ -1463,7 +1419,7 @@
                 .attr('text-anchor', 'middle')
                 .style('fill', leagueCol).style('font-size', '10px')
                 .style('font-weight', '700')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text(val.toFixed(2));
         });
 
@@ -1474,14 +1430,14 @@
             .style('stroke', leagueCol).style('stroke-width', 2);
         legG.append('text').attr('x', 20).attr('y', 10)
             .style('fill', c.muted).style('font-size', '8px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text(player.Player);
         // League avg
         legG.append('line').attr('x1', 0).attr('y1', 22).attr('x2', 16).attr('y2', 22)
             .style('stroke', c.dim).style('stroke-width', 1.2).style('stroke-dasharray', '4,3');
         legG.append('text').attr('x', 20).attr('y', 26)
             .style('fill', c.muted).style('font-size', '8px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text(player.League + ' avg');
     };
 
@@ -1502,12 +1458,10 @@
         el.style.position = 'relative';
         el.style.minHeight = '360px';
 
-        var pitchColor = isDark ? '#1a3a1a' : '#2d5a2d';
-        var lineColor = isDark ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.35)';
-        var outcomeColors = {
-            goal: '#2ecc71', saved: '#3498db', miss: '#e74c3c',
-            blocked: '#95a5a6', post: '#f39c12'
-        };
+        var PAL = window._FE_PAL();
+        var pitchColor = PAL.pitch;
+        var lineColor = PAL.pitchLine;
+        var outcomeColors = PAL.outcomes;
 
         // Sort shots chronologically
         var sorted = shotData.slice().sort(function (a, b) {
@@ -1538,7 +1492,7 @@
 
         controls.append('span')
             .style('font-size', '9px').style('color', c.muted)
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .style('text-transform', 'uppercase').style('letter-spacing', '1.5px')
             .text('SHOT TIMELINE');
 
@@ -1546,7 +1500,7 @@
             .style('background', c.accent + '22').style('border', '1px solid ' + c.accent)
             .style('color', c.accent).style('cursor', 'pointer')
             .style('border-radius', '4px').style('padding', '3px 10px')
-            .style('font-size', '11px').style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-size', '11px').style('font-family', 'var(--font-mono)')
             .text('▶ Play');
 
         var scrubber = controls.append('input')
@@ -1559,7 +1513,7 @@
             .style('background', c.surface).style('color', c.text)
             .style('border', '1px solid ' + c.border).style('border-radius', '4px')
             .style('font-size', '10px').style('padding', '2px 4px')
-            .style('font-family', '"IBM Plex Mono",monospace');
+            .style('font-family', 'var(--font-mono)');
         ['0.5x', '1x', '2x', '4x'].forEach(function (s) {
             speedSel.append('option').attr('value', s).text(s)
                 .property('selected', s === '1x');
@@ -1567,7 +1521,7 @@
 
         var counterDiv = controls.append('span')
             .style('font-size', '10px').style('color', c.text)
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .style('min-width', '90px');
 
         // ── Pitch SVG ───────────────────────────────────────────
@@ -1594,7 +1548,7 @@
             .attr('r', 2).style('fill', lineColor).style('opacity', 0.5);
         var postH = pitchH * 0.12;
         pitchSvg.append('rect').attr('x', pitchW - 3).attr('y', pitchH / 2 - postH)
-            .attr('width', 3).attr('height', postH * 2).style('fill', 'rgba(255,255,255,0.5)');
+            .attr('width', 3).attr('height', postH * 2).style('fill', lineColor);
 
         var xSc = d3.scaleLinear().domain([0.5, 1.0]).range([0, pitchW]).clamp(true);
         var ySc = d3.scaleLinear().domain([0, 1]).range([0, pitchH]);
@@ -1631,7 +1585,7 @@
         // Labels
         tlSvg.append('text').attr('x', tlM.left - 6).attr('y', 8)
             .style('fill', c.muted).style('font-size', '8px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text('cum. xG');
 
         // Cumulative xG line (will be drawn progressively)
@@ -1651,7 +1605,7 @@
             .curve(d3.curveStepAfter);
 
         var goalPath = tlG.append('path')
-            .style('fill', 'none').style('stroke', '#2ecc71')
+            .style('fill', 'none').style('stroke', outcomeColors.goal)
             .style('stroke-width', 1.5).style('opacity', 0.8)
             .style('stroke-dasharray', '3,2');
 
@@ -1686,8 +1640,8 @@
                 .attr('cx', function (d) { return xSc(+d.x); })
                 .attr('cy', function (d) { return ySc(+d.y); })
                 .attr('r', 0)
-                .style('fill', function (d) { return outcomeColors[d.outcome] || '#999'; })
-                .style('stroke', 'rgba(255,255,255,0.3)').style('stroke-width', 0.5)
+                .style('fill', function (d) { return outcomeColors[d.outcome] || tok().dim; })
+                .style('stroke', window._FE_PAL().ring).style('stroke-width', 0.5)
                 .style('opacity', 0.85)
                 .transition().duration(250).ease(d3.easeCubicOut)
                 .attr('r', function (d) { return rSc(+d.xG); });
@@ -1700,7 +1654,7 @@
                     .attr('cx', xSc(+latest.x)).attr('cy', ySc(+latest.y))
                     .attr('r', rSc(+latest.xG) + 6)
                     .style('fill', 'none')
-                    .style('stroke', outcomeColors[latest.outcome] || '#fff')
+                    .style('stroke', outcomeColors[latest.outcome] || tok().text)
                     .style('stroke-width', 2).style('opacity', 0.8)
                     .transition().duration(500)
                     .attr('r', rSc(+latest.xG) + 12)
@@ -1779,12 +1733,12 @@
             { label: 'Miss', col: outcomeColors.miss },
             { label: 'Post', col: outcomeColors.post },
             { label: 'cum. xG', col: c.accent },
-            { label: 'cum. Goals', col: '#2ecc71' },
+            { label: 'cum. Goals', col: window._FE_PAL().outcomes.goal },
         ].forEach(function (l) {
             var item = legDiv.append('span')
                 .style('display', 'flex').style('align-items', 'center').style('gap', '3px')
                 .style('font-size', '9px').style('color', c.muted)
-                .style('font-family', '"IBM Plex Mono",monospace');
+                .style('font-family', 'var(--font-mono)');
             item.append('span')
                 .style('width', '7px').style('height', '7px')
                 .style('border-radius', '50%').style('background', l.col)
@@ -1834,19 +1788,19 @@
         barSvg.append('text').attr('x', bm.left + halfW / 2).attr('y', 14)
             .attr('text-anchor', 'middle')
             .style('fill', colA).style('font-size', '10px').style('font-weight', '700')
-            .style('font-family', "'Syne',sans-serif")
+            .style('font-family', "var(--font-display)")
             .text(playerA.Player.split(' ').pop());
         barSvg.append('text').attr('x', bm.left + halfW + halfW / 2).attr('y', 14)
             .attr('text-anchor', 'middle')
             .style('fill', colB).style('font-size', '10px').style('font-weight', '700')
-            .style('font-family', "'Syne',sans-serif")
+            .style('font-family', "var(--font-display)")
             .text(playerB.Player.split(' ').pop());
 
         // Subtitle
         barSvg.append('text').attr('x', barW / 2).attr('y', 28)
             .attr('text-anchor', 'middle')
             .style('fill', c.dim).style('font-size', '8px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text(playerA.Squad + '  vs  ' + playerB.Squad);
 
         var bg = barSvg.append('g').attr('transform', 'translate(' + bm.left + ',' + bm.top + ')');
@@ -1873,7 +1827,7 @@
             bg.append('text').attr('x', halfW).attr('y', y + rowH / 2 + 4)
                 .attr('text-anchor', 'middle')
                 .style('fill', c.muted).style('font-size', '9px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text(m.label);
 
             // Player A bar (grows left from center)
@@ -1888,7 +1842,7 @@
             bg.append('text').attr('x', halfW - barScale(vA) - 8).attr('y', y + rowH / 2 + 4)
                 .attr('text-anchor', 'end')
                 .style('fill', colA).style('font-size', '10px').style('font-weight', '700')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(m.fmt(vA))
                 .transition().delay(500 + i * 100).duration(200).style('opacity', 1);
@@ -1904,7 +1858,7 @@
             bg.append('text').attr('x', halfW + 2 + barScale(vB) + 8).attr('y', y + rowH / 2 + 4)
                 .attr('text-anchor', 'start')
                 .style('fill', colB).style('font-size', '10px').style('font-weight', '700')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(m.fmt(vB))
                 .transition().delay(500 + i * 100).duration(200).style('opacity', 1);
@@ -1959,7 +1913,7 @@
             rg.append('text').attr('x', lR * Math.cos(angle)).attr('y', lR * Math.sin(angle) + 3)
                 .attr('text-anchor', 'middle')
                 .style('fill', c.muted).style('font-size', '8px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text(key);
         });
 
@@ -1997,13 +1951,13 @@
         rLeg.append('circle').attr('cx', 5).attr('cy', 0).attr('r', 4).style('fill', colA);
         rLeg.append('text').attr('x', 12).attr('y', 4)
             .style('fill', c.muted).style('font-size', '8px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text(playerA.Player.split(' ').pop());
         rLeg.append('circle').attr('cx', 5).attr('cy', 14).attr('r', 4)
             .style('fill', colB).style('stroke-dasharray', '2,1');
         rLeg.append('text').attr('x', 12).attr('y', 18)
             .style('fill', c.muted).style('font-size', '8px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text(playerB.Player.split(' ').pop());
 
         // ── Right Panel: Dual Shot Maps ────────────────────────
@@ -2019,7 +1973,7 @@
             if (hasA) {
                 mapDiv.append('div')
                     .style('font-size', '9px').style('color', colA)
-                    .style('font-family', '"IBM Plex Mono",monospace')
+                    .style('font-family', 'var(--font-mono)')
                     .style('font-weight', '600').style('margin-bottom', '3px')
                     .text(playerA.Player.split(' ').pop() + ' · ' + shotsA.length + ' shots');
                 renderMiniPitch(mapDiv.append('div').node(), shotsA, mapW, mapH, isDark);
@@ -2028,7 +1982,7 @@
             if (hasB) {
                 mapDiv.append('div')
                     .style('font-size', '9px').style('color', colB)
-                    .style('font-family', '"IBM Plex Mono",monospace')
+                    .style('font-family', 'var(--font-mono)')
                     .style('font-weight', '600')
                     .style('margin-top', hasA ? '10px' : '0')
                     .style('margin-bottom', '3px')
@@ -2053,9 +2007,9 @@
         el.style.position = 'relative';
 
         var tiers = [
-            { name: 'Elite',     min: 90, color: '#f59e0b' },
-            { name: 'Above Avg', min: 75, color: '#10b981' },
-            { name: 'Average',   min: 50, color: isDark ? '#00d4ff' : '#0891b2' },
+            { name: 'Elite',     min: 90, color: window._FE_PAL().tiers.elite },
+            { name: 'Above Avg', min: 75, color: window._FE_PAL().tiers.above },
+            { name: 'Average',   min: 50, color: window._FE_PAL().tiers.average },
             { name: 'Below Avg', min: 0,  color: c.muted },
         ];
 
@@ -2098,11 +2052,11 @@
         // Title
         svg.append('text').attr('x', m.left).attr('y', 18)
             .style('fill', c.text).style('font-size', '11px').style('font-weight', '800')
-            .style('font-family', "'Syne',sans-serif")
+            .style('font-family', "var(--font-display)")
             .text('LEAGUE FINISHING QUALITY');
         svg.append('text').attr('x', m.left).attr('y', 32)
             .style('fill', c.dim).style('font-size', '9px')
-            .style('font-family', '"IBM Plex Mono",monospace')
+            .style('font-family', 'var(--font-mono)')
             .text('player distribution across FES tiers  ·  hover for details');
 
         var g = svg.append('g').attr('transform', 'translate(' + m.left + ',' + m.top + ')');
@@ -2120,7 +2074,7 @@
                 .attr('x', w * frac).attr('y', -8)
                 .attr('text-anchor', 'middle')
                 .style('fill', c.dim).style('font-size', '8px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text((frac * 100) + '%');
         });
 
@@ -2140,7 +2094,7 @@
                 .attr('text-anchor', 'end')
                 .style('fill', lc(d.league, isDark)).style('font-size', '10px')
                 .style('font-weight', '700')
-                .style('font-family', "'Syne',sans-serif")
+                .style('font-family', "var(--font-display)")
                 .text(d.league);
 
             // Stacked bars
@@ -2164,7 +2118,7 @@
                 // Tooltip on hover
                 rect.on('mouseover', function () {
                     d3.select(this).style('opacity', 1);
-                    var html = '<div style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;">'
+                    var html = '<div style="font-family:var(--font-mono);font-size:11px;">'
                         + '<b style="color:' + lc(d.league, isDark) + ';">' + d.league + '</b>'
                         + '<br><span style="color:' + t.color + ';">' + t.tier + '</span>'
                         + ': ' + t.count + ' players (' + (t.pct * 100).toFixed(1) + '%)'
@@ -2186,9 +2140,9 @@
                     g.append('text')
                         .attr('x', xOff + segW / 2).attr('y', y + rowH / 2 + 4)
                         .attr('text-anchor', 'middle')
-                        .style('fill', 'rgba(255,255,255,0.85)').style('font-size', '9px')
+                        .style('fill', window._FE_PAL().onMark).style('font-size', '9px')
                         .style('font-weight', '600')
-                        .style('font-family', '"IBM Plex Mono",monospace')
+                        .style('font-family', 'var(--font-mono)')
                         .style('opacity', 0)
                         .text((t.pct * 100).toFixed(0) + '%')
                         .transition().delay(li * 80 + ti * 50 + 400).duration(200)
@@ -2202,7 +2156,7 @@
             g.append('text')
                 .attr('x', w + 8).attr('y', y + rowH / 2 + 4)
                 .style('fill', c.dim).style('font-size', '9px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text('n=' + d.total);
         });
 
@@ -2216,7 +2170,7 @@
                 .style('fill', t.color).style('opacity', 0.7);
             var txt = legG.append('text').attr('x', lx + 14).attr('y', 5)
                 .style('fill', c.muted).style('font-size', '9px')
-                .style('font-family', '"IBM Plex Mono",monospace')
+                .style('font-family', 'var(--font-mono)')
                 .text(t.name + ' (≥' + t.min + 'th pct)');
             lx += txt.node().getComputedTextLength() + 28;
         });
