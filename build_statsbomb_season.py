@@ -34,7 +34,11 @@ import import_statsbomb
 from sources.derive import add_derived
 from sources.statsbomb import position_letter
 
-BIG_CHANCE_XG_THRESHOLD = 0.35  # data_fetcher.BIG_CHANCE_XG_THRESHOLD
+# data_fetcher.BIG_CHANCE_XG_THRESHOLD. Kept at 0.35 on purpose (decision S5,
+# 2026-11-27): one definition for every season, although StatsBomb's xG puts
+# only 5.8% of shots this high (Understat 11.8%), so 46 of 377 forwards with
+# > 20 shots have no big chance and take BCC's fallback branch.
+BIG_CHANCE_XG_THRESHOLD = 0.35
 MIN_SHARE = 0.95
 LEAGUE_KEYS = {"Premier League": "premier_league", "La Liga": "la_liga", "Serie A": "serie_a",
                "Ligue 1": "ligue_1", "Bundesliga": "bundesliga"}
