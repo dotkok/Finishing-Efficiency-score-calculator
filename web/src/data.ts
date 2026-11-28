@@ -38,6 +38,9 @@ export interface ChartPlayer {
   BCC: number | null;
   /** Not in the Dash payload (so its modal always showed "—"); added for the modal. */
   SoT: number | null;
+  /** Minutes, and xG per 90 (the sky's x axis); null when minutes are unknown. */
+  Time: number | null;
+  xg90: number | null;
 }
 
 export interface Shot {
@@ -82,6 +85,24 @@ export function loadDataset(): Promise<Dataset> {
   return datasetPromise;
 }
 
+let homePromise: Promise<Dataset> | null = null;
+
+/**
+ * Home's own rows (scripts/home-data.ts: forwards with more than 20 shots,
+ * proven at build to rank exactly as the full snapshot ranks them). About
+ * 21 KB gzipped against 125 KB, so the first view fits its budget.
+ */
+export function loadHome(): Promise<Dataset> {
+  homePromise ??= Promise.all([
+    getJson<Snapshot>('./derived/home.json'),
+    getJson<Meta>('./data/meta.json'),
+  ]).then(([snap, meta]) => {
+    const players = loadPlayers(snap);
+    return { meta, players, leagues: [...new Set(players.map((p) => p.League))].sort() };
+  });
+  return homePromise;
+}
+
 /** ranked[available].to_dict("records"), as the Dash pages built it. */
 export function toChart(s: ScoredRow): ChartPlayer {
   return {
@@ -99,6 +120,8 @@ export function toChart(s: ScoredRow): ChartPlayer {
     CE: nn(s.CE),
     BCC: nn(s.BCC),
     SoT: nn(s.row.SoT),
+    Time: nn(s.row.Time),
+    xg90: s.row.Time > 0 ? s.row.xG / (s.row.Time / 90) : null,
   };
 }
 
@@ -154,4 +177,12 @@ export function updatedLabel(iso: string): string {
   const mon = d.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' });
   const p = (n: number) => String(n).padStart(2, '0');
   return `Updated ${p(d.getUTCDate())} ${mon} ${d.getUTCFullYear()} · ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
+}
+
+/** "The light you're seeing left the pitch on 15 March 2026: 258 days ago" (§6.1). */
+export function starlight(iso: string, now = new Date()): { date: string; days: number } {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  const days = Math.max(0, Math.floor((now.getTime() - d.getTime()) / 86_400_000));
+  const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return { date, days };
 }

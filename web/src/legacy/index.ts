@@ -9,4 +9,3 @@ import '../theme/palette.ts';
 import './d3_config.js';
 import './d3_utilities.js';
 import './d3_charts.js';
-import './hr_diagram.js';

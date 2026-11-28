@@ -53,7 +53,7 @@
             .style('border-radius', chromatic ? '7px' : '4px')
             .style('padding', '10px 14px')
             .style('font-family', 'var(--font-mono)')
-            .style('font-size', '11px')
+            .style('font-size', '12px')
             .style('color', c.text)
             .style('z-index', 500)
             .style('min-width', chromatic ? '210px' : '190px')
@@ -79,24 +79,24 @@
                    :             ['Below Avg', c.muted];
         return `
 <div style="font-family:var(--font-display);font-weight:800;font-size:13px;color:${c.text};margin-bottom:3px">${d.Player}</div>
-<div style="font-size:9px;color:${c.muted};margin-bottom:8px;letter-spacing:.05em">${d.Squad} · <span style="color:${col}">${d.League}</span></div>
+<div style="font-size:12px;color:${c.muted};margin-bottom:8px;letter-spacing:.05em">${d.Squad} · <span style="color:${col}">${d.League}</span></div>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-bottom:8px">
-  <div><div style="font-size:8px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">Goals</div>
+  <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">Goals</div>
        <div style="font-size:17px;font-weight:800;font-family:var(--font-display);color:${c.text}">${d.Gls}</div></div>
-  <div><div style="font-size:8px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">xG</div>
+  <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">xG</div>
        <div style="font-size:17px;font-weight:800;font-family:var(--font-display);color:${c.text}">${(+d.xG).toFixed(2)}</div></div>
-  <div><div style="font-size:8px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">Shots</div>
+  <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">Shots</div>
        <div style="font-size:15px;font-weight:700;font-family:var(--font-display);color:${c.text}">${d.Sh}</div></div>
-  <div><div style="font-size:8px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">FE Score</div>
+  <div><div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:${c.dim}">FE Score</div>
        <div style="font-size:15px;font-weight:700;font-family:var(--font-display);color:${col}">${fe.toFixed(2)}</div></div>
 </div>
 <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
   <span style="background:${tier[1]}20;border:1px solid ${tier[1]};color:${tier[1]};
-    font-size:8px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+    font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
     padding:1px 7px;border-radius:2px">${tier[0]}</span>
-  <span style="color:${c.dim};font-size:9px">#${d.Rank} overall · ${pct.toFixed(0)}th pct</span>
+  <span style="color:${c.dim};font-size:12px">#${d.Rank} overall · ${pct.toFixed(0)}th pct</span>
 </div>
-<div style="font-size:9px;color:${over ? c.green : c.red};letter-spacing:.03em">
+<div style="font-size:12px;color:${over ? c.green : c.red};letter-spacing:.03em">
   ${over ? '▲ Outperforming' : '▼ Underperforming'} xG by ${Math.abs(diff).toFixed(2)} goals
 </div>`;
     }
@@ -121,7 +121,7 @@
         sel.select('.domain').style('stroke', c.border);
         sel.selectAll('.tick text')
             .style('fill', c.muted)
-            .style('font-size', '9px')
+            .style('font-size', '12px')
             .style('font-family', 'var(--font-mono)');
         sel.selectAll('.tick line').style('stroke', c.border);
     }
@@ -141,11 +141,11 @@
         svg.append('rect').attr('x',cx).attr('y',cy).attr('width',7).attr('height',120)
             .attr('rx',2).style('fill',`url(#${uid})`);
         svg.append('text').attr('x',cx+10).attr('y',cy+8)
-            .style('fill',c.accent).style('font-size','8px').style('font-family','var(--font-mono)').text('High FE');
+            .style('fill',c.accent).style('font-size','12px').style('font-family','var(--font-mono)').text('High FE');
         svg.append('text').attr('x',cx+10).attr('y',cy+120)
-            .style('fill',c.muted).style('font-size','8px').style('font-family','var(--font-mono)').text('Low FE');
+            .style('fill',c.muted).style('font-size','12px').style('font-family','var(--font-mono)').text('Low FE');
         svg.append('text').attr('x',cx+3).attr('y',cy-6).attr('text-anchor','middle')
-            .style('fill',c.dim).style('font-size','8px').style('font-family','var(--font-mono)').text('FE');
+            .style('fill',c.dim).style('font-size','12px').style('font-family','var(--font-mono)').text('FE');
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -197,7 +197,7 @@
         g.append('text')
             .attr('x', xSc(dMax * 0.72)).attr('y', ySc(dMax * 0.79))
             .attr('transform', `rotate(-44,${xSc(dMax*0.72)},${ySc(dMax*0.79)})`)
-            .style('fill', c.dim).style('font-size','9px').style('font-family','var(--font-mono)')
+            .style('fill', c.dim).style('font-size','12px').style('font-family','var(--font-mono)')
             .text('Goals = xG');
 
         // Axes
@@ -208,11 +208,11 @@
 
         // Axis labels
         g.append('text').attr('x',w/2).attr('y',h+44).attr('text-anchor','middle')
-            .style('fill',c.muted).style('font-size','10px').style('font-family','var(--font-mono)')
+            .style('fill',c.muted).style('font-size','12px').style('font-family','var(--font-mono)')
             .text('Expected Goals (xG)');
         g.append('text').attr('transform','rotate(-90)').attr('x',-h/2).attr('y',-42)
             .attr('text-anchor','middle')
-            .style('fill',c.muted).style('font-size','10px').style('font-family','var(--font-mono)')
+            .style('fill',c.muted).style('font-size','12px').style('font-family','var(--font-mono)')
             .text('Actual Goals');
 
         // Tooltip
@@ -263,16 +263,16 @@
 
         // Title
         svg.append('text').attr('x', m.left).attr('y', 18)
-            .style('fill', c.muted).style('font-size','10px')
+            .style('fill', c.muted).style('font-size','12px')
             .style('font-family','var(--font-mono)').style('letter-spacing','.1em')
             .text('GOALS vs xG  ·  bubble size = shots  ·  colour = finishing efficiency');
 
         // Overperform/underperform zone labels
         g.append('text').attr('x', w - 4).attr('y', 14).attr('text-anchor','end')
-            .style('fill', c.green).style('font-size','8px').style('font-family','var(--font-mono)')
+            .style('fill', c.green).style('font-size','12px').style('font-family','var(--font-mono)')
             .style('opacity', 0.7).text('▲ Outperforming xG');
         g.append('text').attr('x', 4).attr('y', h - 8)
-            .style('fill', c.red).style('font-size','8px').style('font-family','var(--font-mono)')
+            .style('fill', c.red).style('font-size','12px').style('font-family','var(--font-mono)')
             .style('opacity', 0.7).text('▼ Underperforming xG');
     };
 
@@ -310,7 +310,7 @@
             .call(d3.axisBottom(xSc).ticks(5))
             .call(sel => styleAxis(sel, c));
         g.append('text').attr('x', w/2).attr('y', leagues.length * ROW + 30).attr('text-anchor','middle')
-            .style('fill',c.muted).style('font-size','10px').style('font-family','var(--font-mono)')
+            .style('fill',c.muted).style('font-size','12px').style('font-family','var(--font-mono)')
             .text('Finishing Efficiency Score');
 
         const tip = makeTip(el, isDark);
@@ -332,7 +332,7 @@
             svg.append('text')
                 .attr('x', m.left - 10).attr('y', m.top + cy0 - (words.length > 1 ? 6 : 0))
                 .attr('text-anchor','end')
-                .style('fill', col).style('font-size','9px')
+                .style('fill', col).style('font-size','12px')
                 .style('font-family','var(--font-mono)')
                 .style('font-weight','600').style('letter-spacing','.06em')
                 .text(words[0].toUpperCase());
@@ -340,7 +340,7 @@
                 svg.append('text')
                     .attr('x', m.left - 10).attr('y', m.top + cy0 + 8)
                     .attr('text-anchor','end')
-                    .style('fill', col).style('font-size','9px')
+                    .style('fill', col).style('font-size','12px')
                     .style('font-family','var(--font-mono)')
                     .style('font-weight','600').style('letter-spacing','.06em')
                     .text(words.slice(1).join(' ').toUpperCase());
@@ -350,7 +350,7 @@
             svg.append('text')
                 .attr('x', m.left - 10).attr('y', m.top + cy0 + 22)
                 .attr('text-anchor','end')
-                .style('fill', c.dim).style('font-size','8px').style('font-family','var(--font-mono)')
+                .style('fill', c.dim).style('font-size','12px').style('font-family','var(--font-mono)')
                 .text(`n=${lP.length}`);
 
             // Force simulation (pre-computed, no live animation)
@@ -416,14 +416,14 @@
             // Mean label
             g.append('text').attr('x', xSc(mean)).attr('y', cy0 - ROW * 0.42 - 5)
                 .attr('text-anchor','middle')
-                .style('fill', col).style('font-size','8px').style('font-family','var(--font-mono)')
+                .style('fill', col).style('font-size','12px').style('font-family','var(--font-mono)')
                 .style('opacity',0.8)
                 .text(`μ ${mean.toFixed(2)}`);
         });
 
         // Title
         svg.append('text').attr('x', m.left).attr('y', 20)
-            .style('fill', c.muted).style('font-size','10px')
+            .style('fill', c.muted).style('font-size','12px')
             .style('font-family','var(--font-mono)').style('letter-spacing','.1em')
             .text('EFFICIENCY DISTRIBUTION  ·  per league  ·  dot size = shots');
     };
@@ -478,10 +478,10 @@
 
         // Zone labels above zero line
         g.append('text').attr('x', xSc(0) - 10).attr('y', -18).attr('text-anchor','end')
-            .style('fill', c.red).style('font-size','9px').style('font-family','var(--font-mono)')
+            .style('fill', c.red).style('font-size','12px').style('font-family','var(--font-mono)')
             .text('← Underperforming xG');
         g.append('text').attr('x', xSc(0) + 10).attr('y', -18).attr('text-anchor','start')
-            .style('fill', c.green).style('font-size','9px').style('font-family','var(--font-mono)')
+            .style('fill', c.green).style('font-size','12px').style('font-family','var(--font-mono)')
             .text('Outperforming xG →');
 
         const tip = makeTip(el, isDark);
@@ -525,7 +525,7 @@
             g.append('text')
                 .attr('x', -10).attr('y', y + BAR / 2 + 4)
                 .attr('text-anchor','end')
-                .style('fill', c.muted).style('font-size','10px')
+                .style('fill', c.muted).style('font-size','12px')
                 .style('font-family','var(--font-mono)')
                 .style('opacity', 0)
                 .text(lastName)
@@ -535,7 +535,7 @@
             g.append('text')
                 .attr('x', w + 8).attr('y', y + BAR / 2 + 4)
                 .attr('text-anchor','start')
-                .style('fill', c.muted).style('font-size','9px')
+                .style('fill', c.muted).style('font-size','12px')
                 .style('font-family','var(--font-mono)')
                 .style('opacity', 0)
                 .text(`FE ${(+d['Finishing Efficiency']).toFixed(2)}  ${d.Gls}G / ${(+d.xG).toFixed(1)}xG`)
@@ -548,7 +548,7 @@
                     .attr('y', y + BAR / 2 + 4)
                     .attr('text-anchor', diff >= 0 ? 'end' : 'start')
                     .style('fill', tok().muted)
-                    .style('font-size','8px').style('font-family','var(--font-mono)')
+                    .style('font-size','12px').style('font-family','var(--font-mono)')
                     .style('opacity',0)
                     .text((diff >= 0 ? '+' : '') + diff.toFixed(2))
                     .transition().delay(i * 9 + 350).duration(250).style('opacity',1);
@@ -570,11 +570,11 @@
 
         // Title
         svg.append('text').attr('x', m.left).attr('y', 22)
-            .style('fill', c.muted).style('font-size','10px')
+            .style('fill', c.muted).style('font-size','12px')
             .style('font-family','var(--font-mono)').style('letter-spacing','.1em')
             .text('xG PERFORMANCE  ·  goals vs expected goals  ·  top 40 by finishing efficiency');
         svg.append('text').attr('x', m.left).attr('y', 36)
-            .style('fill', c.dim).style('font-size','9px')
+            .style('fill', c.dim).style('font-size','12px')
             .style('font-family','var(--font-mono)')
             .text('dot = FE score  ·  left strip = league colour  ·  click row to open player card');
     };
@@ -626,11 +626,11 @@
 
         // Axis labels
         g.append('text').attr('x', w / 2).attr('y', h + 44).attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
+            .style('fill', c.muted).style('font-size', '12px').style('font-family', 'var(--font-mono)')
             .text('Goals Scored');
         g.append('text').attr('transform', 'rotate(-90)').attr('x', -h / 2).attr('y', -46)
             .attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
+            .style('fill', c.muted).style('font-size', '12px').style('font-family', 'var(--font-mono)')
             .text('Finishing Efficiency');
 
         // Regression trendline
@@ -664,7 +664,7 @@
 
             // R² badge
             g.append('text').attr('x', w - 6).attr('y', 14).attr('text-anchor', 'end')
-                .style('fill', c.muted).style('font-size', '9px')
+                .style('fill', c.muted).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text('R\u00B2 = ' + reg.rSquared.toFixed(3));
         }
@@ -712,7 +712,7 @@
 
         // Title
         svg.append('text').attr('x', m.left).attr('y', 18)
-            .style('fill', c.muted).style('font-size', '10px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)').style('letter-spacing', '.1em')
             .text('GOALS vs FINISHING EFFICIENCY  \u00b7  bubble size = xG  \u00b7  trendline shows correlation');
     };
@@ -762,11 +762,11 @@
 
         // Axis labels
         g.append('text').attr('x', w / 2).attr('y', h + 44).attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
+            .style('fill', c.muted).style('font-size', '12px').style('font-family', 'var(--font-mono)')
             .text('Shots Taken');
         g.append('text').attr('transform', 'rotate(-90)').attr('x', -h / 2).attr('y', -42)
             .attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
+            .style('fill', c.muted).style('font-size', '12px').style('font-family', 'var(--font-mono)')
             .text('Goals Scored');
 
         // Regression line
@@ -797,13 +797,13 @@
 
             // R² badge
             g.append('text').attr('x', w - 6).attr('y', 14).attr('text-anchor', 'end')
-                .style('fill', c.muted).style('font-size', '9px')
+                .style('fill', c.muted).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text('R\u00B2 = ' + reg.rSquared.toFixed(3));
 
             // Slope annotation
             g.append('text').attr('x', w - 6).attr('y', 28).attr('text-anchor', 'end')
-                .style('fill', c.dim).style('font-size', '8px')
+                .style('fill', c.dim).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text('\u2248 1 goal per ' + Math.round(1 / Math.max(reg.slope, 0.001)) + ' shots');
         }
@@ -845,7 +845,7 @@
 
         // Title
         svg.append('text').attr('x', m.left).attr('y', 18)
-            .style('fill', c.muted).style('font-size', '10px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)').style('letter-spacing', '.1em')
             .text('SHOTS vs GOALS  \u00b7  colour = finishing efficiency  \u00b7  line = regression');
     };
@@ -895,7 +895,7 @@
             .call(function (s) { styleAxis(s, c); });
         g.append('text').attr('x', w / 2).attr('y', sorted.length * (BAR + GAP) + 30)
             .attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '10px').style('font-family', 'var(--font-mono)')
+            .style('fill', c.muted).style('font-size', '12px').style('font-family', 'var(--font-mono)')
             .text('Finishing Efficiency Score');
 
         // Tooltip
@@ -927,7 +927,7 @@
             // Rank badge (left of player name)
             svg.append('text')
                 .attr('x', 24).attr('y', m.top + y + 4)
-                .style('fill', c.accent).style('font-size', '9px').style('font-weight', '700')
+                .style('fill', c.accent).style('font-size', '12px').style('font-weight', '700')
                 .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text('#' + (i + 1))
@@ -938,7 +938,7 @@
             svg.append('text')
                 .attr('x', m.left - 8).attr('y', m.top + y + 4)
                 .attr('text-anchor', 'end')
-                .style('fill', c.muted).style('font-size', '10px')
+                .style('fill', c.muted).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(lastName)
@@ -953,7 +953,7 @@
             // FE value label (right of dot)
             g.append('text')
                 .attr('x', xSc(fe) + rOf(d) + 6).attr('y', y + 4)
-                .style('fill', c.dim).style('font-size', '8px')
+                .style('fill', c.dim).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(fe.toFixed(2))
@@ -975,11 +975,11 @@
 
         // Title
         svg.append('text').attr('x', m.left).attr('y', 22)
-            .style('fill', c.muted).style('font-size', '10px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)').style('letter-spacing', '.1em')
             .text('GLOBAL RANKING  \u00b7  sorted by finishing efficiency  \u00b7  dot size = goals');
         svg.append('text').attr('x', m.left).attr('y', 36)
-            .style('fill', c.dim).style('font-size', '9px')
+            .style('fill', c.dim).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text('top 30  \u00b7  left strip = league colour  \u00b7  click row to open player card');
     };
@@ -1085,7 +1085,7 @@
         legData.forEach(function (l) {
             var item = legG.append('span')
                 .style('display', 'flex').style('align-items', 'center').style('gap', '3px')
-                .style('font-size', '9px').style('color', c.muted)
+                .style('font-size', '12px').style('color', c.muted)
                 .style('font-family', 'var(--font-mono)');
             item.append('span')
                 .style('width', '7px').style('height', '7px')
@@ -1135,7 +1135,7 @@
             .style('font-family', "var(--font-display)")
             .text(player.Player);
         svg.append('text').attr('x', m.left).attr('y', 36)
-            .style('fill', c.muted).style('font-size', '10px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text(player.Squad + '  \u00b7  ' + player.League);
 
@@ -1168,7 +1168,7 @@
             g.append('text')
                 .attr('x', -8).attr('y', y + barH / 2 + 4)
                 .attr('text-anchor', 'end')
-                .style('fill', c.muted).style('font-size', '10px')
+                .style('fill', c.muted).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text(met.label);
 
@@ -1190,7 +1190,7 @@
             g.append('text')
                 .attr('x', Math.max(met.barW - 6, 30)).attr('y', y + barH / 2 + 4)
                 .attr('text-anchor', 'end')
-                .style('fill', window._FE_PAL().onMark).style('font-size', '11px')
+                .style('fill', window._FE_PAL().onMark).style('font-size', '12px')
                 .style('font-weight', '700').style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(valStr)
@@ -1222,7 +1222,7 @@
                 .style('stroke-width', 0.8);
             var txt = bg.append('text')
                 .attr('y', 13).attr('x', 7)
-                .style('fill', b.col).style('font-size', '9px').style('font-weight', '600')
+                .style('fill', b.col).style('font-size', '12px').style('font-weight', '600')
                 .style('font-family', 'var(--font-mono)')
                 .text(b.text);
             var tw = txt.node().getComputedTextLength() + 14;
@@ -1237,7 +1237,7 @@
 
             // Title
             mapDiv.append('div')
-                .style('font-size', '10px').style('font-weight', '600')
+                .style('font-size', '12px').style('font-weight', '600')
                 .style('color', c.muted).style('text-transform', 'uppercase')
                 .style('letter-spacing', '1px').style('margin-bottom', '6px')
                 .style('font-family', 'var(--font-mono)')
@@ -1261,7 +1261,7 @@
             var miniStats = [
                 { label: 'Goals', val: goals, col: window._FE_PAL().outcomes.goal },
                 { label: 'On Target', val: onTarget, col: window._FE_PAL().outcomes.saved },
-                { label: 'Avg xG', val: avgXg ? avgXg.toFixed(3) : '0', col: tok().amber },
+                { label: 'Avg xG', val: avgXg ? avgXg.toFixed(3) : '0', col: tok().text } // [static] text wears a text token (amber was 2.77:1),
             ];
             miniStats.forEach(function(ms) {
                 var cell = statRow.append('div')
@@ -1273,7 +1273,7 @@
                     .style('color', ms.col).style('font-family', "var(--font-display)")
                     .text(ms.val);
                 cell.append('div')
-                    .style('font-size', '8px').style('color', c.muted)
+                    .style('font-size', '12px').style('color', c.muted)
                     .style('text-transform', 'uppercase').style('letter-spacing', '0.5px')
                     .style('font-family', 'var(--font-mono)')
                     .text(ms.label);
@@ -1322,7 +1322,7 @@
         // Title
         svg.append('text').attr('x', W / 2).attr('y', 16)
             .attr('text-anchor', 'middle')
-            .style('fill', c.muted).style('font-size', '9px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .style('text-transform', 'uppercase').style('letter-spacing', '1.5px')
             .text('FES BREAKDOWN');
@@ -1409,7 +1409,7 @@
                 g.append('text')
                     .attr('x', x).attr('y', y + li * 11 - (lines.length - 1) * 5)
                     .attr('text-anchor', 'middle')
-                    .style('fill', c.muted).style('font-size', '8px')
+                    .style('fill', c.muted).style('font-size', '12px')
                     .style('font-family', 'var(--font-mono)')
                     .text(line);
             });
@@ -1417,7 +1417,7 @@
             g.append('text')
                 .attr('x', x).attr('y', y + lines.length * 11 - (lines.length - 1) * 5 + 1)
                 .attr('text-anchor', 'middle')
-                .style('fill', leagueCol).style('font-size', '10px')
+                .style('fill', leagueCol).style('font-size', '12px')
                 .style('font-weight', '700')
                 .style('font-family', 'var(--font-mono)')
                 .text(val.toFixed(2));
@@ -1429,14 +1429,14 @@
         legG.append('line').attr('x1', 0).attr('y1', 6).attr('x2', 16).attr('y2', 6)
             .style('stroke', leagueCol).style('stroke-width', 2);
         legG.append('text').attr('x', 20).attr('y', 10)
-            .style('fill', c.muted).style('font-size', '8px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text(player.Player);
         // League avg
         legG.append('line').attr('x1', 0).attr('y1', 22).attr('x2', 16).attr('y2', 22)
             .style('stroke', c.dim).style('stroke-width', 1.2).style('stroke-dasharray', '4,3');
         legG.append('text').attr('x', 20).attr('y', 26)
-            .style('fill', c.muted).style('font-size', '8px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text(player.League + ' avg');
     };
@@ -1491,28 +1491,29 @@
             .style('flex-wrap', 'wrap');
 
         controls.append('span')
-            .style('font-size', '9px').style('color', c.muted)
+            .style('font-size', '12px').style('color', c.muted)
             .style('font-family', 'var(--font-mono)')
             .style('text-transform', 'uppercase').style('letter-spacing', '1.5px')
             .text('SHOT TIMELINE');
 
-        var playBtn = controls.append('button')
-            .style('background', c.accent + '22').style('border', '1px solid ' + c.accent)
-            .style('color', c.accent).style('cursor', 'pointer')
+        // [static] ink on the plate with a gold rule: gold-on-gold-tint was 3.93:1
+        var playBtn = controls.append('button').attr('type', 'button')
+            .style('background', c.surface).style('border', '1px solid ' + c.accent)
+            .style('color', c.text).style('cursor', 'pointer')
             .style('border-radius', '4px').style('padding', '3px 10px')
-            .style('font-size', '11px').style('font-family', 'var(--font-mono)')
+            .style('font-size', '12px').style('font-family', 'var(--font-mono)')
             .text('▶ Play');
 
         var scrubber = controls.append('input')
             .attr('type', 'range').attr('min', 0).attr('max', sorted.length)
-            .attr('value', 0)
+            .attr('value', 0).attr('aria-label', 'Shots shown so far in the season') // [static]
             .style('flex', '1').style('min-width', '100px')
             .style('accent-color', c.accent);
 
-        var speedSel = controls.append('select')
+        var speedSel = controls.append('select').attr('aria-label', 'Playback speed') // [static]
             .style('background', c.surface).style('color', c.text)
             .style('border', '1px solid ' + c.border).style('border-radius', '4px')
-            .style('font-size', '10px').style('padding', '2px 4px')
+            .style('font-size', '12px').style('padding', '2px 4px')
             .style('font-family', 'var(--font-mono)');
         ['0.5x', '1x', '2x', '4x'].forEach(function (s) {
             speedSel.append('option').attr('value', s).text(s)
@@ -1520,7 +1521,7 @@
         });
 
         var counterDiv = controls.append('span')
-            .style('font-size', '10px').style('color', c.text)
+            .style('font-size', '12px').style('color', c.text)
             .style('font-family', 'var(--font-mono)')
             .style('min-width', '90px');
 
@@ -1584,7 +1585,7 @@
 
         // Labels
         tlSvg.append('text').attr('x', tlM.left - 6).attr('y', 8)
-            .style('fill', c.muted).style('font-size', '8px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text('cum. xG');
 
@@ -1737,7 +1738,7 @@
         ].forEach(function (l) {
             var item = legDiv.append('span')
                 .style('display', 'flex').style('align-items', 'center').style('gap', '3px')
-                .style('font-size', '9px').style('color', c.muted)
+                .style('font-size', '12px').style('color', c.muted)
                 .style('font-family', 'var(--font-mono)');
             item.append('span')
                 .style('width', '7px').style('height', '7px')
@@ -1787,19 +1788,19 @@
         // Player names header
         barSvg.append('text').attr('x', bm.left + halfW / 2).attr('y', 14)
             .attr('text-anchor', 'middle')
-            .style('fill', colA).style('font-size', '10px').style('font-weight', '700')
+            .style('fill', colA).style('font-size', '12px').style('font-weight', '700')
             .style('font-family', "var(--font-display)")
             .text(playerA.Player.split(' ').pop());
         barSvg.append('text').attr('x', bm.left + halfW + halfW / 2).attr('y', 14)
             .attr('text-anchor', 'middle')
-            .style('fill', colB).style('font-size', '10px').style('font-weight', '700')
+            .style('fill', colB).style('font-size', '12px').style('font-weight', '700')
             .style('font-family', "var(--font-display)")
             .text(playerB.Player.split(' ').pop());
 
         // Subtitle
         barSvg.append('text').attr('x', barW / 2).attr('y', 28)
             .attr('text-anchor', 'middle')
-            .style('fill', c.dim).style('font-size', '8px')
+            .style('fill', c.dim).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text(playerA.Squad + '  vs  ' + playerB.Squad);
 
@@ -1826,7 +1827,7 @@
             // Center label
             bg.append('text').attr('x', halfW).attr('y', y + rowH / 2 + 4)
                 .attr('text-anchor', 'middle')
-                .style('fill', c.muted).style('font-size', '9px')
+                .style('fill', c.muted).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text(m.label);
 
@@ -1841,7 +1842,7 @@
             // Player A value
             bg.append('text').attr('x', halfW - barScale(vA) - 8).attr('y', y + rowH / 2 + 4)
                 .attr('text-anchor', 'end')
-                .style('fill', colA).style('font-size', '10px').style('font-weight', '700')
+                .style('fill', colA).style('font-size', '12px').style('font-weight', '700')
                 .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(m.fmt(vA))
@@ -1857,7 +1858,7 @@
             // Player B value
             bg.append('text').attr('x', halfW + 2 + barScale(vB) + 8).attr('y', y + rowH / 2 + 4)
                 .attr('text-anchor', 'start')
-                .style('fill', colB).style('font-size', '10px').style('font-weight', '700')
+                .style('fill', colB).style('font-size', '12px').style('font-weight', '700')
                 .style('font-family', 'var(--font-mono)')
                 .style('opacity', 0)
                 .text(m.fmt(vB))
@@ -1870,7 +1871,7 @@
                 bg.append('text').attr('x', wx).attr('y', y + rowH / 2 + 3)
                     .attr('text-anchor', 'middle')
                     .style('fill', winner === 'A' ? colA : colB)
-                    .style('font-size', '8px').style('opacity', 0)
+                    .style('font-size', '12px').style('opacity', 0)
                     .text('●')
                     .transition().delay(700 + i * 100).duration(200).style('opacity', 0.7);
             }
@@ -1912,7 +1913,7 @@
             var lR = rR + 16;
             rg.append('text').attr('x', lR * Math.cos(angle)).attr('y', lR * Math.sin(angle) + 3)
                 .attr('text-anchor', 'middle')
-                .style('fill', c.muted).style('font-size', '8px')
+                .style('fill', c.muted).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text(key);
         });
@@ -1950,13 +1951,13 @@
         var rLeg = radarSvg.append('g').attr('transform', 'translate(' + (radarW / 2 - 50) + ',' + (radarH - 24) + ')');
         rLeg.append('circle').attr('cx', 5).attr('cy', 0).attr('r', 4).style('fill', colA);
         rLeg.append('text').attr('x', 12).attr('y', 4)
-            .style('fill', c.muted).style('font-size', '8px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text(playerA.Player.split(' ').pop());
         rLeg.append('circle').attr('cx', 5).attr('cy', 14).attr('r', 4)
             .style('fill', colB).style('stroke-dasharray', '2,1');
         rLeg.append('text').attr('x', 12).attr('y', 18)
-            .style('fill', c.muted).style('font-size', '8px')
+            .style('fill', c.muted).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text(playerB.Player.split(' ').pop());
 
@@ -1972,7 +1973,7 @@
 
             if (hasA) {
                 mapDiv.append('div')
-                    .style('font-size', '9px').style('color', colA)
+                    .style('font-size', '12px').style('color', colA)
                     .style('font-family', 'var(--font-mono)')
                     .style('font-weight', '600').style('margin-bottom', '3px')
                     .text(playerA.Player.split(' ').pop() + ' · ' + shotsA.length + ' shots');
@@ -1981,7 +1982,7 @@
 
             if (hasB) {
                 mapDiv.append('div')
-                    .style('font-size', '9px').style('color', colB)
+                    .style('font-size', '12px').style('color', colB)
                     .style('font-family', 'var(--font-mono)')
                     .style('font-weight', '600')
                     .style('margin-top', hasA ? '10px' : '0')
@@ -2051,11 +2052,11 @@
 
         // Title
         svg.append('text').attr('x', m.left).attr('y', 18)
-            .style('fill', c.text).style('font-size', '11px').style('font-weight', '800')
+            .style('fill', c.text).style('font-size', '12px').style('font-weight', '800')
             .style('font-family', "var(--font-display)")
             .text('LEAGUE FINISHING QUALITY');
         svg.append('text').attr('x', m.left).attr('y', 32)
-            .style('fill', c.dim).style('font-size', '9px')
+            .style('fill', c.dim).style('font-size', '12px')
             .style('font-family', 'var(--font-mono)')
             .text('player distribution across FES tiers  ·  hover for details');
 
@@ -2073,7 +2074,7 @@
             g.append('text')
                 .attr('x', w * frac).attr('y', -8)
                 .attr('text-anchor', 'middle')
-                .style('fill', c.dim).style('font-size', '8px')
+                .style('fill', c.dim).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text((frac * 100) + '%');
         });
@@ -2092,7 +2093,7 @@
             g.append('text')
                 .attr('x', -12).attr('y', y + rowH / 2 + 4)
                 .attr('text-anchor', 'end')
-                .style('fill', lc(d.league, isDark)).style('font-size', '10px')
+                .style('fill', lc(d.league, isDark)).style('font-size', '12px')
                 .style('font-weight', '700')
                 .style('font-family', "var(--font-display)")
                 .text(d.league);
@@ -2118,11 +2119,11 @@
                 // Tooltip on hover
                 rect.on('mouseover', function () {
                     d3.select(this).style('opacity', 1);
-                    var html = '<div style="font-family:var(--font-mono);font-size:11px;">'
+                    var html = '<div style="font-family:var(--font-mono);font-size:12px;">'
                         + '<b style="color:' + lc(d.league, isDark) + ';">' + d.league + '</b>'
                         + '<br><span style="color:' + t.color + ';">' + t.tier + '</span>'
                         + ': ' + t.count + ' players (' + (t.pct * 100).toFixed(1) + '%)'
-                        + (t.names.length ? '<br><span style="font-size:9px;color:' + c.muted + ';">'
+                        + (t.names.length ? '<br><span style="font-size:12px;color:' + c.muted + ';">'
                             + t.names.join(', ')
                             + (t.count > 5 ? ' +' + (t.count - 5) + ' more' : '') + '</span>' : '')
                         + '</div>';
@@ -2140,7 +2141,7 @@
                     g.append('text')
                         .attr('x', xOff + segW / 2).attr('y', y + rowH / 2 + 4)
                         .attr('text-anchor', 'middle')
-                        .style('fill', window._FE_PAL().onMark).style('font-size', '9px')
+                        .style('fill', window._FE_PAL().onMark).style('font-size', '12px')
                         .style('font-weight', '600')
                         .style('font-family', 'var(--font-mono)')
                         .style('opacity', 0)
@@ -2155,7 +2156,7 @@
             // Player count on right
             g.append('text')
                 .attr('x', w + 8).attr('y', y + rowH / 2 + 4)
-                .style('fill', c.dim).style('font-size', '9px')
+                .style('fill', c.dim).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text('n=' + d.total);
         });
@@ -2169,7 +2170,7 @@
                 .attr('width', 10).attr('height', 10).attr('rx', 2)
                 .style('fill', t.color).style('opacity', 0.7);
             var txt = legG.append('text').attr('x', lx + 14).attr('y', 5)
-                .style('fill', c.muted).style('font-size', '9px')
+                .style('fill', c.muted).style('font-size', '12px')
                 .style('font-family', 'var(--font-mono)')
                 .text(t.name + ' (≥' + t.min + 'th pct)');
             lx += txt.node().getComputedTextLength() + 28;

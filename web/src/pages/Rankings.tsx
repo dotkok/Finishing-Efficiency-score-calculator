@@ -11,6 +11,18 @@ import { playerShots, rankForCharts } from '../data.ts';
 import { queryPlayers } from '../engine/fes.ts';
 import { withCharts } from '../charts.ts';
 import { LeagueName, leagueDot, PageHead, Range, Stat, ToggleRow } from '../components/ui.tsx';
+import { Spark4 } from '../components/glyphs.tsx';
+import { SAMPLE_FLOOR } from './Home.tsx';
+
+/** A low-sample row carries a faint star (plan §6.3): its score rests on few shots. */
+function Thin({ p }: { p: ChartPlayer }) {
+  if (p.Sh > SAMPLE_FLOOR) return null;
+  return (
+    <span className="thin" title={`Only ${p.Sh} shots: read this score with care`}>
+      <Spark4 /><span className="sr">, few shots</span>
+    </span>
+  );
+}
 
 const POSITION_OPTIONS = [
   { label: 'Forwards', value: 'F' },
@@ -236,7 +248,7 @@ export function Rankings({ ds, mode, chartKey, setBoard, openPlayer }: PageProps
             <h2 className="plate-title">The <em>board</em></h2>
             <p className="kicker">{ranked.length ? `Top ${top.length} of ${ranked.length} ${posLabel}` : ''}</p>
           </div>
-          <div className="board-wrap">
+          <div className="board-wrap desk">
             <table className="board">
               <thead>
                 <tr>
@@ -269,9 +281,9 @@ export function Rankings({ ds, mode, chartKey, setBoard, openPlayer }: PageProps
                         const v = r[c.id];
                         const text = c.fmt && typeof v === 'number' ? c.fmt(v) : v === null ? '' : String(v);
                         if (c.id === 'League') return <td key={c.id} className="l"><LeagueName league={r.League} /></td>;
+                        if (c.id === 'Player') return <td key={c.id} className="l name">{text}<Thin p={r} /></td>;
                         return (
-                          <td key={c.id} className={[c.left ? 'l' : '', c.id === 'Player' ? 'name' : '',
-                            c.id === 'Rank' ? 'rank' : ''].join(' ').trim() || undefined}>{text}</td>
+                          <td key={c.id} className={[c.left ? 'l' : '', c.id === 'Rank' ? 'rank' : ''].join(' ').trim() || undefined}>{text}</td>
                         );
                       })}
                     </tr>
@@ -280,6 +292,21 @@ export function Rankings({ ds, mode, chartKey, setBoard, openPlayer }: PageProps
               </tbody>
             </table>
           </div>
+          <ol className="cards" aria-label="Ranked players">
+            {pageRows.map((r) => (
+              <li key={`${r.Player}|${r.Squad}|${r.League}`}>
+                <button type="button" className="card-row" onClick={() => openPlayer(r)}>
+                  <span className="num rank">{r.Rank}</span>
+                  <span className="who">
+                    <span className="name">{r.Player}<Thin p={r} /></span>
+                    <span className="club"><LeagueName league={r.League} /> · {r.Squad}</span>
+                    <span className="nums num">{r.Gls} goals · {r.xG.toFixed(1)} xG · {r.Sh} shots</span>
+                  </span>
+                  <span className="num score">{Number(r['Finishing Efficiency']).toFixed(2)}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
           {pageCount > 1 && (
             <div className="pager">
               <button type="button" className="pill" onClick={() => setPage((p) => p - 1)} disabled={page === 0}

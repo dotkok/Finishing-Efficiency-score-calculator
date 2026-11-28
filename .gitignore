@@ -43,6 +43,8 @@ Thumbs.db
 !tests/fixtures/*.csv
 # ...and the static app's entry page (Vite)
 !web/index.html
+# rebuilt by web/scripts/home-data.ts on every build
+web/public/derived/
 data/fbref/**/merge-report.json
 
 # StatsBomb open data: its agreement (1.2.1) forbids providing the data to

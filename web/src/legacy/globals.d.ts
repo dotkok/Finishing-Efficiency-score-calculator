@@ -4,7 +4,6 @@ type Theme = 'dark' | 'light';
 type Players = readonly unknown[];
 
 interface FERenderers {
-  renderHRDiagram(id: string, players: Players, theme: Theme): void;
   renderBubble(id: string, players: Players, theme: Theme): void;
   renderBeeswarm(id: string, players: Players, theme: Theme): void;
   renderPerformance(id: string, players: Players, theme: Theme): void;

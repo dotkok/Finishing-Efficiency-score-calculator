@@ -5,14 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Finishing Efficiency Score: who actually converts their chances, across Europe's top five leagues. Part of the Dotkok portfolio." />
     <title>Finishing Efficiency</title>
-    <!-- The visitor's portfolio theme, before first paint (same keys and rule
-         as site/app/layout.tsx; src/theme/theme.ts keeps it in step after). -->
+    <!-- The visitor's portfolio theme and motion tier, before first paint (same
+         keys and rules as site/app/layout.tsx and site/lib/quality.ts;
+         src/theme/theme.ts and quality.ts keep them in step after). -->
     <script>
       try {
         var h = document.documentElement, t = localStorage.getItem('theme'), d = t !== 'light';
         h.classList.add(d ? 'dark' : 'light'); h.style.colorScheme = d ? 'dark' : 'light';
         var s = localStorage.getItem('skin'); if (s) h.setAttribute('data-skin', s);
         if (localStorage.getItem('themes') === 'on' && s && s !== 'gilt') h.setAttribute('data-themes', 'on');
+        var q = localStorage.getItem('quality');
+        if (q !== 'full' && q !== 'reduced' && q !== 'still') q = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'still' : 'full';
+        if (q !== 'full') h.setAttribute('data-quality', q);
       } catch (e) { document.documentElement.classList.add('dark'); }
     </script>
   </head>

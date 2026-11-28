@@ -9,15 +9,17 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChartPlayer, Dataset } from './data.ts';
-import { loadDataset, updatedLabel } from './data.ts';
+import { loadDataset, loadHome, updatedLabel } from './data.ts';
 import { PlayerModal } from './components/PlayerModal.tsx';
 import { Dagger, ScallopBand } from './components/glyphs.tsx';
 import { useTheme } from './theme/theme.ts';
 import type { Mode } from './theme/theme.ts';
 import { Home } from './pages/Home.tsx';
 import { Rankings } from './pages/Rankings.tsx';
-import { Visualise } from './pages/Visualise.tsx';
+import { Explore } from './pages/Explore.tsx';
 import { Calculator } from './pages/Calculator.tsx';
+import { Method } from './pages/Method.tsx';
+import { applyTier, readTier, TIER_HINT, TIER_LABEL, TIER_NEXT, useTier } from './theme/quality.ts';
 
 /** Where the app lives in the portfolio; the back link returns there. */
 const CASE_STUDY = '/work/fes-calculator';
@@ -34,25 +36,49 @@ export interface PageProps {
 const ROUTES = [
   { path: '/', name: 'Home', title: 'FES — Home' },
   { path: '/rankings', name: 'Rankings', title: 'FES — Rankings' },
-  { path: '/visualise', name: 'Visualise', title: 'FES — Visualise' },
+  { path: '/explore', name: 'Explore', title: 'FES — Explore' },
   { path: '/calculator', name: 'Calculator', title: 'FES — Calculator' },
+  { path: '/method', name: 'Method', title: 'FES — Method' },
 ] as const;
 
+/** Old links keep working: Visualise became Explore in Round 3. */
+const ALIASES: Record<string, string> = { '/visualise': '/explore' };
+
 function currentPath(): string {
-  const h = window.location.hash.replace(/^#/, '') || '/';
+  const raw = window.location.hash.replace(/^#/, '') || '/';
+  const h = ALIASES[raw] ?? raw;
   return ROUTES.some((r) => r.path === h) ? h : '/';
 }
 
 export function App() {
   const [path, setPath] = useState(currentPath);
   const { mode, chartKey, setMode } = useTheme();
+  const tier = useTier();
   const [ds, setDs] = useState<Dataset | null>(null);
+  const [home, setHome] = useState<Dataset | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<ChartPlayer | null>(null);
   const board = useRef<readonly ChartPlayer[]>([]);
 
+  // Home first paints from its own small file; the full snapshot follows once
+  // Home has drawn (or at once on any other route), so it never delays Home.
   useEffect(() => {
-    loadDataset().then(setDs, (e: unknown) => setError(String(e)));
+    if (currentPath() === '/') {
+      loadHome().then(setHome, () => loadDataset().then(setDs, (e: unknown) => setError(String(e))));
+    }
+  }, []);
+  useEffect(() => {
+    if (ds) return;
+    const full = () => loadDataset().then(setDs, (e: unknown) => setError(String(e)));
+    if (path !== '/') {
+      full();
+      return;
+    }
+    const t = window.setTimeout(full, 2500);
+    return () => window.clearTimeout(t);
+  }, [path, ds]);
+
+  useEffect(() => {
     const onHash = () => {
       setPath(currentPath());
       window.scrollTo(0, 0);
@@ -78,8 +104,8 @@ export function App() {
   }, []);
 
   const props = useMemo(
-    () => (ds ? { ds, mode, chartKey, setBoard, openPlayer } : null),
-    [ds, mode, chartKey, setBoard, openPlayer],
+    () => (ds ? { ds, mode, chartKey: `${chartKey}|${tier}`, setBoard, openPlayer } : null),
+    [ds, mode, chartKey, tier, setBoard, openPlayer],
   );
   const isInk = mode === 'dark';
 
@@ -117,10 +143,13 @@ export function App() {
         {!props && !error && path !== '/' && (
           <div className="wrap page"><p className="kicker">Loading the snapshot…</p></div>
         )}
-        {path === '/' && <Home ds={ds} />}
+        {path === '/' && (
+          <Home ds={home ?? ds} mode={mode} chartKey={`${chartKey}|${tier}`} setBoard={setBoard} openPlayer={openPlayer} />
+        )}
         {props && path === '/rankings' && <Rankings {...props} />}
-        {props && path === '/visualise' && <Visualise {...props} />}
+        {props && path === '/explore' && <Explore {...props} />}
         {props && path === '/calculator' && <Calculator {...props} />}
+        {props && path === '/method' && <Method {...props} />}
       </main>
 
       <footer className="app-foot">
@@ -131,6 +160,13 @@ export function App() {
           </p>
           <p className="kicker" style={{ marginTop: 8 }}>
             Part of the <a href={CASE_STUDY}>Dotkok portfolio</a> · Set in Fraunces, Outfit &amp; Geist Mono
+          </p>
+          <p style={{ marginTop: 14, display: 'flex', justifyContent: 'center' }}>
+            <button type="button" className="pill" aria-pressed={tier !== 'full'} title={TIER_HINT[tier]}
+              aria-label={`Motion: ${TIER_LABEL[tier]}. ${TIER_HINT[tier]}. Change.`}
+              onClick={() => applyTier(TIER_NEXT[readTier()])}>
+              Motion: {TIER_LABEL[tier]}
+            </button>
           </p>
         </div>
       </footer>
