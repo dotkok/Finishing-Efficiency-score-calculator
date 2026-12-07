@@ -1,0 +1,120 @@
+/**
+ * Small pieces every view uses, in the portfolio's idiom (styles.css):
+ * pills, a segmented control, the FES bar, component micro-bars, the
+ * few-shots mark, a sheet (drawer / mobile panel) and number formatting.
+ * No colours here: all of them come from the portfolio's tokens.
+ */
+import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
+
+export const fmt = {
+  fes: (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—'),
+  comp: (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—'),
+  pct: (v: number) => (Number.isFinite(v) ? `${Math.round(v)}` : '—'),
+  xg: (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—'),
+  signed: (v: number) => (Number.isFinite(v) ? `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}` : '—'),
+  rate: (v: number) => (Number.isFinite(v) ? `${(v * 100).toFixed(0)}%` : '—'),
+};
+
+export function Segmented<T extends string>({ label, value, options, onChange, disabled }: {
+  label: string;
+  value: T;
+  options: { value: T; label: React.ReactNode; title?: string }[];
+  onChange: (v: T) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} title={o.title}
+          disabled={disabled} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** FES 0-10 as a hairline bar with the number beside it. */
+export function FesBar({ v, wide }: { v: number; wide?: boolean }) {
+  const w = Number.isFinite(v) ? Math.max(0, Math.min(10, v)) * 10 : 0;
+  return (
+    <span className={`fesbar${wide ? ' wide' : ''}`}>
+      <span className="num">{fmt.fes(v)}</span>
+      <span className="track" aria-hidden="true"><span style={{ width: `${w}%` }} /></span>
+    </span>
+  );
+}
+
+const COMP_KEYS = ['WGP', 'SSQ', 'CE', 'BCC'] as const;
+const COMP_NAMES: Record<(typeof COMP_KEYS)[number], string> = {
+  WGP: 'Goal overperformance', SSQ: 'Shot selection', CE: 'Conversion', BCC: 'Big-chance finishing',
+};
+
+/** The four components as four tiny bars: the score's make-up at a glance. */
+export function MicroBars({ c }: { c: Record<(typeof COMP_KEYS)[number], number> }) {
+  const title = COMP_KEYS.map((k) => `${COMP_NAMES[k]} ${fmt.comp(c[k])}`).join(' · ');
+  return (
+    <span className="micro" role="img" aria-label={title} title={title}>
+      {COMP_KEYS.map((k) => (
+        <span key={k} style={{ height: `${Math.max(2, (Number.isFinite(c[k]) ? c[k] : 0) * 100)}%` }} />
+      ))}
+    </span>
+  );
+}
+
+/** The evidence mark: a score that stands on few shots (≤ 20) is flagged, not hidden. */
+export function FewShots({ sh }: { sh: number | undefined }) {
+  if (sh === undefined || sh > 20) return null;
+  return (
+    <span className="few" title={`${sh} shots: a thin sample, read with care`}>
+      <span aria-hidden="true" />
+      <span className="sr">, only {sh} shots</span>
+    </span>
+  );
+}
+
+export function LeagueTag({ league }: { league: string }) {
+  const abbr: Record<string, string> = { 'Premier League': 'PL', 'La Liga': 'LL', Bundesliga: 'BL', 'Serie A': 'SA', 'Ligue 1': 'L1' };
+  return <abbr className="lg" title={league}>{abbr[league] ?? league}</abbr>;
+}
+
+/** A side sheet (desktop) / full-screen sheet (phone) with focus and Escape handled. */
+export function Sheet({ label, onClose, children, side = 'right', wide }: {
+  label: string; onClose: () => void; children: ReactNode; side?: 'right'; wide?: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      before?.focus?.();
+    };
+  }, [onClose]);
+  return (
+    <div className="sheet-scrim" onClick={onClose}>
+      <div ref={box} tabIndex={-1} className={`sheet ${side}${wide ? ' wide' : ''}`} role="dialog" aria-modal="true"
+        aria-label={label} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function CloseButton({ onClick, label = 'Close' }: { onClick: () => void; label?: string }) {
+  return (
+    <button type="button" className="pill icon" onClick={onClick} aria-label={label} title={label}>
+      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+        <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    </button>
+  );
+}

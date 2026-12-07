@@ -150,6 +150,26 @@ function shotFile(meta: Meta, league: string): Promise<ShotFile> | null {
   return p;
 }
 
+/** A row's own shots (by its Understat id, in its league's shot file). */
+export async function shotsFor(meta: Meta, row: PlayerRow): Promise<Shot[] | null> {
+  if (!row._us_id) return null;
+  const file = await shotFile(meta, row.League);
+  const list = file?.byPlayer[row._us_id];
+  if (!file || !list || !list.length) return null;
+  return list.map((vals) => {
+    const o: Record<string, unknown> = {};
+    file.cols.forEach((c, i) => (o[c] = vals[i]));
+    return o as unknown as Shot;
+  });
+}
+
+/** 2015/16 ready-made boards (scores and ranks only; see model.ts). */
+let sbPromise: Promise<unknown> | null = null;
+export function loadSbBoards<T>(): Promise<T> {
+  sbPromise ??= getJson<T>('./data/sb-2015-16.json');
+  return sbPromise as Promise<T>;
+}
+
 /**
  * DataStore.player_shots(name): the FIRST row with that name (rowid order)
  * decides whose shots these are, exactly as the Dash app's

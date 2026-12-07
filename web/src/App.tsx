@@ -1,188 +1,142 @@
 /**
- * The shell, in the portfolio's design language (plan §5.0): a slim header
- * with the dagger mark and the way back to the case study, Fraunces nav, the
- * site's ink/paper pill (same storage key, so the choice carries both ways),
- * a mobile tab bar, and a footer with the scallop band and colophon.
+ * The FES app (Round R, 2026-12-03): a data-first redesign in the portfolio's
+ * design language. State lives in the URL (state.ts); scoring is the engine
+ * (2025/26) or the ready-made StatsBomb boards (2015/16, scores and ranks
+ * only). Served as static files from the portfolio's /artifacts/fes/.
  *
- * Hash routes (#/rankings) because the portfolio serves this build as static
- * files from /artifacts/fes/: a path route would 404 on reload.
+ * Loading: the default Overview (forwards, more than 20 shots) paints from a
+ * 21 KB subset proven at build to rank exactly as the full snapshot; the full
+ * snapshot follows when a view needs it, or after the first paint anyway.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChartPlayer, Dataset } from './data.ts';
-import { loadDataset, loadHome, updatedLabel } from './data.ts';
-import { PlayerModal } from './components/PlayerModal.tsx';
-import { Dagger, ScallopBand } from './components/glyphs.tsx';
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import type { Dataset, Meta } from './data.ts';
+import { loadDataset, loadHome, loadSbBoards, updatedLabel } from './data.ts';
+import type { Filters, Ranked, SbBoards } from './model.ts';
+import { keyOf, populationLabel, rankBoard, rankLive } from './model.ts';
+import type { View } from './state.ts';
+import { useAppState } from './state.ts';
 import { useTheme } from './theme/theme.ts';
-import type { Mode } from './theme/theme.ts';
-import { Home } from './pages/Home.tsx';
-import { Rankings } from './pages/Rankings.tsx';
-import { Explore } from './pages/Explore.tsx';
-import { Calculator } from './pages/Calculator.tsx';
-import { Method } from './pages/Method.tsx';
-import { applyTier, readTier, TIER_HINT, TIER_LABEL, TIER_NEXT, useTier } from './theme/quality.ts';
+import { About, FilterBar, Footer, Header, TabBar } from './ui/Shell.tsx';
+import { Overview } from './views/Overview.tsx';
 
-/** Where the app lives in the portfolio; the back link returns there. */
-const CASE_STUDY = '/work/fes-calculator';
+// the first screen is Overview: the other views load when they are opened
+const Compare = lazy(() => import('./views/Compare.tsx').then((m) => ({ default: m.Compare })));
+const Leagues = lazy(() => import('./views/Leagues.tsx').then((m) => ({ default: m.Leagues })));
+const Calculator = lazy(() => import('./views/Calculator.tsx').then((m) => ({ default: m.Calculator })));
 
-export interface PageProps {
-  ds: Dataset;
-  mode: Mode;
-  /** Changes with the mode AND the accent skin: charts redraw on it. */
-  chartKey: string;
-  setBoard: (players: readonly ChartPlayer[]) => void;
-  openPlayer: (p: ChartPlayer) => void;
-}
-
-const ROUTES = [
-  { path: '/', name: 'Home', title: 'FES — Home' },
-  { path: '/rankings', name: 'Rankings', title: 'FES — Rankings' },
-  { path: '/explore', name: 'Explore', title: 'FES — Explore' },
-  { path: '/calculator', name: 'Calculator', title: 'FES — Calculator' },
-  { path: '/method', name: 'Method', title: 'FES — Method' },
-] as const;
-
-/** Old links keep working: Visualise became Explore in Round 3. */
-const ALIASES: Record<string, string> = { '/visualise': '/explore' };
-
-function currentPath(): string {
-  const raw = window.location.hash.replace(/^#/, '') || '/';
-  const h = ALIASES[raw] ?? raw;
-  return ROUTES.some((r) => r.path === h) ? h : '/';
-}
+const TITLES: Record<View, string> = { overview: 'Overview', compare: 'Compare', leagues: 'Leagues', calculator: 'Calculator' };
 
 export function App() {
-  const [path, setPath] = useState(currentPath);
-  const { mode, chartKey, setMode } = useTheme();
-  const tier = useTier();
-  const [ds, setDs] = useState<Dataset | null>(null);
+  const [s, update] = useAppState();
+  const { mode, setMode } = useTheme();
   const [home, setHome] = useState<Dataset | null>(null);
+  const [full, setFull] = useState<Dataset | null>(null);
+  const [sb, setSb] = useState<SbBoards | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [modal, setModal] = useState<ChartPlayer | null>(null);
-  const board = useRef<readonly ChartPlayer[]>([]);
+  const [search, setSearch] = useState('');
+  const [about, setAbout] = useState(false);
+  const f = s.filters;
+  const view: View = f.season === '2015' && s.view === 'calculator' ? 'overview' : s.view;
 
-  // Home first paints from its own small file; the full snapshot follows once
-  // Home has drawn (or at once on any other route), so it never delays Home.
+  // data: the subset first; the full snapshot only when something needs it
+  // (other filters, the calculator, or an open player, whose shot map needs
+  // to know whether they moved leagues). Loading it unasked cost a phone 1.3 s
+  // of blocked main thread (Lighthouse, 2026-12-07).
+  const coveredBySubset = f.pos === 'F' && f.floor >= 20;
+  const needFull = f.season === '2025' && (!coveredBySubset || view === 'calculator' || (view === 'overview' && !!s.p));
   useEffect(() => {
-    if (currentPath() === '/') {
-      loadHome().then(setHome, () => loadDataset().then(setDs, (e: unknown) => setError(String(e))));
-    }
+    // a transition: React renders the board in small slices instead of one
+    // long task (Lighthouse measured a 731 ms block on a mid-range phone)
+    loadHome().then((d) => startTransition(() => setHome(d)), () => undefined);
   }, []);
   useEffect(() => {
-    if (ds) return;
-    const full = () => loadDataset().then(setDs, (e: unknown) => setError(String(e)));
-    if (path !== '/') {
-      full();
-      return;
-    }
-    const t = window.setTimeout(full, 2500);
-    return () => window.clearTimeout(t);
-  }, [path, ds]);
+    if (!full && needFull) loadDataset().then((d) => startTransition(() => setFull(d)), (e: unknown) => setError(String(e)));
+  }, [needFull, full]);
+  useEffect(() => {
+    if (f.season === '2015' && !sb) loadSbBoards<SbBoards>().then((d) => startTransition(() => setSb(d)), (e: unknown) => setError(String(e)));
+  }, [f.season, sb]);
+
+  const meta: Meta | null = full?.meta ?? home?.meta ?? null;
+  const players = full?.players ?? (coveredBySubset ? home?.players : undefined);
+  const leagues = f.season === '2015' ? sb?.leagues ?? [] : (full ?? home)?.leagues ?? [];
+
+  const board: Ranked[] | null = useMemo(() => {
+    if (f.season === '2015') return sb ? rankBoard(sb, f) : null;
+    return players ? rankLive(players, f) : null;
+  }, [f, sb, players]);
+  const allLeagues: Ranked[] | null = useMemo(() => {
+    const g: Filters = { ...f, leagues: [] };
+    if (f.season === '2015') return sb ? rankBoard(sb, g) : null;
+    return players ? rankLive(players, g) : null;
+  }, [f.season, f.pos, f.floor, sb, players]); // eslint-disable-line react-hooks/exhaustive-deps
+  const movers = useMemo(() => {
+    const rows = full?.players ?? [];
+    const n = new Map<string, number>();
+    for (const r of rows) n.set(r._us_id, (n.get(r._us_id) ?? 0) + 1);
+    return new Set(rows.filter((r) => (n.get(r._us_id) ?? 0) > 1).map((r) => keyOf(r.Player, r.Squad, r.League)));
+  }, [full]);
 
   useEffect(() => {
-    const onHash = () => {
-      setPath(currentPath());
-      window.scrollTo(0, 0);
+    document.title = `FES — ${TITLES[view]} · Dotkok`;
+  }, [view]);
+  // "/" focuses the search, as the plan's keyboard map says
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== '/' || (e.target as HTMLElement)?.closest('input, textarea, select')) return;
+      const el = document.querySelector<HTMLInputElement>('[data-search]');
+      if (el) {
+        e.preventDefault();
+        el.focus();
+      }
     };
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
   }, []);
 
-  const route = ROUTES.find((r) => r.path === path) ?? ROUTES[0];
-  useEffect(() => {
-    document.title = `${route.title} · Dotkok`;
-  }, [route]);
-
-  const openPlayer = useCallback((p: ChartPlayer) => setModal(p), []);
-  const setBoard = useCallback((players: readonly ChartPlayer[]) => {
-    board.current = players;
-  }, []);
-  useEffect(() => {
-    window._feClickPlayer = (d) => setModal(d as ChartPlayer);
-    return () => {
-      window._feClickPlayer = undefined;
-    };
-  }, []);
-
-  const props = useMemo(
-    () => (ds ? { ds, mode, chartKey: `${chartKey}|${tier}`, setBoard, openPlayer } : null),
-    [ds, mode, chartKey, tier, setBoard, openPlayer],
-  );
-  const isInk = mode === 'dark';
+  const go = useCallback((v: View) => {
+    update({ view: v }, true);
+    window.scrollTo(0, 0);
+  }, [update]);
+  const setFilters = useCallback((patch: Partial<Filters>) => update({ filters: patch }), [update]);
+  const population = populationLabel(f);
+  const sourceNote = f.season === '2015' && sb
+    ? <span className="src-sb"><img src={`./${sb.logo}`} alt="StatsBomb" width={96} height={15} /> 2015/16, scores and ranks</span>
+    : <span className="num">{meta ? `Understat · to ${updatedLabel(meta.fetchedAt).replace('Updated ', '').split(' · ')[0]}` : 'Understat'}</span>;
 
   return (
     <div className="app">
-      <header className="app-head">
-        <div className="wrap">
-          <a className="back" href={CASE_STUDY} aria-label="Back to the FES case study on the portfolio">
-            <Dagger />
-            <span className="kicker label">← FES case study</span>
-          </a>
-          <a className="brand" href="#/"><span>Finishing <em>efficiency</em></span></a>
-          <ul className="nav">
-            {ROUTES.map((r) => (
-              <li key={r.path}>
-                <a href={`#${r.path}`} aria-current={r.path === path ? 'page' : undefined}>{r.name}</a>
-              </li>
-            ))}
-          </ul>
-          <div className="head-tools">
-            {ds && <span className="kicker season">{ds.meta.seasonLabel}</span>}
-            <button type="button" className="pill" onClick={() => setMode(isInk ? 'light' : 'dark')}
-              aria-label={isInk ? 'Switch to paper mode' : 'Switch to ink mode'}>
-              <span className="dot" aria-hidden />
-              {isInk ? 'Ink' : 'Paper'}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main id="main">
-        {error && (
-          <div className="wrap page"><p className="kicker">Could not load the data: {error}</p></div>
+      <Header view={view} filters={f} go={go} setSeason={(season) => update({ filters: { season }, p: null })}
+        mode={mode} setMode={setMode} openAbout={() => setAbout(true)} />
+      {view !== 'calculator' && (
+        <FilterBar filters={f} leagues={leagues} set={setFilters} search={search} setSearch={setSearch}
+          showSearch={view === 'overview'} showLeagues={view !== 'leagues'} />
+      )}
+      <main id="main" className="wrap main">
+        <Suspense fallback={<p className="empty">Loading…</p>}>
+        <h1 className="sr">Finishing efficiency: {TITLES[view]}</h1>
+        {error && <p className="empty">Could not load the data: {error}</p>}
+        {!error && !board && view !== 'calculator' && <p className="empty">Loading the season…</p>}
+        {board && view === 'overview' && (
+          <Overview board={board} population={population} selected={s.p} meta={f.season === '2025' ? meta : null}
+            onSelect={(k) => update({ p: k })} onCompare={(k) => update({ view: 'compare', a: k, b: null }, true)}
+            movers={movers} search={search} sourceNote={sourceNote} />
         )}
-        {!props && !error && path !== '/' && (
-          <div className="wrap page"><p className="kicker">Loading the snapshot…</p></div>
+        {board && view === 'compare' && (
+          <Compare board={board} population={population} a={s.a} b={s.b} meta={f.season === '2025' ? meta : null}
+            setAB={(a, b) => update({ a, b })} />
         )}
-        {path === '/' && (
-          <Home ds={home ?? ds} mode={mode} chartKey={`${chartKey}|${tier}`} setBoard={setBoard} openPlayer={openPlayer} />
+        {allLeagues && view === 'leagues' && (
+          <Leagues board={allLeagues} population={populationLabel({ ...f, leagues: [] })} metric={s.m}
+            setMetric={(m) => update({ m })} onOpen={(k) => update({ view: 'overview', p: k, filters: { leagues: [] } }, true)} />
         )}
-        {props && path === '/rankings' && <Rankings {...props} />}
-        {props && path === '/explore' && <Explore {...props} />}
-        {props && path === '/calculator' && <Calculator {...props} />}
-        {props && path === '/method' && <Method {...props} />}
+        {view === 'calculator' && (full
+          ? <Calculator players={full.players} leagues={full.leagues} />
+          : <p className="empty">Loading the season…</p>)}
+        </Suspense>
       </main>
-
-      <footer className="app-foot">
-        <div className="wrap">
-          <ScallopBand className="scallop" />
-          <p className="kicker">
-            {ds ? `Data: ${ds.meta.sources.join(' + ')} · ${updatedLabel(ds.meta.fetchedAt)}` : 'Data: Understat'}
-          </p>
-          <p className="kicker" style={{ marginTop: 8 }}>
-            Part of the <a href={CASE_STUDY}>Dotkok portfolio</a> · Set in Fraunces, Outfit &amp; Geist Mono
-          </p>
-          <p style={{ marginTop: 14, display: 'flex', justifyContent: 'center' }}>
-            <button type="button" className="pill" aria-pressed={tier !== 'full'} title={TIER_HINT[tier]}
-              aria-label={`Motion: ${TIER_LABEL[tier]}. ${TIER_HINT[tier]}. Change.`}
-              onClick={() => applyTier(TIER_NEXT[readTier()])}>
-              Motion: {TIER_LABEL[tier]}
-            </button>
-          </p>
-        </div>
-      </footer>
-
-      <nav className="tabbar" aria-label="Pages">
-        <div className="wrap">
-          {ROUTES.map((r) => (
-            <a key={r.path} href={`#${r.path}`} aria-current={r.path === path ? 'page' : undefined}>
-              <span className="tick" aria-hidden />
-              {r.name}
-            </a>
-          ))}
-        </div>
-      </nav>
-
-      {modal && <PlayerModal player={modal} ranked={board.current} onClose={() => setModal(null)} />}
+      <Footer meta={meta} sb={sb} season={f.season} openAbout={() => setAbout(true)} />
+      <TabBar view={view} go={go} season={f.season} />
+      {about && <About meta={meta} sb={sb} season={f.season} onClose={() => setAbout(false)} />}
     </div>
   );
 }

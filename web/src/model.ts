@@ -1,0 +1,125 @@
+/**
+ * One shape for a ranked player, whichever season is on (Round R).
+ * ================================================================
+ * 2025/26 (Understat): scored live by the engine within the filtered
+ *   population, with totals and shots.
+ * 2015/16 (StatsBomb): ready-made boards from export_statsbomb_boards.py:
+ *   scores, ranks, percentiles and components only (licence, S2). No totals,
+ *   so anything that needs them hides itself when `totals` is absent.
+ */
+import type { Meta } from './data.ts';
+import type { PlayerRow } from './engine/fes.ts';
+import { queryPlayers, rankPopulation } from './engine/fes.ts';
+
+export type SeasonId = '2025' | '2015';
+export type PosKey = 'F' | 'FMD';
+
+export interface Filters {
+  season: SeasonId;
+  /** Empty = all leagues. */
+  leagues: string[];
+  pos: PosKey;
+  /** Keeps Sh > floor (the engine's strict rule); 2015/16 is fixed at 20. */
+  floor: number;
+}
+
+export interface Totals {
+  gls: number; xg: number; sh: number; npg: number; sot: number | null;
+  bc: number | null; bcg: number | null; games: number; time: number | null;
+  xg90: number | null; gPerSh: number; xgPerSh: number; gMinusXg: number; pens: number;
+}
+
+export interface Ranked {
+  key: string;
+  name: string;
+  squad: string;
+  league: string;
+  rank: number;
+  fes: number;
+  pct: number;
+  comps: { WGP: number; SSQ: number; CE: number; BCC: number };
+  totals?: Totals;
+  /** 2025/26 only: the engine row, for shots and the calculator. */
+  row?: PlayerRow;
+}
+
+export interface SbBoards {
+  seasonLabel: string;
+  source: string;
+  credit: string;
+  logo: string;
+  licence: string;
+  floor: number;
+  notes: string[];
+  cols: string[];
+  leagues: string[];
+  boards: Record<string, { label: string; n: number; rows: (string | number)[][] }>;
+}
+
+export const LEAGUE_ABBR: Record<string, string> = {
+  'Premier League': 'PL', 'La Liga': 'LL', Bundesliga: 'BL', 'Serie A': 'SA', 'Ligue 1': 'L1',
+};
+
+export const keyOf = (name: string, squad: string, league: string) => `${name}|${squad}|${league}`;
+
+const num = (v: number) => (Number.isFinite(v) ? v : NaN);
+
+/** 2025/26: the engine, on the filtered population. */
+export function rankLive(players: readonly PlayerRow[], f: Filters): Ranked[] {
+  const pop = queryPlayers(players, {
+    positions: f.pos === 'F' ? ['F'] : ['F', 'M', 'D'],
+    leagues: f.leagues.length ? f.leagues : undefined,
+    minShots: f.floor,
+  });
+  return rankPopulation(pop).map((s) => {
+    const r = s.row;
+    const time = Number.isFinite(r.Time) ? r.Time : null;
+    return {
+      key: keyOf(r.Player, r.Squad, r.League), name: r.Player, squad: r.Squad, league: r.League,
+      rank: s.rank, fes: s.fes, pct: s.percentile,
+      comps: { WGP: num(s.WGP), SSQ: num(s.SSQ), CE: num(s.CE), BCC: num(s.BCC) },
+      totals: {
+        gls: r.Gls, xg: r.xG, sh: r.Sh, npg: r.npg, games: r.Games, time,
+        sot: Number.isFinite(r.SoT) ? r.SoT : null,
+        bc: Number.isFinite(r.BC) ? r.BC : null, bcg: Number.isFinite(r.BC_Goals) ? r.BC_Goals : null,
+        xg90: time && time > 0 ? r.xG / (time / 90) : null,
+        gPerSh: r.Sh > 0 ? r.Gls / r.Sh : 0, xgPerSh: r.Sh > 0 ? r.xG / r.Sh : 0,
+        gMinusXg: r.Gls - r.xG, pens: Number.isFinite(r.npg) ? r.Gls - r.npg : 0,
+      },
+      row: r,
+    };
+  });
+}
+
+/** 2015/16: the ready-made board for these filters (league: all, or one). */
+export function rankBoard(sb: SbBoards, f: Filters): Ranked[] {
+  const lg = f.leagues.length === 1 ? f.leagues[0] : 'all';
+  const b = sb.boards[`${f.pos}|${lg}`] ?? sb.boards[`${f.pos}|all`];
+  const i = Object.fromEntries(sb.cols.map((c, k) => [c, k]));
+  let rows = b.rows.map((r) => ({
+    key: keyOf(String(r[i.Player]), String(r[i.Squad]), String(r[i.League])),
+    name: String(r[i.Player]), squad: String(r[i.Squad]), league: String(r[i.League]),
+    rank: Number(r[i.Rank]), fes: Number(r[i.FES]), pct: Number(r[i.Percentile]),
+    comps: { WGP: Number(r[i.WGP]), SSQ: Number(r[i.SSQ]), CE: Number(r[i.CE]), BCC: Number(r[i.BCC]) },
+  }));
+  // several leagues picked (not one, not all): scores stay those of the
+  // all-league board, which is the population they were scored in
+  if (f.leagues.length > 1) rows = rows.filter((r) => f.leagues.includes(r.league));
+  return rows;
+}
+
+/** Where a value sits in a population, 0-100: share of players at or below it. */
+export function percentileOf(values: readonly number[], v: number): number {
+  const finite = values.filter(Number.isFinite);
+  if (!finite.length || !Number.isFinite(v)) return NaN;
+  return (100 * finite.filter((x) => x <= v).length) / finite.length;
+}
+
+/** "Forwards with more than 20 shots, all leagues": the population every view names. */
+export function populationLabel(f: Filters): string {
+  const who = f.pos === 'F' ? 'Forwards' : 'Outfield players';
+  const lg = !f.leagues.length ? 'all leagues' : f.leagues.length === 1 ? f.leagues[0] : `${f.leagues.length} leagues`;
+  return `${who}, more than ${f.floor} shots, ${lg}`;
+}
+
+export type { Meta };
