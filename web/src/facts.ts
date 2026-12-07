@@ -41,14 +41,17 @@ function rankBy(board: readonly Ranked[], m: Metric, p: Ranked): { rank: number;
   return { rank: higher + 1, value: v };
 }
 
+/** "in the Bundesliga", "in the Premier League", but "in La Liga", "in Serie A", "in Ligue 1". */
+const inLeague = (lg: string) => (lg === 'Bundesliga' || lg === 'Premier League' ? `the ${lg}` : lg);
+
 export function factsFor(p: Ranked, board: readonly Ranked[], max = 4): Fact[] {
   const out: Fact[] = [];
   const leagues = new Set(board.map((r) => r.league));
   if (leagues.size > 1) {
-    const inLeague = board.filter((r) => r.league === p.league);
-    const k = inLeague.findIndex((r) => r.key === p.key) + 1;
-    if (k === 1) out.push({ lead: `Best finisher in the ${p.league}`, detail: `#1 of ${inLeague.length}`, score: 90 });
-    else if (k > 0 && k <= 3) out.push({ lead: `#${k} in the ${p.league}`, detail: `of ${inLeague.length}`, score: 60 });
+    const peers = board.filter((r) => r.league === p.league);
+    const k = peers.findIndex((r) => r.key === p.key) + 1;
+    if (k === 1) out.push({ lead: `Best finisher in ${inLeague(p.league)}`, detail: `#1 of ${peers.length}`, score: 90 });
+    else if (k > 0 && k <= 3) out.push({ lead: `#${k} in ${inLeague(p.league)}`, detail: `of ${peers.length}`, score: 60 });
   }
   const metrics = p.totals ? METRICS : COMPONENTS;
   for (const m of metrics) {
