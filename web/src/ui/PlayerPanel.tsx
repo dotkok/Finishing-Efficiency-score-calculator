@@ -16,6 +16,8 @@ import { percentileOf } from '../model.ts';
 import { WEIGHTS } from '../engine/fes.ts';
 import { CloseButton, FesBar, fmt, LeagueTag } from './primitives.tsx';
 import { ShotMap } from './ShotMap.tsx';
+import { Radar } from '../charts/Shapes.tsx';
+import { median } from '../charts/kit.tsx';
 
 const COMPS = [
   { k: 'WGP', name: 'Goal overperformance' },
@@ -24,7 +26,7 @@ const COMPS = [
   { k: 'BCC', name: 'Big-chance finishing' },
 ] as const;
 
-export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClose, onCompare }: {
+export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClose, onCompare, onShots }: {
   p: Ranked;
   board: readonly Ranked[];
   population: string;
@@ -34,6 +36,8 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
   onSelect: (key: string) => void;
   onClose: () => void;
   onCompare: (key: string) => void;
+  /** Open the Shots view on this player (2025/26). */
+  onShots?: (key: string) => void;
 }) {
   const [shots, setShots] = useState<Shot[] | null | undefined>(undefined);
   useEffect(() => {
@@ -66,6 +70,10 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
   const at = sorted.findIndex((r) => r.key === p.key);
   const around = at < 0 ? [] : sorted.slice(Math.max(0, at - 3), at + 4);
   const parts = COMPS.map((c) => ({ ...c, v: p.comps[c.k], w: WEIGHTS[c.k] }));
+  const med = useMemo(() => ({
+    WGP: median(board.map((r) => r.comps.WGP)), SSQ: median(board.map((r) => r.comps.SSQ)),
+    CE: median(board.map((r) => r.comps.CE)), BCC: median(board.map((r) => r.comps.BCC)),
+  }), [board]);
 
   let i = 0;
   const step = () => ({ '--i': i++ } as React.CSSProperties);
@@ -135,6 +143,14 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
         <p className="hint">Each part is 0 (lowest in view) to 1 (highest); weighted and summed, then scaled so the view runs 0–10.</p>
       </section>
 
+      <section className="reveal" style={step()} aria-labelledby="pp-shape">
+        <h3 id="pp-shape" className="kicker">Their shape against the field</h3>
+        <Radar size={248} series={[
+          { id: 'med', label: 'Median in view', values: med, tone: 'median' },
+          { id: 'p', label: p.name, values: p.comps, tone: 'gold' },
+        ]} />
+      </section>
+
       {around.length > 1 && (
         <section className="reveal" style={step()} aria-labelledby="pp-near">
           <h3 id="pp-near" className="kicker">Around them</h3>
@@ -164,6 +180,7 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
 
       <footer className="panel-actions reveal" style={step()}>
         <button type="button" className="pill solid" onClick={() => onCompare(p.key)}>Compare with…</button>
+        {p.row && onShots && <button type="button" className="pill" onClick={() => onShots(p.key)}>All their shots</button>}
       </footer>
     </article>
   );

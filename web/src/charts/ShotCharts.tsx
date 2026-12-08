@@ -1,0 +1,312 @@
+/**
+ * The shot charts (Round R2, plan §5.000 items 9–11 and 20).
+ * - Breakdown: shots, goals, conversion, xG per shot and goals − xG for each
+ *   category of one dimension (situation, body part, distance …), as a table
+ *   with a growing bar: the numbers stay readable, the bar gives the shape.
+ * - ZoneMap: where a league's (non-penalty) shots came from, and how they
+ *   went, on the same half pitch as the shot maps. One schema for both
+ *   seasons (model.ts ZoneDoc), so 2015/16 and 2025/26 can sit side by side.
+ * - GoalMouth (2015/16): where on-target shots went, from the shooter's view.
+ * - Replay: a player's season shot by shot, with cumulative goals against
+ *   cumulative xG on one axis.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { scaleLinear } from 'd3';
+import type { Shot } from '../data.ts';
+import type { LeagueAgg, ZoneDoc } from '../model.ts';
+import { fmt, Segmented } from '../ui/primitives.tsx';
+import { Pitch, pitchHeight, PITCH_W } from '../ui/ShotMap.tsx';
+import { goldRamp, Tip } from './kit.tsx';
+
+type Row = [string, number, number, number];
+const pct1 = (v: number) => (Number.isFinite(v) ? `${(v * 100).toFixed(1)}%` : '—');
+
+export function Breakdown({ id, title, rows, note }: { id: string; title: string; rows: Row[]; note?: string }) {
+  const max = Math.max(1, ...rows.map((r) => r[1]));
+  const total = rows.reduce((t, r) => t + r[1], 0);
+  return (
+    <div className="bdown">
+      <table aria-labelledby={`${id}-h`}>
+        <caption id={`${id}-h`} className="kicker">{title}</caption>
+        <thead>
+          <tr><th scope="col" className="l">Kind</th><th scope="col" className="l">Shots</th><th scope="col" className="c-goals">Goals</th>
+            <th scope="col" title="Goals per shot">Conv.</th><th scope="col" title="Expected goals per shot">xG/sh</th>
+            <th scope="col" title="Goals minus expected goals">G − xG</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, sh, g, xg], k) => (
+            <tr key={label}>
+              <th scope="row" className="l">{label}</th>
+              <td className="l bar-cell">
+                <span className="num">{sh}</span>
+                <span className="track" aria-hidden="true"><span style={{ width: `${(sh / max) * 100}%`, animationDelay: `${k * 50}ms` }} /></span>
+                <span className="sr"> ({fmt.rate(sh / Math.max(1, total))} of shots)</span>
+              </td>
+              <td className="num c-goals">{g}</td>
+              <td className="num">{pct1(g / sh)}</td>
+              <td className="num">{(xg / sh).toFixed(2)}</td>
+              <td className={`num${g - xg >= 0 ? ' pos' : ''}`}>{fmt.signed(g - xg)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {note && <p className="hint">{note}</p>}
+    </div>
+  );
+}
+
+/** Rows for a breakdown, from a player's own shots. */
+export function rowsFrom(shots: readonly Shot[], key: (s: Shot) => string, order: string[]): Row[] {
+  const acc = new Map<string, Row>();
+  for (const s of shots) {
+    const k = key(s);
+    const r = acc.get(k) ?? [k, 0, 0, 0];
+    r[1] += 1;
+    r[2] += s.outcome === 'goal' ? 1 : 0;
+    r[3] += Number(s.xG) || 0;
+    acc.set(k, r);
+  }
+  return order.filter((k) => acc.has(k)).map((k) => acc.get(k)!);
+}
+
+// ── zones ───────────────────────────────────────────────────────────────
+
+export type ZoneMetric = 'shots' | 'conv' | 'xgps' | 'gmx';
+export const ZONE_METRICS: { value: ZoneMetric; label: string }[] = [
+  { value: 'shots', label: 'Shots' }, { value: 'conv', label: 'Conversion' },
+  { value: 'xgps', label: 'xG per shot' }, { value: 'gmx', label: 'Goals − xG' },
+];
+
+export function zoneValue(m: ZoneMetric, sh: number, g: number, xg: number, total: number) {
+  return m === 'shots' ? sh / total : m === 'conv' ? g / sh : m === 'xgps' ? xg / sh : g - xg;
+}
+export function zoneMax(m: ZoneMetric, aggs: LeagueAgg[]) {
+  let mx = 0;
+  for (const a of aggs) {
+    for (const z of a.zones) mx = Math.max(mx, Math.abs(zoneValue(m, z[2], z[3], z[4], a.nonPenalty[0])));
+  }
+  return mx || 1;
+}
+const zfmt = (m: ZoneMetric, v: number) =>
+  m === 'shots' ? `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%` : m === 'conv' ? `${Math.round(v * 100)}%` : m === 'xgps' ? v.toFixed(2).replace(/^0/, '') : fmt.signed(v);
+
+export function ZoneMap({ width, doc, agg, metric, max, label }: {
+  width: number; doc: ZoneDoc; agg: LeagueAgg; metric: ZoneMetric; max: number; label: string;
+}) {
+  const H = pitchHeight(width);
+  const { cols, across, along } = doc.grid;
+  const mx = (m: number) => (m / PITCH_W) * width;
+  const my = (m: number) => (m / 52.5) * H;
+  const total = agg.nonPenalty[0];
+  const [hover, setHover] = useState<number | null>(null);
+  const colour = (v: number) => (metric === 'gmx'
+    ? v >= 0 ? goldRamp(v / max) : `color-mix(in srgb, var(--ink-faint) ${Math.round(16 + 70 * Math.min(1, -v / max))}%, var(--paper-2))`
+    : goldRamp(v / max));
+  const z = hover !== null ? agg.zones[hover] : null;
+  const best = [...agg.zones].sort((a, b) => b[2] - a[2])[0];
+  return (
+    <figure className="zonemap">
+      <svg width={width} height={H} viewBox={`0 0 ${width} ${H}`} role="img" onPointerLeave={() => setHover(null)}
+        aria-label={`${label}: ${total} non-penalty shots in ${agg.zones.length} zones of at least ${doc.minShots} shots.${best ? ` The busiest zone holds ${best[2]} shots.` : ''}`}>
+        <rect className="zbg" x={0} y={0} width={width} height={H} />
+        <g className="zcells">
+          {agg.zones.map(([c, r, sh, g, xg], i) => {
+            const v = zoneValue(metric, sh, g, xg, total);
+            const x = mx(c * across);
+            const y = my(r * along);
+            const w = mx(Math.min(PITCH_W, (c + 1) * across)) - x;
+            const h = my((r + 1) * along) - y;
+            const strong = metric === 'gmx' ? Math.abs(v) / max > 0.55 : v / max > 0.55;
+            return (
+              <g key={`${c}-${r}`} onPointerEnter={() => setHover(i)} style={{ '--k': c + r * cols } as React.CSSProperties}>
+                <rect className={`zc${hover === i ? ' on' : ''}`} x={x + 0.75} y={y + 0.75} width={Math.max(0, w - 1.5)} height={Math.max(0, h - 1.5)} rx={1.5}
+                  style={{ fill: colour(v) }} />
+                {w >= 30 && <text className={`zt${strong ? ' inv' : ''}`} x={x + w / 2} y={y + h / 2 + 4} textAnchor="middle">{zfmt(metric, v)}</text>}
+              </g>
+            );
+          })}
+        </g>
+        <Pitch width={width} />
+        <line className="zlimit" x1={0} x2={width} y1={my(doc.grid.rows * along)} y2={my(doc.grid.rows * along)} aria-hidden="true" />
+      </svg>
+      {z && (
+        <Tip x={mx((z[0] + 0.5) * across)} y={my((z[1] + 0.5) * along) + 40} w={width}>
+          <p className="tip-name">{z[2]} shots · {z[3]} goals</p>
+          <p className="tip-nums num">{pct1(z[2] / total)} of non-penalty shots · conversion {pct1(z[3] / z[2])}</p>
+          <p className="tip-nums num">xG {z[4].toFixed(1)} ({(z[4] / z[2]).toFixed(2)} a shot) · {fmt.signed(z[3] - z[4])} against xG</p>
+        </Tip>
+      )}
+      <figcaption className="chart-key">
+        <span className="muted">{label}</span>
+        {agg.far && <span className="num">Beyond 35 m: {agg.far[0]} shots, {pct1(agg.far[1] / agg.far[0])} scored</span>}
+      </figcaption>
+    </figure>
+  );
+}
+
+export function ZoneKey({ metric, max, min }: { metric: ZoneMetric; max: number; min: number }) {
+  const stops = metric === 'gmx' ? [-1, -0.5, 0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1];
+  return (
+    <p className="chart-key zkey">
+      {stops.map((s) => (
+        <span key={s}><i style={{ background: metric === 'gmx' && s < 0
+          ? `color-mix(in srgb, var(--ink-faint) ${Math.round(16 + 70 * -s)}%, var(--paper-2))` : goldRamp(Math.abs(s)) }} />
+          {zfmt(metric, s * max)}</span>
+      ))}
+      <span className="muted">Blank: fewer than {min} shots, not published</span>
+    </p>
+  );
+}
+
+/** Where on-target shots went, seen from the shooter (2015/16: StatsBomb records the end point). */
+export function GoalMouth({ width, cells, n }: { width: number; cells: LeagueAgg['mouth']; n: number }) {
+  const W = Math.min(width, 520);
+  const H = Math.round(W / 3) + 20;
+  const pad = 10;
+  const cw = (W - pad * 2) / n;
+  const ch = (H - pad - 10) / n;
+  const max = Math.max(0.01, ...cells.map((c) => c[3] / c[2]));
+  const [hover, setHover] = useState<number | null>(null);
+  const c = hover !== null ? cells[hover] : null;
+  return (
+    <figure className="mouth">
+      <svg width={W} height={H} role="img" onPointerLeave={() => setHover(null)}
+        aria-label={`Goals as a share of on-target shots, by where they went in the goal: ${cells.map((x) => `${['left', 'centre', 'right'][x[0]] ?? x[0]} ${['top', 'middle', 'bottom'][x[1]] ?? x[1]} ${Math.round((x[3] / x[2]) * 100)}%`).join(', ')}.`}>
+        {cells.map(([col, row, sh, g], i) => {
+          const x = pad + col * cw;
+          const y = pad + row * ch;
+          const v = g / sh;
+          return (
+            <g key={`${col}-${row}`} onPointerEnter={() => setHover(i)}>
+              <rect className="zc" x={x + 1} y={y + 1} width={cw - 2} height={ch - 2} rx={2} style={{ fill: goldRamp(v / max) }} />
+              <text className={`zt${v / max > 0.55 ? ' inv' : ''}`} x={x + cw / 2} y={y + ch / 2 + 4} textAnchor="middle">{Math.round(v * 100)}%</text>
+            </g>
+          );
+        })}
+        <path className="frame" d={`M ${pad} ${H - 10} V ${pad} H ${W - pad} V ${H - 10}`} aria-hidden="true" />
+        <line className="groundline" x1={0} x2={W} y1={H - 10} y2={H - 10} aria-hidden="true" />
+      </svg>
+      {c && (
+        <Tip x={pad + (c[0] + 0.5) * cw} y={pad + (c[1] + 0.5) * ch + 40} w={W}>
+          <p className="tip-name">{c[2]} on target · {c[3]} goals</p>
+          <p className="tip-nums num">{pct1(c[3] / c[2])} beat the keeper</p>
+        </Tip>
+      )}
+      <figcaption className="chart-key"><span className="muted">The goal as the shooter sees it. Each cell: the share of on-target shots that went in.</span></figcaption>
+    </figure>
+  );
+}
+
+// ── the season replay ───────────────────────────────────────────────────
+
+export function useReplay(n: number) {
+  const [upto, setUpto] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState('1');
+  useEffect(() => {
+    setUpto(null);
+    setPlaying(false);
+  }, [n]);
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setInterval(() => {
+      setUpto((u) => {
+        const next = (u ?? 0) + 1;
+        if (next >= n) {
+          setPlaying(false);
+          return n;
+        }
+        return next;
+      });
+    }, 420 / Number(speed));
+    return () => window.clearInterval(id);
+  }, [playing, speed, n]);
+  return {
+    upto, playing, speed, setSpeed,
+    play: () => {
+      if (upto === null || upto >= n) setUpto(0);
+      setPlaying(true);
+    },
+    pause: () => setPlaying(false),
+    scrub: (v: number) => {
+      setPlaying(false);
+      setUpto(v);
+    },
+    reset: () => {
+      setPlaying(false);
+      setUpto(null);
+    },
+  };
+}
+
+export function ReplayControls({ r, n, current }: { r: ReturnType<typeof useReplay>; n: number; current: Shot | null }) {
+  const at = r.upto ?? n;
+  return (
+    <div className="replay">
+      <div className="replay-row">
+        <button type="button" className="pill solid" onClick={r.playing ? r.pause : r.play} aria-pressed={r.playing}>
+          {r.playing ? 'Pause' : r.upto !== null && r.upto < n ? 'Resume' : 'Replay the season'}
+        </button>
+        <input type="range" className="scrub" min={0} max={n} step={1} value={at} aria-label="Shots shown, in date order"
+          aria-valuetext={`${at} of ${n} shots`} onChange={(e) => r.scrub(Number(e.target.value))} />
+        <span className="num kicker">{at}/{n}</span>
+        <Segmented label="Replay speed" value={r.speed} onChange={r.setSpeed}
+          options={['0.5', '1', '2', '4'].map((v) => ({ value: v, label: `${v}×` }))} />
+        {r.upto !== null && <button type="button" className="pill" onClick={r.reset}>Show all</button>}
+      </div>
+      <p className="hint num" aria-live="polite">
+        {current ? `${current.date.slice(0, 10)} · ${current.minute}′ · ${current.outcome}${current.situation === 'Penalty' ? ' (penalty)' : ''} · xG ${Number(current.xG).toFixed(2)}` : 'Every shot of the season, in date order.'}
+      </p>
+    </div>
+  );
+}
+
+/** Cumulative goals against cumulative xG, shot by shot (one axis: goals). */
+export function Cumulative({ w, ordered, upto }: { w: number; ordered: readonly Shot[]; upto: number | null }) {
+  const H = 190;
+  const m = { t: 14, r: 92, b: 30, l: 34 };
+  const series = useMemo(() => {
+    let g = 0;
+    let x = 0;
+    return ordered.map((s) => {
+      g += s.outcome === 'goal' ? 1 : 0;
+      x += Number(s.xG) || 0;
+      return { g, x };
+    });
+  }, [ordered]);
+  const n = ordered.length;
+  const last = series[n - 1] ?? { g: 0, x: 0 };
+  const sx = scaleLinear().domain([0, Math.max(1, n)]).range([m.l, w - m.r]);
+  const sy = scaleLinear().domain([0, Math.max(1, last.g, last.x)]).nice().range([H - m.b, m.t]);
+  const k = upto ?? n;
+  const gp = `M ${sx(0)} ${sy(0)} ` + series.slice(0, k).map((p, i) => `H ${sx(i + 1)} V ${sy(p.g)}`).join(' ');
+  const xp = `M ${sx(0)} ${sy(0)} ` + series.slice(0, k).map((p, i) => `L ${sx(i + 1)} ${sy(p.x)}`).join(' ');
+  const cur = series[k - 1] ?? { g: 0, x: 0 };
+  return (
+    <figure className="fchart cum">
+      <svg width={w} height={H} role="img"
+        aria-label={`Cumulative goals against cumulative xG over ${n} shots: ${last.g} goals from ${last.x.toFixed(1)} xG.`}>
+        <g className="grid" aria-hidden="true">{sy.ticks(4).map((t: number) => <line key={t} x1={m.l} x2={w - m.r} y1={sy(t)} y2={sy(t)} />)}</g>
+        <g className="axis" aria-hidden="true">
+          {sy.ticks(4).map((t: number) => <text key={t} x={m.l - 6} y={sy(t) + 4} textAnchor="end">{t}</text>)}
+          <text className="title" x={w - m.r} y={H - 6} textAnchor="end">shots, in date order →</text>
+        </g>
+        <path className="cum-xg" d={xp} />
+        <path className="cum-g" d={gp} />
+        {k > 0 && (
+          <g aria-hidden="true">
+            <line className="cursor" x1={sx(k)} x2={sx(k)} y1={m.t} y2={H - m.b} />
+            <text className="endlabel g" x={sx(k) + 6} y={sy(cur.g) + 4}>{cur.g} goals</text>
+            <text className="endlabel" x={sx(k) + 6} y={sy(cur.x) + (Math.abs(sy(cur.x) - sy(cur.g)) < 14 ? 18 : 4)}>{cur.x.toFixed(1)} xG</text>
+          </g>
+        )}
+      </svg>
+      <figcaption className="chart-key">
+        <span><i className="k-line-g" />Goals</span>
+        <span><i className="k-line" />Expected goals</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+export const pctFmt = pct1;

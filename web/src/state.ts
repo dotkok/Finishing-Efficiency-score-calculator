@@ -2,14 +2,17 @@
  * The app's state lives in the URL hash, so every view is a link:
  *   #/?s=2025&lg=Premier%20League&pos=F&min=20&p=<player key>
  *   #/compare?a=<key>&b=<key>     #/leagues?m=fes     #/calculator
+ *   #/charts?p=<key>    #/shots?p=<key>    #/shots?k=league   (Round R2)
+ *   &mins=900 (minimum minutes)    ?s=2026 (the current season: no source yet)
  * Filter changes replace the history entry (no back-button spam); moving
  * between views pushes one.
  */
 import { useCallback, useEffect, useState } from 'react';
 import type { Filters, PosKey, SeasonId } from './model.ts';
 
-export type View = 'overview' | 'compare' | 'leagues' | 'calculator';
-export const VIEWS: View[] = ['overview', 'compare', 'leagues', 'calculator'];
+export type View = 'overview' | 'charts' | 'shots' | 'compare' | 'leagues' | 'calculator';
+export const VIEWS: View[] = ['overview', 'charts', 'shots', 'compare', 'leagues', 'calculator'];
+export type ShotsMode = 'player' | 'league';
 
 export interface AppState {
   view: View;
@@ -20,6 +23,8 @@ export interface AppState {
   b: string | null;
   /** Leagues view metric. */
   m: string;
+  /** Shots view: one player's season, or a league's shots. */
+  k: ShotsMode;
 }
 
 const DEFAULT_FLOOR = 20;
@@ -30,8 +35,10 @@ export function parse(hash = window.location.hash): AppState {
   const q = new URLSearchParams(query);
   const legacy: Record<string, View> = { rankings: 'overview', explore: 'overview', visualise: 'overview', method: 'overview' };
   const view = (VIEWS as string[]).includes(path) ? (path as View) : legacy[path] ?? 'overview';
-  const season: SeasonId = q.get('s') === '2015' ? '2015' : '2025';
+  const sq = q.get('s');
+  const season: SeasonId = sq === '2015' || sq === '2026' ? sq : '2025';
   const min = Number(q.get('min'));
+  const mins = Number(q.get('mins'));
   return {
     view,
     filters: {
@@ -39,11 +46,13 @@ export function parse(hash = window.location.hash): AppState {
       leagues: (q.get('lg') ?? '').split(',').filter(Boolean),
       pos: (q.get('pos') === 'FMD' ? 'FMD' : 'F') as PosKey,
       floor: season === '2015' ? 20 : Number.isFinite(min) && q.has('min') ? Math.max(0, min) : DEFAULT_FLOOR,
+      minutes: season === '2025' && Number.isFinite(mins) ? Math.max(0, mins) : 0,
     },
     p: q.get('p'),
     a: q.get('a'),
     b: q.get('b'),
     m: q.get('m') ?? 'fes',
+    k: q.get('k') === 'league' ? 'league' : 'player',
   };
 }
 
@@ -53,7 +62,9 @@ export function serialize(s: AppState): string {
   if (s.filters.leagues.length) q.set('lg', s.filters.leagues.join(','));
   if (s.filters.pos !== 'F') q.set('pos', s.filters.pos);
   if (s.filters.season === '2025' && s.filters.floor !== DEFAULT_FLOOR) q.set('min', String(s.filters.floor));
-  if (s.view === 'overview' && s.p) q.set('p', s.p);
+  if (s.filters.season === '2025' && s.filters.minutes > 0) q.set('mins', String(s.filters.minutes));
+  if ((s.view === 'overview' || s.view === 'charts' || s.view === 'shots') && s.p) q.set('p', s.p);
+  if (s.view === 'shots' && s.k === 'league') q.set('k', 'league');
   if (s.view === 'compare') {
     if (s.a) q.set('a', s.a);
     if (s.b) q.set('b', s.b);
@@ -79,7 +90,10 @@ export function useAppState(): [AppState, (patch: Patch, push?: boolean) => void
   const update = useCallback((patch: Patch, push = false) => {
     setState((cur) => {
       const filters = { ...cur.filters, ...(patch.filters ?? {}) };
-      if (filters.season === '2015') filters.floor = 20;
+      if (filters.season !== '2025') {
+        filters.floor = 20;
+        filters.minutes = 0;
+      }
       const next: AppState = { ...cur, ...patch, filters };
       const url = serialize(next);
       if (url !== window.location.hash) {

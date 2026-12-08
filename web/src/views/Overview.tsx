@@ -25,12 +25,14 @@ function useNarrow() {
   return narrow;
 }
 
-export function Overview({ board, population, selected, onSelect, onCompare, meta, movers, search, sourceNote }: {
+export function Overview({ board, population, selected, onSelect, onCompare, onShots, meta, movers, search, sourceNote, csvName }: {
   board: readonly Ranked[];
   population: string;
   selected: string | null;
   onSelect: (key: string | null) => void;
   onCompare: (key: string) => void;
+  onShots: (key: string) => void;
+  csvName: string;
   meta: Meta | null;
   movers: ReadonlySet<string>;
   search: string;
@@ -49,6 +51,10 @@ export function Overview({ board, population, selected, onSelect, onCompare, met
     const v = board.map((r) => r.fes).filter(Number.isFinite).sort((a, b) => a - b);
     return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : NaN;
   }, [board]);
+  const mean = useMemo(() => {
+    const v = board.map((r) => r.fes).filter(Number.isFinite);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN;
+  }, [board]);
   const over = useMemo(
     () => (live ? [...board].sort((a, b) => b.totals!.gMinusXg - a.totals!.gMinusXg)[0] : null),
     [board, live],
@@ -56,7 +62,7 @@ export function Overview({ board, population, selected, onSelect, onCompare, met
 
   const panel = p && (
     <PlayerPanel p={p} board={board} population={population} meta={meta} mover={movers.has(p.key)}
-      onSelect={(k) => onSelect(k)} onClose={() => onSelect(null)} onCompare={onCompare} />
+      onSelect={(k) => onSelect(k)} onClose={() => onSelect(null)} onCompare={onCompare} onShots={onShots} />
   );
 
   return (
@@ -64,6 +70,7 @@ export function Overview({ board, population, selected, onSelect, onCompare, met
       <dl className="strip" aria-label="This view at a glance">
         <div><dt className="kicker">Players</dt><dd className="num">{board.length}</dd></div>
         <div><dt className="kicker">Median FES</dt><dd className="num">{fmt.fes(median)}</dd></div>
+        <div><dt className="kicker">Mean FES</dt><dd className="num">{fmt.fes(mean)}</dd></div>
         {leader && (
           <div className="wide">
             <dt className="kicker">Leader</dt>
@@ -84,7 +91,7 @@ export function Overview({ board, population, selected, onSelect, onCompare, met
 
       <div className={`ov-grid${p && !narrow ? ' with-panel' : ''}`}>
         <section className="ov-board plate" aria-label="Leaderboard">
-          <Leaderboard rows={rows} selected={selected} onSelect={(k) => onSelect(k)} live={live} compact={!!p && !narrow} />
+          <Leaderboard rows={rows} selected={selected} onSelect={(k) => onSelect(k)} live={live} compact={!!p && !narrow} csvName={csvName} />
         </section>
         <aside className="ov-side" aria-label={p && !narrow ? 'Player' : 'Finishing chart'}>
           {p && !narrow ? (

@@ -11,7 +11,8 @@ import type { Meta } from './data.ts';
 import type { PlayerRow } from './engine/fes.ts';
 import { queryPlayers, rankPopulation } from './engine/fes.ts';
 
-export type SeasonId = '2025' | '2015';
+/** 2026 = the current season, which has no xG source yet (S3; plan §5.000 item 22). */
+export type SeasonId = '2025' | '2015' | '2026';
 export type PosKey = 'F' | 'FMD';
 
 export interface Filters {
@@ -21,7 +22,17 @@ export interface Filters {
   pos: PosKey;
   /** Keeps Sh > floor (the engine's strict rule); 2015/16 is fixed at 20. */
   floor: number;
+  /** Keeps Time >= minutes (the engine's minMinutes); 2025/26 only. */
+  minutes: number;
 }
+
+export type CompKey = 'WGP' | 'SSQ' | 'CE' | 'BCC';
+export const COMPONENTS: { k: CompKey; name: string; short: string }[] = [
+  { k: 'WGP', name: 'Goal overperformance', short: 'Overperformance' },
+  { k: 'SSQ', name: 'Shot selection', short: 'Shot selection' },
+  { k: 'CE', name: 'Conversion', short: 'Conversion' },
+  { k: 'BCC', name: 'Big-chance finishing', short: 'Big chances' },
+];
 
 export interface Totals {
   gls: number; xg: number; sh: number; npg: number; sot: number | null;
@@ -70,6 +81,7 @@ export function rankLive(players: readonly PlayerRow[], f: Filters): Ranked[] {
     positions: f.pos === 'F' ? ['F'] : ['F', 'M', 'D'],
     leagues: f.leagues.length ? f.leagues : undefined,
     minShots: f.floor,
+    minMinutes: f.minutes > 0 ? f.minutes : undefined,
   });
   return rankPopulation(pop).map((s) => {
     const r = s.row;
@@ -119,7 +131,40 @@ export function percentileOf(values: readonly number[], v: number): number {
 export function populationLabel(f: Filters): string {
   const who = f.pos === 'F' ? 'Forwards' : 'Outfield players';
   const lg = !f.leagues.length ? 'all leagues' : f.leagues.length === 1 ? f.leagues[0] : `${f.leagues.length} leagues`;
-  return `${who}, more than ${f.floor} shots, ${lg}`;
+  const mins = f.season === '2025' && f.minutes > 0 ? `, at least ${f.minutes} minutes` : '';
+  return `${who}, more than ${f.floor} shots${mins}, ${lg}`;
+}
+
+/** League-level shot analysis, one schema for both seasons
+ *  (export_statsbomb_leagues.py, scripts/league-zones.ts). */
+export type Triple = [shots: number, goals: number, xg: number];
+export interface LeagueAgg {
+  matches: number;
+  all: Triple;
+  nonPenalty: Triple;
+  penalties: Triple | null;
+  bigChances: Triple | null;
+  headers: Triple;
+  /** [col, row, shots, goals, xg]: col 0 = the attacker's left, row 0 = nearest the goal line. */
+  zones: [number, number, number, number, number][];
+  far: Triple | null;
+  /** [col, row, on target, goals]: col 0 = the shooter's left post, row 0 = under the bar. */
+  mouth: [number, number, number, number][];
+  by: { id: string; label: string; rows: [string, number, number, number][] }[];
+}
+export interface ZoneDoc {
+  season: string;
+  seasonLabel: string;
+  source: string;
+  credit: string;
+  logo?: string;
+  licence?: string;
+  minShots: number;
+  bigChanceXg: number;
+  grid: { cols: number; rows: number; across: number; along: number };
+  mouthGrid: number;
+  leagues: string[];
+  agg: Record<string, LeagueAgg>;
 }
 
 export type { Meta };

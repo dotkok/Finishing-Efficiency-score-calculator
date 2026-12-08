@@ -3,15 +3,42 @@
  * 768 px. FES as number + bar, the four components as micro-bars, the
  * few-shots mark, sortable columns, "show more" instead of pages, arrow keys
  * to move, Enter to open. Selection is shared with the chart.
+ * Round R2: rows per page (25 / 50 / 100 / all) and CSV export are back.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
-import { FesBar, FewShots, fmt, LeagueTag, MicroBars } from './primitives.tsx';
+import { FesBar, FewShots, fmt, LeagueTag, MicroBars, Segmented } from './primitives.tsx';
 
 type SortKey = 'rank' | 'name' | 'gls' | 'xg' | 'sh' | 'gmx' | 'pct';
-const STEP = 25;
 
-export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact }: {
+/** The board as CSV: what is on screen, sorted as shown, every row. */
+function toCsv(rows: readonly Ranked[]): string {
+  const live = rows.some((r) => r.totals);
+  const head = ['Rank', 'Player', 'Squad', 'League', 'FES', 'Percentile', 'WGP', 'SSQ', 'CE', 'BCC',
+    ...(live ? ['Goals', 'xG', 'Goals - xG', 'Shots', 'Minutes'] : [])];
+  const q = (v: string | number) => {
+    const t = String(v);
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const n = (v: number, d: number) => (Number.isFinite(v) ? v.toFixed(d) : '');
+  const lines = rows.map((r) => [r.rank, r.name, r.squad, r.league, n(r.fes, 2), n(r.pct, 1),
+    n(r.comps.WGP, 3), n(r.comps.SSQ, 3), n(r.comps.CE, 3), n(r.comps.BCC, 3),
+    ...(r.totals ? [r.totals.gls, n(r.totals.xg, 2), n(r.totals.gMinusXg, 2), r.totals.sh, r.totals.time ?? ''] : [])].map(q).join(','));
+  return [head.join(','), ...lines].join(String.fromCharCode(13, 10));
+}
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([String.fromCharCode(0xfeff) + text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact, csvName }: {
   rows: readonly Ranked[];
   selected: string | null;
   onSelect: (key: string) => void;
@@ -19,12 +46,16 @@ export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact
   live: boolean;
   /** A player is open beside the table: keep rank, player, FES and percentile only. */
   compact?: boolean;
+  /** The export's file name. */
+  csvName: string;
 }) {
   const live = hasTotals && !compact;
   const [sort, setSort] = useState<{ k: SortKey; desc: boolean }>({ k: 'rank', desc: false });
+  const [page, setPage] = useState('25');
+  const STEP = page === 'all' ? Infinity : Number(page);
   const [shown, setShown] = useState(STEP);
   const body = useRef<HTMLTableSectionElement>(null);
-  useEffect(() => setShown(STEP), [rows]);
+  useEffect(() => setShown(STEP), [rows, STEP]);
 
   const sorted = useMemo(() => {
     const get: Record<SortKey, (r: Ranked) => number | string> = {
@@ -45,7 +76,7 @@ export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact
   useEffect(() => {
     if (!selected) return;
     const at = sorted.findIndex((r) => r.key === selected);
-    if (at >= shown) setShown(Math.ceil((at + 1) / STEP) * STEP);
+    if (at >= shown) setShown(Number.isFinite(STEP) ? Math.ceil((at + 1) / STEP) * STEP : Infinity);
   }, [selected, sorted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = sorted.slice(0, shown);
@@ -129,9 +160,15 @@ export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact
       </ol>
       <div className="lb-foot">
         <p className="kicker num">{Math.min(shown, rows.length)} of {rows.length}</p>
-        {shown < rows.length && (
-          <button type="button" className="pill" onClick={() => setShown((s) => s + STEP)}>Show {Math.min(STEP, rows.length - shown)} more</button>
-        )}
+        <div className="lb-tools">
+          {shown < rows.length && (
+            <button type="button" className="pill" onClick={() => setShown((s) => s + STEP)}>Show {Math.min(STEP, rows.length - shown)} more</button>
+          )}
+          <Segmented label="Rows at a time" value={page} onChange={setPage}
+            options={['25', '50', '100', 'all'].map((v) => ({ value: v, label: v === 'all' ? 'All' : v }))} />
+          <button type="button" className="pill" onClick={() => download(csvName, toCsv(sorted))}
+            title="Every row of this view, sorted as shown">Export CSV</button>
+        </div>
       </div>
     </div>
   );

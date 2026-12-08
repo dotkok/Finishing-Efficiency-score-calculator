@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "prebuild": "node scripts/portfolio-tokens.mjs --check && node --experimental-strip-types --no-warnings scripts/home-data.ts",
+    "prebuild": "node scripts/portfolio-tokens.mjs --check && node --experimental-strip-types --no-warnings scripts/home-data.ts && node --experimental-strip-types --no-warnings scripts/league-zones.ts",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",

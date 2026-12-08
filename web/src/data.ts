@@ -170,6 +170,19 @@ export function loadSbBoards<T>(): Promise<T> {
   return sbPromise as Promise<T>;
 }
 
+/** League-level shot analysis: 2025/26 built at prebuild, 2015/16 exported from StatsBomb. */
+const zonePromises = new Map<string, Promise<unknown>>();
+export function loadZones<T>(season: '2025' | '2015'): Promise<T> {
+  const path = season === '2015' ? './data/sb-2015-16-leagues.json' : './derived/zones-2025.json';
+  let p = zonePromises.get(path);
+  if (!p) {
+    p = getJson<T>(path);
+    p.catch(() => zonePromises.delete(path));
+    zonePromises.set(path, p);
+  }
+  return p as Promise<T>;
+}
+
 /**
  * DataStore.player_shots(name): the FIRST row with that name (rowid order)
  * decides whose shots these are, exactly as the Dash app's

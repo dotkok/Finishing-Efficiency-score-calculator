@@ -6,9 +6,14 @@
  *
  * Loading: the default Overview (forwards, more than 20 shots) paints from a
  * 21 KB subset proven at build to rank exactly as the full snapshot; the full
- * snapshot follows when a view needs it, or after the first paint anyway.
+ * snapshot follows when a view needs it.
+ *
+ * Round R2 (2026-12-07, plan §5.000): Charts and Shots are back as views,
+ * 2026/27 is in the season switch (an honest empty state until a source
+ * returns), the minutes filter, CSV export and the site's F2 footer return.
  */
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Dataset, Meta } from './data.ts';
 import { loadDataset, loadHome, loadSbBoards, updatedLabel } from './data.ts';
 import type { Filters, Ranked, SbBoards } from './model.ts';
@@ -16,15 +21,20 @@ import { keyOf, populationLabel, rankBoard, rankLive } from './model.ts';
 import type { View } from './state.ts';
 import { useAppState } from './state.ts';
 import { useTheme } from './theme/theme.ts';
-import { About, FilterBar, Footer, Header, TabBar } from './ui/Shell.tsx';
+import { About, FilterBar, Footer, Header, NoSeason, TabBar, viewOff } from './ui/Shell.tsx';
+import { PlayerPanel } from './ui/PlayerPanel.tsx';
 import { Overview } from './views/Overview.tsx';
 
 // the first screen is Overview: the other views load when they are opened
 const Compare = lazy(() => import('./views/Compare.tsx').then((m) => ({ default: m.Compare })));
 const Leagues = lazy(() => import('./views/Leagues.tsx').then((m) => ({ default: m.Leagues })));
 const Calculator = lazy(() => import('./views/Calculator.tsx').then((m) => ({ default: m.Calculator })));
+const Charts = lazy(() => import('./views/Charts.tsx').then((m) => ({ default: m.Charts })));
+const Shots = lazy(() => import('./views/Shots.tsx').then((m) => ({ default: m.Shots })));
 
-const TITLES: Record<View, string> = { overview: 'Overview', compare: 'Compare', leagues: 'Leagues', calculator: 'Calculator' };
+const TITLES: Record<View, string> = {
+  overview: 'Overview', charts: 'Charts', shots: 'Shots', compare: 'Compare', leagues: 'Leagues', calculator: 'Calculator',
+};
 
 export function App() {
   const [s, update] = useAppState();
@@ -36,14 +46,16 @@ export function App() {
   const [search, setSearch] = useState('');
   const [about, setAbout] = useState(false);
   const f = s.filters;
-  const view: View = f.season === '2015' && s.view === 'calculator' ? 'overview' : s.view;
+  const view: View = viewOff(s.view, f.season) ? 'overview' : s.view;
+  const none = f.season === '2026';
 
   // data: the subset first; the full snapshot only when something needs it
   // (other filters, the calculator, or an open player, whose shot map needs
   // to know whether they moved leagues). Loading it unasked cost a phone 1.3 s
   // of blocked main thread (Lighthouse, 2026-12-07).
   const coveredBySubset = f.pos === 'F' && f.floor >= 20;
-  const needFull = f.season === '2025' && (!coveredBySubset || view === 'calculator' || (view === 'overview' && !!s.p));
+  const needFull = f.season === '2025'
+    && (!coveredBySubset || view === 'calculator' || view === 'charts' || view === 'shots' || (view === 'overview' && !!s.p));
   useEffect(() => {
     // a transition: React renders the board in small slices instead of one
     // long task (Lighthouse measured a 731 ms block on a mid-range phone)
@@ -61,9 +73,16 @@ export function App() {
   const leagues = f.season === '2015' ? sb?.leagues ?? [] : (full ?? home)?.leagues ?? [];
 
   const board: Ranked[] | null = useMemo(() => {
+    if (f.season === '2026') return null;
     if (f.season === '2015') return sb ? rankBoard(sb, f) : null;
     return players ? rankLive(players, f) : null;
   }, [f, sb, players]);
+  // the same season scored on other filters (Charts' rank shifts)
+  const rankWith = useCallback((patch: Partial<Filters>): Ranked[] | null => {
+    const g = { ...f, ...patch };
+    if (f.season === '2015') return sb ? rankBoard(sb, g) : null;
+    return full ? rankLive(full.players, g) : null;
+  }, [f, sb, full]);
   const allLeagues: Ranked[] | null = useMemo(() => {
     const g: Filters = { ...f, leagues: [] };
     if (f.season === '2015') return sb ? rankBoard(sb, g) : null;
@@ -98,6 +117,18 @@ export function App() {
     window.scrollTo(0, 0);
   }, [update]);
   const setFilters = useCallback((patch: Partial<Filters>) => update({ filters: patch }), [update]);
+  const toShots = useCallback((k: string) => update({ view: 'shots', p: k, k: 'player' }, true), [update]);
+  const toCompare = useCallback((k: string) => update({ view: 'compare', a: k, b: null }, true), [update]);
+  const renderPanel = (p: Ranked): ReactNode => board && (
+    <PlayerPanel p={p} board={board} population={populationLabel(f)} meta={f.season === '2025' ? meta : null}
+      mover={movers.has(p.key)} onSelect={(k) => update({ p: k })} onClose={() => update({ p: null })}
+      onCompare={toCompare} onShots={f.season === '2025' ? toShots : undefined} />
+  );
+  const slug = (l: string) => l.toLowerCase().split(' ').join('-');
+  const csvName = `fes-${f.season === '2015' ? '2015-16' : '2025-26'}-${f.pos === 'F' ? 'forwards' : 'outfield'}-over${f.floor}shots`
+    + `${f.minutes ? `-${f.minutes}min` : ''}${f.leagues.length ? `-${f.leagues.map(slug).join('-')}` : ''}.csv`;
+  const shotsLeague = view === 'shots' && (s.k === 'league' || f.season === '2015');
+  const showFilters = !none && view !== 'calculator' && !shotsLeague;
   const population = populationLabel(f);
   const sourceNote = f.season === '2015' && sb
     ? <span className="src-sb"><img src={`./${sb.logo}`} alt="StatsBomb" width={96} height={15} /> 2015/16, scores and ranks</span>
@@ -107,7 +138,7 @@ export function App() {
     <div className="app">
       <Header view={view} filters={f} go={go} setSeason={(season) => update({ filters: { season }, p: null })}
         mode={mode} setMode={setMode} openAbout={() => setAbout(true)} />
-      {view !== 'calculator' && (
+      {showFilters && (
         <FilterBar filters={f} leagues={leagues} set={setFilters} search={search} setSearch={setSearch}
           showSearch={view === 'overview'} showLeagues={view !== 'leagues'} />
       )}
@@ -115,11 +146,21 @@ export function App() {
         <Suspense fallback={<p className="empty">Loading…</p>}>
         <h1 className="sr">Finishing efficiency: {TITLES[view]}</h1>
         {error && <p className="empty">Could not load the data: {error}</p>}
-        {!error && !board && view !== 'calculator' && <p className="empty">Loading the season…</p>}
+        {none && <NoSeason setSeason={(season) => update({ filters: { season }, p: null })} />}
+        {!none && !error && !board && view !== 'calculator' && !shotsLeague && <p className="empty">Loading the season…</p>}
         {board && view === 'overview' && (
           <Overview board={board} population={population} selected={s.p} meta={f.season === '2025' ? meta : null}
-            onSelect={(k) => update({ p: k })} onCompare={(k) => update({ view: 'compare', a: k, b: null }, true)}
+            onSelect={(k) => update({ p: k })} onCompare={toCompare} onShots={toShots} csvName={csvName}
             movers={movers} search={search} sourceNote={sourceNote} />
+        )}
+        {board && view === 'charts' && (
+          <Charts board={board} filters={f} population={population} selected={s.p} onSelect={(k) => update({ p: k })}
+            rankWith={rankWith} renderPanel={renderPanel} goLeagueShots={() => update({ view: 'shots', k: 'league' }, true)} />
+        )}
+        {view === 'shots' && (shotsLeague || board) && (
+          <Shots season={f.season} board={board ?? []} filters={f} population={population} mode={s.k}
+            setMode={(k) => update({ k })} player={s.p} setPlayer={(k) => update({ p: k })}
+            meta={meta} movers={movers} onProfile={(k) => update({ view: 'overview', p: k }, true)} />
         )}
         {board && view === 'compare' && (
           <Compare board={board} population={population} a={s.a} b={s.b} meta={f.season === '2025' ? meta : null}

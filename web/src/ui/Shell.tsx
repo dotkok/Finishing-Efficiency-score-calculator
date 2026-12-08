@@ -3,7 +3,10 @@
  * filter bar every view shares, the phone tab bar, the footer, and "About the
  * score": the method and its caveats live in that drawer, on demand, instead
  * of as prose on the pages ("hiding the raw claims", user 2026-12-03).
+ * Round R2 (2026-12-07): six views (Charts and Shots back), 2026/27 in the
+ * season switch, the minutes filter back, and the site's F2 footer.
  */
+import { useEffect, useRef } from 'react';
 import type { Meta } from '../data.ts';
 import { starlight, updatedLabel } from '../data.ts';
 import type { Filters, SbBoards } from '../model.ts';
@@ -12,16 +15,22 @@ import type { View } from '../state.ts';
 import { WEIGHTS } from '../engine/fes.ts';
 import { applyTier, readTier, TIER_HINT, TIER_LABEL, TIER_NEXT, useTier } from '../theme/quality.ts';
 import type { Mode } from '../theme/theme.ts';
-import { Dagger, ScallopBand } from '../components/glyphs.tsx';
+import { Dagger, FooterWave, ScallopBand } from '../components/glyphs.tsx';
+import { OrnamentDraw } from '../components/OrnamentDraw.tsx';
 import { CloseButton, Segmented, Sheet } from './primitives.tsx';
 
 export const CASE_STUDY = '/work/fes-calculator';
-const VIEWS: { id: View; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'compare', label: 'Compare' },
-  { id: 'leagues', label: 'Leagues' },
-  { id: 'calculator', label: 'Calculator' },
+const VIEWS: { id: View; label: string; tab: string }[] = [
+  { id: 'overview', label: 'Overview', tab: 'Board' },
+  { id: 'charts', label: 'Charts', tab: 'Charts' },
+  { id: 'shots', label: 'Shots', tab: 'Shots' },
+  { id: 'compare', label: 'Compare', tab: 'Compare' },
+  { id: 'leagues', label: 'Leagues', tab: 'Leagues' },
+  { id: 'calculator', label: 'Calculator', tab: 'Calc' },
 ];
+/** A view a season can't show: 2015/16 has no totals to calculate from; 2026/27 has no data yet. */
+export const viewOff = (v: View, season: Filters['season']) =>
+  (season === '2015' && v === 'calculator') || (season === '2026' && v !== 'overview');
 
 export function Header({ view, filters, go, setSeason, mode, setMode, openAbout }: {
   view: View; filters: Filters; go: (v: View) => void; setSeason: (s: Filters['season']) => void;
@@ -37,17 +46,18 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout 
         </a>
         <Segmented label="Season" value={filters.season} onChange={setSeason}
           options={[
+            { value: '2026', label: <><span className="long">2026/27</span><span className="short">26/27</span><span className="nodata" aria-hidden="true" /></>, title: '2026/27, the current season: not scored yet (no xG source)' },
             { value: '2025', label: <><span className="long">2025/26</span><span className="short">25/26</span></>, title: '2025/26 season: Understat, to 15 Mar 2026' },
             { value: '2015', label: <><span className="long">2015/16</span><span className="short">15/16</span></>, title: '2015/16 season: StatsBomb open data, scores and ranks' }]} />
         <nav className="views" aria-label="Views">
           {VIEWS.map((v) => (
             <a key={v.id} href={`#/${v.id === 'overview' ? '' : v.id}`} aria-current={view === v.id ? 'page' : undefined}
-              aria-disabled={v.id === 'calculator' && filters.season === '2015' ? 'true' : undefined}
+              aria-disabled={viewOff(v.id, filters.season) ? 'true' : undefined}
               onClick={(e) => { e.preventDefault(); go(v.id); }}>{v.label}</a>
           ))}
         </nav>
         <div className="top-tools">
-          <button type="button" className="pill" onClick={openAbout}>About the score</button>
+          <button type="button" className="pill" onClick={openAbout} aria-label="About the score">About</button>
           <button type="button" className="pill" onClick={() => setMode(ink ? 'light' : 'dark')}
             aria-label={ink ? 'Switch to paper mode' : 'Switch to ink mode'}>
             <span className="dot" aria-hidden="true" />{ink ? 'Ink' : 'Paper'}
@@ -61,10 +71,10 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout 
 export function TabBar({ view, go, season }: { view: View; go: (v: View) => void; season: Filters['season'] }) {
   return (
     <nav className="tabbar" aria-label="Views">
-      {VIEWS.filter((v) => !(v.id === 'calculator' && season === '2015')).map((v) => (
+      {VIEWS.filter((v) => !viewOff(v.id, season)).map((v) => (
         <a key={v.id} href={`#/${v.id === 'overview' ? '' : v.id}`} aria-current={view === v.id ? 'page' : undefined}
-          onClick={(e) => { e.preventDefault(); go(v.id); }}>
-          <span className="tick" aria-hidden="true" />{v.label}
+          aria-label={v.label} onClick={(e) => { e.preventDefault(); go(v.id); }}>
+          <span className="tick" aria-hidden="true" />{v.tab}
         </a>
       ))}
     </nav>
@@ -76,13 +86,24 @@ export function FilterBar({ filters, leagues, set, search, setSearch, showSearch
   search: string; setSearch: (s: string) => void; showSearch: boolean; showLeagues?: boolean;
 }) {
   const sb = filters.season === '2015';
+  // the bar wraps to two rows on narrower screens; whatever sticks under it
+  // (the profile column) reads its real height from --filters-h
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const ro = new ResizeObserver(() => root.style.setProperty('--filters-h', `${Math.round(el.getBoundingClientRect().height)}px`));
+    ro.observe(el);
+    return () => { ro.disconnect(); root.style.removeProperty('--filters-h'); };
+  }, []);
   const toggle = (lg: string) => {
     const on = filters.leagues.includes(lg);
     const next = on ? filters.leagues.filter((x) => x !== lg) : [...filters.leagues, lg];
     set({ leagues: next.length === leagues.length ? [] : next });
   };
   return (
-    <div className="filters" role="search" aria-label="Filters">
+    <div ref={bar} className="filters" role="search" aria-label="Filters">
       <div className="wrap filters-row">
         {showLeagues && (
           <div className="chips" role="group" aria-label="Leagues">
@@ -99,6 +120,11 @@ export function FilterBar({ filters, leagues, set, search, setSearch, showSearch
           onChange={(v) => set({ floor: Number(v) })}
           options={[0, 10, 20, 40].map((n) => ({ value: String(n), label: `>${n} shots`,
             title: sb ? '2015/16 is published at more than 20 shots only' : `Players with more than ${n} shots` }))} />
+        <select className="input mins" aria-label="Minimum minutes played" value={String(filters.minutes)} disabled={sb}
+          title={sb ? '2015/16 is published without a minutes floor' : 'Keep players with at least this many minutes'}
+          onChange={(e) => set({ minutes: Number(e.target.value) })}>
+          {[0, 450, 900, 1350, 1800].map((n) => <option key={n} value={n}>{n ? `≥ ${n} min` : 'Any minutes'}</option>)}
+        </select>
         {showSearch && (
           <input className="input search" type="search" value={search} onChange={(e) => setSearch(e.target.value)}
             placeholder="Find a player or club" aria-label="Find a player or club" data-search />
@@ -108,26 +134,63 @@ export function FilterBar({ filters, leagues, set, search, setSearch, showSearch
   );
 }
 
+/**
+ * The site's F2 footer (site/components/ui/Footer.tsx, user 2026-11-29): the
+ * small scallop glyph centred and drawing itself in, the gold wave running
+ * behind it, then who and where, the copyright and the colophon, all at a
+ * readable size over a fade to paper. The app adds its own lines: the data
+ * credit, the case study, About, and the Motion setting the site shares.
+ */
 export function Footer({ meta, sb, season, openAbout }: { meta: Meta | null; sb: SbBoards | null; season: Filters['season']; openAbout: () => void }) {
   const tier = useTier();
   return (
     <footer className="foot">
-      <div className="wrap">
-        <ScallopBand className="scallop" />
-        {season === '2015' && sb ? (
-          <p className="credit"><img src={`./${sb.logo}`} alt="StatsBomb" width={160} height={26} />
-            <span className="kicker">{sb.credit}</span></p>
-        ) : (
-          <p className="kicker">{meta ? `Data: ${meta.sources.join(' + ')} · ${updatedLabel(meta.fetchedAt)}` : 'Data: Understat'}</p>
-        )}
-        <p className="kicker foot-links">
-          <a href={CASE_STUDY}>The FES case study</a>
-          <button type="button" className="link" onClick={openAbout}>About the score</button>
-          <button type="button" className="link" title={TIER_HINT[tier]} aria-label={`Motion: ${TIER_LABEL[tier]}. Change.`}
-            onClick={() => applyTier(TIER_NEXT[readTier()])}>Motion: {TIER_LABEL[tier]}</button>
-        </p>
+      <div className="foot-fade" aria-hidden="true" />
+      <div className="foot-orn">
+        <OrnamentDraw className="foot-wave"><FooterWave /></OrnamentDraw>
+        <OrnamentDraw className="foot-glyph"><ScallopBand weight="small" /></OrnamentDraw>
+      </div>
+      <div className="wrap foot-row">
+        <div>
+          <p className="foot-line">Open to entry-level PM &amp; developer roles<span className="soft"> · Lagos, Nigeria (WAT)</span></p>
+          <p className="foot-meta">
+            {season === '2015' && sb
+              ? <span className="credit"><img src={`./${sb.logo}`} alt="StatsBomb" width={120} height={20} />{sb.credit}</span>
+              : <span>{meta ? `Data: ${meta.sources.join(' + ')} · ${updatedLabel(meta.fetchedAt)}` : 'Data: Understat'}</span>}
+          </p>
+          <p className="foot-meta foot-links">
+            <a href={CASE_STUDY}>The FES case study</a>
+            <button type="button" className="link" onClick={openAbout}>About the score</button>
+            <button type="button" className="link" title={TIER_HINT[tier]} aria-label={`Motion: ${TIER_LABEL[tier]}. Change.`}
+              onClick={() => applyTier(TIER_NEXT[readTier()])}>Motion: {TIER_LABEL[tier]}</button>
+          </p>
+        </div>
+        <p className="foot-c"><span aria-hidden="true">©</span><span className="sr">Copyright</span> dotkok</p>
+        <p className="foot-colo">Set in Fraunces &amp; Outfit · built with Vite, React and d3 · <a href="/studio">studio</a></p>
       </div>
     </footer>
+  );
+}
+
+/** 2026/27 (plan §5.000 item 22): selectable, and honest about why it is empty. */
+export function NoSeason({ setSeason }: { setSeason: (s: Filters['season']) => void }) {
+  return (
+    <section className="plate pad noseason reveal" aria-labelledby="ns-h">
+      <p className="kicker">2026/27 · the current season</p>
+      <h2 id="ns-h">Not scored <em>yet</em></h2>
+      <p>FES needs expected goals (xG) for every shot. The app's xG source, Understat, has been offline since early
+        November 2026, and FBref, the fallback for counts, stopped publishing xG in January 2026.</p>
+      <h3 className="kicker">What it waits on</h3>
+      <ul className="facts">
+        <li>Understat coming back: the pipeline checks politely, and never past a bot check.</li>
+        <li>Or a licensed feed with xG, chosen and paid for: a decision in progress.</li>
+      </ul>
+      <p>The moment a source returns a snapshot, the same pipeline and checks publish it here.</p>
+      <div className="ns-go">
+        <button type="button" className="pill solid" onClick={() => setSeason('2025')}>2025/26, to 15 March 2026</button>
+        <button type="button" className="pill" onClick={() => setSeason('2015')}>2015/16, StatsBomb</button>
+      </div>
+    </section>
   );
 }
 

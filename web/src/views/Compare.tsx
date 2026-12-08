@@ -10,26 +10,9 @@ import { shotsFor } from '../data.ts';
 import type { Ranked } from '../model.ts';
 import { fmt, LeagueTag } from '../ui/primitives.tsx';
 import { ShotMap } from '../ui/ShotMap.tsx';
-
-function Picker({ id, label, board, value, onChange }: {
-  id: string; label: string; board: readonly Ranked[]; value: Ranked | null; onChange: (key: string) => void;
-}) {
-  const [text, setText] = useState(value ? `${value.name} — ${value.squad}` : '');
-  useEffect(() => setText(value ? `${value.name} — ${value.squad}` : ''), [value?.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const byText = useMemo(() => new Map(board.map((r) => [`${r.name} — ${r.squad}`, r.key])), [board]);
-  return (
-    <div className="field grow">
-      <label htmlFor={id} className="kicker">{label}</label>
-      <input id={id} className="input" type="search" list={`${id}-l`} value={text} autoComplete="off"
-        placeholder="Search a player…" onChange={(e) => {
-          setText(e.target.value);
-          const k = byText.get(e.target.value);
-          if (k) onChange(k);
-        }} />
-      <datalist id={`${id}-l`}>{board.map((r) => <option key={r.key} value={`${r.name} — ${r.squad}`} />)}</datalist>
-    </div>
-  );
-}
+import { Picker } from '../ui/Picker.tsx';
+import { Radar } from '../charts/Shapes.tsx';
+import { median } from '../charts/kit.tsx';
 
 function useShots(meta: Meta | null, r: Ranked | null) {
   const [s, setS] = useState<Shot[] | null>(null);
@@ -57,6 +40,10 @@ export function Compare({ board, population, a, b, setAB, meta }: {
   const B = board.find((r) => r.key === b && r.key !== A?.key) ?? board.find((r) => r.key !== A?.key) ?? null;
   const shotsA = useShots(meta, A);
   const shotsB = useShots(meta, B);
+  const med = useMemo(() => ({
+    WGP: median(board.map((r) => r.comps.WGP)), SSQ: median(board.map((r) => r.comps.SSQ)),
+    CE: median(board.map((r) => r.comps.CE)), BCC: median(board.map((r) => r.comps.BCC)),
+  }), [board]);
   if (!A || !B) return <p className="empty">Not enough players in this view to compare.</p>;
 
   const tug: { label: string; a: number; b: number; max: number; f: (v: number) => string }[] = [
@@ -115,6 +102,15 @@ export function Compare({ board, population, a, b, setAB, meta }: {
             );
           })}
         </ul>
+      </section>
+
+      <section className="plate pad cmp-radar" aria-label="Their shapes">
+        <p className="kicker">The four parts, side by side</p>
+        <Radar size={300} series={[
+          { id: 'med', label: 'Median in view', values: med, tone: 'median' },
+          { id: 'a', label: A.name, values: A.comps, tone: 'gold' },
+          { id: 'b', label: B.name, values: B.comps, tone: 'ink' },
+        ]} />
       </section>
 
       {stats.length > 0 && (

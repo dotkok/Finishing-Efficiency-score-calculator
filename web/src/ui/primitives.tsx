@@ -12,7 +12,8 @@ export const fmt = {
   comp: (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—'),
   pct: (v: number) => (Number.isFinite(v) ? `${Math.round(v)}` : '—'),
   xg: (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—'),
-  signed: (v: number) => (Number.isFinite(v) ? `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}` : '—'),
+  // a value that rounds to nothing carries no sign ("0.0", never "−0.0")
+  signed: (v: number) => (!Number.isFinite(v) ? '—' : Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`),
   rate: (v: number) => (Number.isFinite(v) ? `${(v * 100).toFixed(0)}%` : '—'),
 };
 
