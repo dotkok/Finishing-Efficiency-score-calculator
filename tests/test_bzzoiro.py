@@ -42,6 +42,8 @@ T0 = datetime(2026, 9, 3, 12, 0, tzinfo=timezone.utc)
 
 
 def shot(pid, home, minute, typ, x, y, xg, sit="assisted", body="right-foot", est=False, gm=(52.0, 20.0)):
+    """x and y are FES's; the feed's pitch runs the other way on both axes, so they are turned round here."""
+    x, y = round(100 - x, 4), round(100 - y, 4)
     return {"player_id": pid, "home": home, "min": minute, "type": typ, "sit": sit, "body": body,
             "pos": {"x": x, "y": y, "z": 0}, "gm": {"x": 0, "y": gm[0], "z": gm[1]},
             "gml": "low-centre", "xg": xg, "xgot": 0.5 if typ in ("goal", "save") else None,
@@ -59,7 +61,7 @@ class FakeAPI:
             sb, db, kb = 100 * L + 11, 100 * L + 12, 100 * L + 13
             e1 = {"id": 1000 * L + 1, "event_date": "2026-08-30T15:00:00+00:00", "status": "finished",
                   "home_team_id": a, "away_team_id": b, "home_team": f"Team {a}", "away_team": f"Team {b}",
-                  "home_score": 3, "away_score": 1}
+                  "home_score": 4, "away_score": 1}
             e2 = {"id": 1000 * L + 2, "event_date": "2026-09-02T15:00:00+00:00", "status": "finished",
                   "home_team_id": b, "away_team_id": a, "home_team": f"Team {b}", "away_team": f"Team {a}",
                   "home_score": 0, "away_score": 0}
@@ -70,6 +72,7 @@ class FakeAPI:
                 shot(sa, True, 50, "goal", 89.5, 50.0, 0.79, sit="penalty"),
                 shot(wa, True, 60, "save", 80.0, 30.0, 0.05),
                 shot(db, False, 65, "goal", 97.0, 50.0, 0.0, sit="own-goal"),          # counts for home
+                shot(db, True, 67, "goal", 98.0, 50.0, 0.85, sit="corner", est=True),   # an own goal, unmarked
                 shot(sb, False, 70, "miss", 90.0, 52.0, 0.40),
                 shot(sb, False, 80, "goal", 85.0, 60.0, 0.12),
                 shot(sb, False, 80, "goal", 85.5, 61.0, 0.15, sit="regular"),          # repeated goal
@@ -77,7 +80,7 @@ class FakeAPI:
                  "xg_estimated": None},
             ]}
             self.stats[e2["id"]] = {"event_id": e2["id"], "xg_estimated": True, "shotmap": [
-                shot(sb, True, 10, "block", 82.0, 55.0, 0.03),
+                shot(sb, True, 10, "blocked-off-line", 82.0, 55.0, 0.03),
                 shot(sa, False, 30, "post", 86.0, 40.0, 0.20, sit="corner", body="head"),
                 shot(wa, False, 44, "miss", 70.0, 20.0, 0.50, sit="fast-break", est=True),
             ]}
@@ -96,7 +99,15 @@ class FakeAPI:
                       {"player_id": kb, "player_name": f"Keeper {L}B", "position": "G", "matches": 2,
                        "minutes": 180, "goals": 0, "shots": 0, "xg": 0, "xa": 0}]
             self.team_stats[(a, L)], self.team_stats[(b, L)] = rows_a, rows_b
-            self.squads[a] = [{"id": wa, "name": f"Winger {L}A", "position": "M"}]
+            # a plain midfielder, a listed right winger, and one the feed says nothing more about
+            spots = {2: ("RW", ["RW", "RM"]), 3: ("MID", [])}.get(L, ("CM", ["CM"]))
+            self.squads[a] = [{"id": wa, "name": f"Winger {L}A", "position": "M",
+                               "specific_position": spots[0], "positions_detailed": spots[1]}]
+        # Germany's striker 301 is also listed as 388, and took a shot under that id
+        self.team_stats[(31, 3)].append({"player_id": 388, "player_name": "Striker 3A", "position": "F",
+                                         "matches": 1, "minutes": 10, "goals": 0, "shots": 1, "xg": 0.06,
+                                         "xa": 0})
+        self.stats[3002]["shotmap"].append(shot(388, False, 88, "miss", 80.0, 45.0, 0.06))
         # the Premier League's defender 112 also played (and shot) in La Liga
         self.team_stats[(21, 2)].append({"player_id": 112, "player_name": "Defender 1B", "position": "D",
                                          "matches": 1, "minutes": 30, "goals": 0, "shots": 1, "xg": 0.08,
@@ -116,22 +127,34 @@ class FakeAPI:
             return 200, {}, {"count": 3, "next": None, "results": rows}
         if parts[0] == "leagues" and parts[2] == "season":
             L = int(parts[1])
-            return 200, {}, {"id": 700 + L, "name": f"{NAMES[L]} 26/27", "year": 2026,
-                             "start_date": "2026-08-14", "end_date": "2027-05-23"}
+            return 200, {}, {"league_id": L, "season": {
+                "id": 700 + L, "name": f"{NAMES[L]} 26/27", "year": 2026,
+                "start_date": "2026-07-01", "end_date": "2027-06-30", "is_current": True}}
         if parts == ["events"]:
             L = params["league_id"]
             assert params["season_id"] == 700 + L and params["status"] == "finished"
-            return 200, {"RateLimit": '"football";r=7000;t=50000'}, {"count": 2, "next": None,
-                                                                    "results": self.events[L]}
+            extra = [{**self.events[L][0], "id": 9000 + L, "stage": "relegation-playoffs"},
+                     {**self.events[L][0], "id": 9500 + L, "stage": "regular-season", "replaced_by": 1}]
+            return 200, {"RateLimit": '"football";r=7000;t=50000'}, {
+                "count": 4, "next": None,
+                "results": [{**e, "stage": "regular-season", "replaced_by": None} for e in self.events[L]] + extra}
         if parts[0] == "events" and parts[2] == "stats":
             return 200, {}, self.stats[int(parts[1])]
         if parts[0] == "teams" and parts[2] == "player-stats":
-            return 200, {}, self.team_stats[(int(parts[1]), params["league_id"])]
+            return 200, {}, [real_shape(r) for r in self.team_stats[(int(parts[1]), params["league_id"])]]
         if parts == ["players"]:
             return 200, {}, {"count": 1, "next": None, "results": self.squads.get(params["team_id"], [])}
         if parts[0] == "players":
             return 200, {}, {"id": int(parts[1]), "name": "Someone", "position": "F"}
         return 404, {}, {"error": True, "status": 404, "detail": "Not found."}
+
+
+def real_shape(row):
+    """A season row as the feed sends it: the player nested, its own names for the totals."""
+    r = dict(row)
+    out = {"player": {"id": r.pop("player_id"), "name": r.pop("player_name")}}
+    names = {"shots": "total_shots", "xg": "expected_goals", "xa": "expected_assists"}
+    return {**out, **{names.get(k, k): v for k, v in r.items()}}
 
 
 def _load(path):
@@ -196,6 +219,24 @@ def run() -> list:
             (429, {"Retry-After": "1"}, {"code": "rate_limited"}), (200, {}, {"ok": 1})),
             sleep=clock.sleep, clock=clock)
         check("a burst 429 waits Retry-After and retries", c.get("x/") == {"ok": 1} and 1.0 in clock.slept)
+        slept = []
+        c = bz.Client(TOKEN, con, transport=answers(
+            (bz.NO_REPLY, {}, {"detail": "ReadTimeout"}), (503, {}, {}), (200, {}, {"ok": 2})),
+            sleep=slept.append)
+        check("a dropped connection is retried, waiting longer each time",
+              c.get("x/") == {"ok": 2} and 5 in slept and 10 in slept, str(slept))
+
+        class Dead:
+            def get(self, *a, **k):
+                import requests
+                raise requests.exceptions.ReadTimeout("slow")
+
+        bz._session, kept_session = Dead(), bz._session
+        try:
+            check("a timeout is a retryable non-reply, not a crash",
+                  bz._requests_transport("https://example/", {}, {})[0] == bz.NO_REPLY)
+        finally:
+            bz._session = kept_session
         for name, resp, want in (
                 ("the daily quota's 429 stops the run", (429, {"Retry-After": "3600"}, {"code": "taster_exhausted"}),
                  bz.BudgetExhausted),
@@ -230,10 +271,24 @@ def run() -> list:
         now = [T0]
         client = bz.Client(TOKEN, con, transport=api, sleep=lambda s: None)
         r = fetch_bzzoiro.fetch(client, con, log=lambda *a: None, now=lambda: now[0])
+        year = fetch_bzzoiro.SEASON_YEAR
+        fetch_bzzoiro.SEASON_YEAR = 2025        # i.e. the API has moved on to the season after ours
+        try:
+            fetch_bzzoiro.fetch(client, con, log=lambda *a: None, now=lambda: now[0])
+            check("when the API moves on to the next season, the fetch stops", False)
+        except bz.BzzoiroError as e:
+            check("when the API moves on to the next season, the fetch stops", "season is over" in str(e))
+        fetch_bzzoiro.SEASON_YEAR = year
         lg = bz.get_raw(con, "leagues", "all")[1]
         check("leagues resolved by name: not the second tier, not the women's",
               [x["league_id"] for x in lg] == [1, 2, 3, 4, 5] and lg[1]["bz_name"] == "LaLiga")
-        check("first fetch reads every match once", r["stats"] == 10 and r["stats_cached"] == 0, str(r))
+        check("first fetch reads every match once; play-offs and replaced fixtures are left out",
+              r["stats"] == 10 and r["stats_cached"] == 0, str(r))
+        try:
+            fetch_bzzoiro.league_matches([{"id": 1, "stage": "group-a"}])
+            check("a stage name we have never seen stops the fetch", False)
+        except bz.BzzoiroError as e:
+            check("a stage name we have never seen stops the fetch", "group-a" in str(e))
         check("a squad is fetched only where a position is missing", r["squads"] == 5)
         check("no profile needed when the squads give every position", r["players"] == 0)
         n = len(api.calls)
@@ -247,11 +302,11 @@ def run() -> list:
         check("no request ever carried the token outside the header", n > 0)   # FakeAPI asserts it per call
 
         # ── the build ────────────────────────────────────────────────────
-        res = season.build(con)
+        res = season.build(con, last_season={"winger 1a": "F S", "winger 3a": "F M S"})
         p, s, info = res["players"], res["shots"], res["info"]
         cl = info["build"]["cleaning"]
         check("shoot-out rows dropped", cl.get("shootout") == 5)
-        check("own goals dropped", cl.get("own_goal") == 5)
+        check("own goals dropped, marked or not", cl.get("own_goal") == 10, str(cl))
         check("a shot listed twice is dropped", cl.get("duplicate") == 5)
         check("a goal listed twice with a different xG is dropped (the score says one)",
               cl.get("repeated_goal") == 5)
@@ -264,21 +319,32 @@ def run() -> list:
         check("striker: on target = goal + save; big chances at xG >= 0.35",
               (a.SoT, a.BC, a.BC_Goals, a.BCM) == (2, 1, 1, 0), f"{a.SoT} {a.BC} {a.BC_Goals} {a.BCM}")
         check("minutes, matches and xA come from the season rows", (a.Time, a.Games, a.xA) == (180, 2, 0.1))
+        check("a shot cleared off the line is on target", pl.loc["bz111-premier_league"].SoT == 2,
+              str(pl.loc["bz111-premier_league"].SoT))
         w = pl.loc["bz102-premier_league"]
-        check("a missing position is taken from the squad", w.Pos == "M")
+        check("a missing position is taken from the squad; a central midfielder stays one", w.Pos == "M")
+        check("a midfielder listed on the wing counts as a forward too", pl.loc["bz202-la_liga"].Pos == "F M")
+        check("with no detailed position, last season's says whether he is one",
+              pl.loc["bz302-bundesliga"].Pos == "F M", pl.loc["bz302-bundesliga"].Pos)
         k = pl.loc["bz103-premier_league"]
         check("a keeper is GK, with blank shot columns", k.Pos == "GK" and k.SoT != k.SoT)
         check("an unused substitute (0 minutes) gets no row", not any(pl.index.str.startswith("bz999")))
         check("a mover has one row per league, each with its own shots",
               pl.loc["bz112-premier_league"].Sh == 0 and pl.loc["bz112-la_liga"].Sh == 1)
+        g = pl.loc["bz301-bundesliga"]
+        check("one player listed under two ids is one row, with both ids' shots",
+              (g.Sh, g.Games, g.Time) == (4, 3, 190) and "bz388-bundesliga" not in pl.index and cl.get("merged_ids") == 1,
+              f"{g.Sh} {g.Games} {g.Time} {cl.get('merged_ids')}")
         check("the season totals cross-check flags the striker whose shots disagree",
               info["build"]["crossCheck"].get("shots") == 5)
         check("every row's shots are its own", int(p.Sh.sum()) == len(s))
-        check("measured share counts the estimated shot (7 of 8; La Liga 8 of 9 with the mover)",
-              all(abs(v - (8 / 9 if k2 == "La Liga" else 7 / 8)) < 1e-4 for k2, v in info["xgMeasured"].items()),
+        check("measured share counts the estimated shot (7 of 8; 8 of 9 where a league has one more)",
+              all(abs(v - (8 / 9 if k2 in ("La Liga", "Bundesliga") else 7 / 8)) < 1e-4 for k2, v in info["xgMeasured"].items()),
               str(info["xgMeasured"]))
         check("penalties sit 11 m out", abs(info["build"]["penaltyX"] - 0.895) < 1e-9)
-        check("y keeps Understat's sense (low = attacker's right)", abs(s[s.situation == "Penalty"].y.iloc[0] - 0.5) < 1e-9)
+        wide = s[(s.player_id == "bz102-premier_league") & (s.minute == 60)].iloc[0]
+        check("y is turned to Understat's sense (low = attacker's right); the goal mouth is left alone",
+              abs(wide.y - 0.30) < 1e-9 and abs(wide.gmy - 0.52) < 1e-9, f"{wide.y} {wide.gmy}")
 
         # unknown values stop the build, all listed at once
         bad = json.loads(json.dumps(api.stats[1001]))

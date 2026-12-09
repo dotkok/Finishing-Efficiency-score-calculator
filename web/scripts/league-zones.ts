@@ -10,15 +10,15 @@
  * 10 KB against the shot files' 2.9 MB, so the League view never downloads
  * them).
  * 2026/27: reads data/2026/shots/<player>.json (one file per player, the
- * Bzzoiro layout, plan §9.11), writes zones-2026.json; skipped while that
- * season is not published. Bzzoiro records where each on-target shot crossed
+ * Bzzoiro layout, plan §9.11), writes data/2026/zones.json beside them, so the
+ * season travels as one folder; skipped while it is not published. Bzzoiro records where each on-target shot crossed
  * the line, so 2026/27 also gets the goal mouth (a 3 x 3 grid over the frame
  * the builder measured from the season's goals, meta.goalFrame).
  *
  * Same rules as 2015/16: zones are 6.8 m x 5 m cells over the last 35 m,
  * non-penalty shots; across runs from the attacker's left (Understat 1 - Y,
- * checked 2026-11-27; Bzzoiro follows the same sense, to be confirmed by the
- * builder's y check on the first fetch); a big chance is xG >= 0.35; nothing
+ * checked 2026-11-27; the Bzzoiro builder turns its pitch to the same sense,
+ * checked 2026-12-09); a big chance is xG >= 0.35; nothing
  * under 25 shots is published (here for noise, not licence). Understat
  * records no pressure, technique or end location.
  *
@@ -206,8 +206,9 @@ function build(season: '2025' | '2026', folder: string): void {
     schema: 1, season, seasonLabel: meta.seasonLabel, source, credit: `Data: ${source}. Analysis by Dotkok.`,
     minShots: MIN, bigChanceXg: BIG, grid: { cols: COLS, rows: ROWS, across: ACROSS, along: ALONG }, mouthGrid: MOUTH, leagues, agg,
   };
-  mkdirSync(join(WEB, 'public', 'derived'), { recursive: true });
-  writeFileSync(join(WEB, 'public', 'derived', `zones-${season}.json`), JSON.stringify(doc));
+  const out = folder ? join(dir, 'zones.json') : join(WEB, 'public', 'derived', `zones-${season}.json`);
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, JSON.stringify(doc));
   console.log(`league-zones ${season}: ${agg.all.all[0]} shots, ${agg.all.all[1]} goals, ${agg.all.matches} matches, `
     + `${leagues.map((l) => `${l} ${agg[l].matches}`).join(', ')}${agg.all.mouth.length ? `, ${agg.all.mouth.length} goal-mouth cells` : ''}`);
 }

@@ -51,7 +51,7 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout,
         <Segmented label="Season" value={filters.season} onChange={setSeason}
           options={[
             { value: '2026', label: <><span className="long">2026/27</span><span className="short">26/27</span>{empty26 && <span className="nodata" aria-hidden="true" />}</>,
-              title: empty26 ? '2026/27, the current season: not published yet' : '2026/27, the current season: Bzzoiro Sports Data, updated weekly' },
+              title: empty26 ? '2026/27, the current season: not published yet' : '2026/27, the current season: Bzzoiro Sports Data, updated daily' },
             { value: '2025', label: <><span className="long">2025/26</span><span className="short">25/26</span></>, title: '2025/26 season: Understat, to 15 Mar 2026' },
             { value: '2015', label: <><span className="long">2015/16</span><span className="short">15/16</span></>, title: '2015/16 season: StatsBomb open data, scores and ranks' }]} />
         <nav className="views" aria-label="Views">
@@ -190,7 +190,7 @@ export function NoSeason({ setSeason }: { setSeason: (s: Filters['season']) => v
       <ul className="facts">
         <li>The first fetch, then the same checks every season passes: shots that add up to the scores, penalties
           where penalties are taken, and xG that is mostly measured rather than estimated.</li>
-        <li>After that, a weekly update.</li>
+        <li>After that, a daily update.</li>
       </ul>
       <p>Scores are never compared across seasons: each source has its own xG model.</p>
       <div className="ns-go">

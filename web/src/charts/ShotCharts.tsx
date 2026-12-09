@@ -200,9 +200,9 @@ export function GoalMouth({ width, cells, n }: { width: number; cells: LeagueAgg
 /**
  * One player's on-target shots where they crossed the goal line (2026/27,
  * Bzzoiro's goal-mouth point), drawn in the frame the builder measured from
- * the season's goals (meta.goalFrame). As the shooter sees it: the source's
- * low y is the attacker's right, as on the pitch (confirm with the builder's
- * y check on the first fetch). Goals gold, saves ink; size = xG on target.
+ * the season's goals (meta.goalFrame). As the shooter sees it: low gmy is the
+ * attacker's right, as on the pitch (checked on the first fetch, 2026-12-09).
+ * Goals gold, saves ink; size = xG on target.
  */
 export function PlayerMouth({ width, shots, frame }: {
   width: number; shots: readonly Shot[]; frame: { left: number; right: number; bar: number };

@@ -29,7 +29,7 @@ import unicodedata
 from datetime import datetime, timezone
 
 BASE = "https://sports.bzzoiro.com/api/v2/"
-USER_AGENT = "fes-pipeline/1.0 (weekly batch for a finishing-efficiency board)"
+USER_AGENT = "fes-pipeline/1.0 (daily batch for a finishing-efficiency board)"
 MIN_INTERVAL = 1.0      # seconds between requests
 DAILY_BUDGET = 6000     # of the 7,500 free requests a day (reset 00:00 UTC)
 RESERVE = 300           # stop when the server says fewer than this remain
@@ -139,13 +139,22 @@ def norm(s: str) -> str:
 
 # ── the client ────────────────────────────────────────────────────────────
 
+NO_REPLY = 0            # a "status" for a dropped connection or a reply that is not JSON: worth a retry
+_session = None
+
+
 def _requests_transport(url: str, params: dict, headers: dict):
+    global _session
     import requests
-    r = requests.get(url, params=params, headers=headers, timeout=30)
+    _session = _session or requests.Session()       # one connection, reused
+    try:
+        r = _session.get(url, params=params, headers=headers, timeout=30)
+    except requests.exceptions.RequestException as e:
+        return NO_REPLY, {}, {"detail": type(e).__name__}
     try:
         body = r.json()
     except ValueError:
-        body = {"detail": r.text[:200]}
+        return (NO_REPLY if r.status_code == 200 else r.status_code), dict(r.headers), {"detail": r.text[:200]}
     return r.status_code, dict(r.headers), body
 
 
@@ -206,7 +215,7 @@ class Client:
                     raise BudgetExhausted("Bzzoiro's daily quota is used up (it resets at 00:00 UTC)")
                 self.sleep(float(headers.get("Retry-After", 1) or 1))
                 continue
-            if status in (500, 502, 503, 504):
+            if status in (NO_REPLY, 500, 502, 503, 504):
                 self.sleep(5 * 2 ** attempt)
                 continue
             if status == 401:
@@ -240,7 +249,8 @@ def resolve_leagues(client: Client) -> list[dict]:
             raise BzzoiroError(f"{country}: expected one league named {sorted(accepted)}, found "
                                f"{[pick(r, 'name', default='?') for r in rows][:25]}")
         lid = pick(found[0], "id")
-        season = client.get(f"leagues/{lid}/season/")
+        body = client.get(f"leagues/{lid}/season/")
+        season = pick(body, "season", default=None) or body     # {"league_id": .., "season": {..}}
         out.append({"key": key, "name": name, "league_id": lid, "bz_name": pick(found[0], "name"),
                     "season_id": pick(season, "id"), "season_name": pick(season, "name", default=""),
                     "year": pick(season, "year", default=None),

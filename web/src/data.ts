@@ -9,8 +9,9 @@
  * 2026/27 (Bzzoiro Sports Data, plan §9.11) lives in data/2026/ and has one
  * shot file per player (meta.shotsDir), fetched when that player is opened:
  * the source's licence rules out publishing a league's every shot as one file.
- * Until its first snapshot is published, data/2026/meta.json is absent and
- * the app shows the empty page (SeasonAbsent).
+ * On the portfolio a daily job also saves it to the site's database, which
+ * answers at live/2026/ (§9.12); the app uses whichever copy is newer. With
+ * neither, it shows the empty page (SeasonAbsent).
  */
 
 import { loadPlayers, rankPopulation } from './engine/fes.ts';
@@ -41,7 +42,10 @@ export interface Meta {
 /** The season's folder is not published yet (HTTP 404, or a dev server's HTML fallback). */
 export class SeasonAbsent extends Error {}
 
-const BASE: Record<LiveSeason, string> = { '2025': './data/', '2026': './data/2026/' };
+/** Where a season may be found. The newest copy that answers wins. */
+const BASES: Record<LiveSeason, string[]> = { '2025': ['./data/'], '2026': ['./live/2026/', './data/2026/'] };
+/** The live copy comes from a database that may be waking up; past this, the stored copy will do. */
+const LIVE_WAIT_MS = 6000;
 
 /** One player as the Dash callbacks sent it to the D3 renderers. */
 export interface ChartPlayer {
@@ -92,8 +96,8 @@ export interface Dataset {
 
 const nn = (v: number): number | null => (Number.isNaN(v) ? null : v);
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(path);
+async function getJson<T>(path: string, wait?: number): Promise<T> {
+  const res = await fetch(path, wait ? { signal: AbortSignal.timeout(wait) } : undefined);
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
   return (await res.json()) as T;
 }
@@ -104,10 +108,17 @@ const metas = new Map<LiveSeason, Promise<Meta>>();
 export function loadMeta(season: LiveSeason): Promise<Meta> {
   let p = metas.get(season);
   if (!p) {
-    // an absent season answers 404 (or HTML, from a dev server's fallback)
-    p = getJson<Meta>(`${BASE[season]}meta.json`).catch((e: unknown) => {
-      if (e instanceof SyntaxError || String(e).includes('HTTP 404')) throw new SeasonAbsent(season);
-      throw e;
+    const bases = BASES[season];
+    // an absent season answers 404, an empty 204, or HTML from a dev server's fallback
+    const absent = (e: unknown) => e instanceof SyntaxError || String(e).includes('HTTP 404');
+    p = Promise.allSettled(bases.map((base) =>
+      getJson<Meta>(`${base}meta.json`, bases.length > 1 ? LIVE_WAIT_MS : undefined).then((m) => ({ ...m, base })),
+    )).then((got) => {
+      const found = got.flatMap((g) => (g.status === 'fulfilled' ? [g.value] : []))
+        .sort((a, b) => Date.parse(b.fetchedAt) - Date.parse(a.fetchedAt))[0];
+      if (found) return found;
+      const stored = (got[got.length - 1] as PromiseRejectedResult).reason as unknown;
+      throw absent(stored) ? new SeasonAbsent(season) : stored;
     });
     p.catch(() => metas.delete(season));
     metas.set(season, p);
@@ -120,11 +131,10 @@ const datasets = new Map<LiveSeason, Promise<Dataset>>();
 export function loadDataset(season: LiveSeason = '2025'): Promise<Dataset> {
   let p = datasets.get(season);
   if (!p) {
-    const base = BASE[season];
-    p = loadMeta(season).then((meta) => getJson<Snapshot>(`${base}players.json`).then((snap) => {
+    p = loadMeta(season).then((meta) => getJson<Snapshot>(`${meta.base}players.json`).then((snap) => {
       const players = loadPlayers(snap);
       const leagues = [...new Set(players.map((r) => r.League))].sort();
-      return { meta: { ...meta, base }, players, leagues };
+      return { meta, players, leagues };
     }));
     p.catch(() => datasets.delete(season)); // let a later visit retry
     datasets.set(season, p);
@@ -145,7 +155,7 @@ export function loadHome(): Promise<Dataset> {
     getJson<Meta>('./data/meta.json'),
   ]).then(([snap, meta]) => {
     const players = loadPlayers(snap);
-    return { meta: { ...meta, base: BASE['2025'] }, players, leagues: [...new Set(players.map((p) => p.League))].sort() };
+    return { meta: { ...meta, base: BASES['2025'][0] }, players, leagues: [...new Set(players.map((p) => p.League))].sort() };
   });
   return homePromise;
 }
@@ -188,7 +198,7 @@ const shotFiles = new Map<string, Promise<ShotFile>>();
 function shotFile(meta: Meta, league: string): Promise<ShotFile> | null {
   const entry = meta.leagues.find((l) => l.name === league);
   if (!entry || !entry.shotsFile) return null;
-  const path = `${meta.base ?? BASE['2025']}${entry.shotsFile}`;
+  const path = `${meta.base ?? BASES['2025'][0]}${entry.shotsFile}`;
   let p = shotFiles.get(path);
   if (!p) {
     p = getJson<ShotFile>(path);
@@ -201,7 +211,7 @@ function shotFile(meta: Meta, league: string): Promise<ShotFile> | null {
 /** One player's own file (the per-player layout, 2026/27); null if they have none. */
 const playerFiles = new Map<string, Promise<ShotFile | null>>();
 function playerFile(meta: Meta, id: string): Promise<ShotFile | null> {
-  const path = `${meta.base ?? BASE['2025']}${meta.shotsDir}/${encodeURIComponent(id)}.json`;
+  const path = `${meta.base ?? BASES['2025'][0]}${meta.shotsDir}/${encodeURIComponent(id)}.json`;
   let p = playerFiles.get(path);
   if (!p) {
     p = getJson<{ cols: string[]; shots: unknown[][] }>(path).then(
@@ -240,15 +250,15 @@ export function loadSbBoards<T>(): Promise<T> {
   return sbPromise as Promise<T>;
 }
 
-/** League-level shot analysis: 2025/26 built at prebuild, 2015/16 exported from StatsBomb. */
-const zonePromises = new Map<string, Promise<unknown>>();
+/** League-level shot analysis: 2025/26 built at prebuild, 2026/27 with its season, 2015/16 exported from StatsBomb. */
+const zonePromises = new Map<SeasonId, Promise<unknown>>();
 export function loadZones<T>(season: SeasonId): Promise<T> {
-  const path = season === '2015' ? './data/sb-2015-16-leagues.json' : `./derived/zones-${season}.json`;
-  let p = zonePromises.get(path);
+  let p = zonePromises.get(season);
   if (!p) {
-    p = getJson<T>(path);
-    p.catch(() => zonePromises.delete(path));
-    zonePromises.set(path, p);
+    p = season === '2026' ? loadMeta('2026').then((m) => getJson<T>(`${m.base}zones.json`))
+      : getJson<T>(season === '2015' ? './data/sb-2015-16-leagues.json' : './derived/zones-2025.json');
+    p.catch(() => zonePromises.delete(season));
+    zonePromises.set(season, p);
   }
   return p as Promise<T>;
 }

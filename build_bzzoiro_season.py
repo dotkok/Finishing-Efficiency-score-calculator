@@ -17,13 +17,18 @@ shot in about 11% of matches; the shotmap is the per-shot record).
 
 Cleaning, each counted in the report:
   1. penalty shoot-out rows are dropped (sit "shootout", xG null)
-  2. own goals are dropped (sit "own-goal"): not the player's attempts
+  2. own goals are dropped: not the player's attempts. The docs mark them
+     (sit "own-goal"), but the real feed lists them as ordinary goals by the
+     player who put it in, on the side it counted for, with an estimated xG.
+     So a goal for a side its scorer has never played for is an own goal
+     (first fetch: 15 of 15, and every season total agrees without them)
   3. a row that repeats an earlier one's side, minute, player, type and
      position is dropped (the same shot listed twice)
   4. if a side still has more shotmap goals than the score, a goal row that
      repeats an earlier goal's minute and player is dropped (the docs: the
      source sometimes lists a shot twice with a different xG or situation)
-  5. a value we have no mapping for stops the build; nothing is guessed
+  5. one player under two ids (same name, short name and club) is one player
+  6. a value we have no mapping for stops the build; nothing is guessed
 
 Differences from the Understat season, on purpose:
 - One row per player per LEAGUE, with its own shots (key "bz<id>-<league>"),
@@ -58,18 +63,26 @@ MAX_GOAL_MISMATCH = 0.05
 MAX_EMPTY_SHOTMAPS = 0.02
 # Shots by players with no season row (no minutes to rank them by).
 MAX_ORPHAN_SHOTS = 0.01
-# The penalty spot sits 11 m from goal: x near 0.89 on a 105 m pitch. Set a
-# FLIP only if the first real fetch shows that axis runs the other way.
+# The penalty spot sits 11 m from goal: x near 0.89 on a 105 m pitch.
 PENALTY_X = (0.85, 0.93)
-X_FLIP = False
-Y_FLIP = False   # docs' example: B. Saka (right wing) at y 38 -> low y = attacker's right, as Understat
+X_FLIP = True    # the feed counts x up from the goal attacked (first fetch, 2026-12-09); FES counts towards it
+# FES: low y = the attacker's right, as Understat. The feed's pitch y runs the other way: 85 players'
+# mean shot y against their 2025/26 Understat one, r = -0.74. Its GOAL-MOUTH y runs opposite to its own
+# pitch y (337 blocked shots' paths, r = -0.89; "left" labels sit high), so gm.y is already FES's sense.
+Y_FLIP = True
 
-OUTCOME = {"goal": "goal", "save": "saved", "miss": "miss", "block": "blocked", "post": "post"}
+# A shot cleared off the line is on target: the feed's season totals count it so (29 of 31 players).
+OUTCOME = {"goal": "goal", "save": "saved", "miss": "miss", "block": "blocked", "post": "post",
+           "blocked-off-line": "saved"}
 SITUATION = {"regular": "OpenPlay", "assisted": "OpenPlay", "fast-break": "OpenPlay",
              "corner": "FromCorner", "set-piece": "SetPiece", "throw-in-set-piece": "SetPiece",
              "free-kick": "DirectFreekick", "penalty": "Penalty"}
 BODY = {"right-foot": "RightFoot", "left-foot": "LeftFoot", "head": "Head", "other": "OtherBodyPart"}
 POSITION = {"G": "GK", "GK": "GK", "D": "D", "M": "M", "F": "F"}
+# The feed files wingers under "M" as often as under "F" (Yamal, Raphinha), which would hide them from
+# the app's default Forwards view. A midfielder it also lists at one of these is a forward too ("F M").
+FORWARD_SPOTS = {"ST", "CF", "SS", "LW", "RW"}
+LAST_SEASON = os.path.join(bz.BASE_DIR, "web", "public", "data", "players.json")
 LEAGUE_KEYS = {key: name for key, name, _, _ in bz.LEAGUES}
 
 PLAYER_COLS = ["Player", "Squad", "League", "Pos", "Gls", "xG", "Sh", "npxG", "npg", "Games", "Time",
@@ -88,9 +101,11 @@ CAVEATS = [
     "(Understat) or 2015/16 (StatsBomb) one.",
     "Shots come from the shotmap after dropping penalty shoot-outs, own goals and shots listed "
     "twice, so a season total from the stats feed can differ by a shot.",
-    "Shots on target = goal + save.",
+    "Shots on target = goal + save, counting a shot cleared off the line as a save.",
     "A big chance is a shot with xG >= %.2f." % BIG_CHANCE_XG_THRESHOLD,
     "A player who moved between leagues has one row per league, each with its own shots.",
+    "Forwards are the players Bzzoiro lists as forwards, plus midfielders it also lists at striker or on "
+    "the wing; where it gives no detailed position, plus those Understat listed as forwards in 2025/26.",
 ]
 
 
@@ -111,8 +126,9 @@ def _date(iso: str) -> str:
     return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def clean_match(ev: dict, body: dict, counts: Counter, unknown: dict) -> tuple[list, bool]:
-    """One match's shotmap -> its shots, cleaned; and whether goals still disagree with the score."""
+def clean_match(ev: dict, body: dict, counts: Counter, unknown: dict, teams: dict | None = None) -> tuple[list, bool]:
+    """One match's shotmap -> its shots, cleaned; and whether goals still disagree with the score.
+    `teams` is player id -> the league teams he has played for."""
     eid = bz.pick(ev, "id")
     side_team = {True: bz.pick(ev, "home_team_id", "home_team.id"),
                  False: bz.pick(ev, "away_team_id", "away_team.id")}
@@ -141,6 +157,11 @@ def clean_match(ev: dict, body: dict, counts: Counter, unknown: dict) -> tuple[l
         if xg is None:
             counts["no_xg_goal" if typ == "goal" else "no_xg"] += 1
             continue
+        theirs = (teams or {}).get(pid)
+        if typ == "goal" and theirs and side_team[home] not in theirs and s.get("xg_estimated") is not False:
+            counts["own_goal"] += 1
+            own[not home] += 1      # `home` is the side it counted for
+            continue
         pos, gm = s.get("pos") or {}, s.get("gm") or {}
         px, py = _f(pos.get("x")), _f(pos.get("y"))
         key = (home, s.get("min"), pid, typ, None if px is None else round(px, 1), None if py is None else round(py, 1))
@@ -154,7 +175,7 @@ def clean_match(ev: dict, body: dict, counts: Counter, unknown: dict) -> tuple[l
             "home": home, "team_id": side_team[home], "bz_player": pid,
             "shot_id": f"{eid}-{i}", "x": None if x is None else (1 - x if X_FLIP else x),
             "y": None if y is None else (1 - y if Y_FLIP else y), "xG": float(xg), "type": typ,
-            "outcome": OUTCOME[typ], "on_target": int(typ in ("goal", "save")),
+            "outcome": OUTCOME[typ], "on_target": int(OUTCOME[typ] in ("goal", "saved")),
             "minute": int(round(float(s.get("min") or 0))), "situation": SITUATION[sit],
             "shot_type": BODY[part], "match_id": str(eid), "date": _date(bz.pick(ev, "event_date")),
             "xGOT": _f(s.get("xgot")),
@@ -185,6 +206,52 @@ def clean_match(ev: dict, body: dict, counts: Counter, unknown: dict) -> tuple[l
     return kept, mismatch
 
 
+def last_season_positions(path: str = LAST_SEASON) -> dict:
+    """normalised name -> 2025/26 Understat position ("F M S"); a name two players share is left out."""
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
+        snap = json.load(fh)
+    name, pos, uid = (snap["cols"].index(c) for c in ("Player", "Pos", "_us_id"))
+    seen = defaultdict(dict)
+    for r in snap["rows"]:
+        seen[bz.norm(r[name])][r[uid]] = r[pos]
+    return {n: next(iter(ids.values())) for n, ids in seen.items() if len(ids) == 1}
+
+
+def midfield_forwards(con, last_season: dict) -> set:
+    """ids of players the feed calls midfielders who play up front (see FORWARD_SPOTS)."""
+    out = set()
+    for kind in ("squad", "player"):
+        for _, _, body in bz.raw_items(con, kind):
+            for p in (body if isinstance(body, list) else [body]):
+                if str(bz.pick(p, "position", default="")).upper() != "M":
+                    continue
+                spots = bz.pick(p, "positions_detailed", default=None) or []
+                if FORWARD_SPOTS & {*spots, bz.pick(p, "specific_position", default=None)}:
+                    out.add(bz.pick(p, "id"))
+                elif not spots and "F" in (last_season.get(bz.norm(bz.pick(p, "name", default=""))) or "").split():
+                    out.add(bz.pick(p, "id"))
+    return out
+
+
+def one_player(con) -> dict:
+    """id -> the id to use instead, where the feed lists one player twice at a club
+    (first fetch: one case, Rayo Vallecano's Gnangoro Bouare). The id with more minutes is kept."""
+    alias = {}
+    for _, _, body in bz.raw_items(con, "team_stats"):
+        ids = defaultdict(list)
+        for r in body:
+            name = bz.pick(r, "player_name", "name", "player.name")
+            short = bz.pick(r, "player_short_name", "player.short_name", default="")
+            ids[(bz.norm(name), bz.norm(short))].append(
+                (-int(bz.pick(r, "minutes", "minutes_played", default=0) or 0), bz.pick(r, "player_id", "player.id", "id")))
+        for same in ids.values():
+            keep = min(same)[1]
+            alias.update({pid: keep for _, pid in same if pid != keep})
+    return alias
+
+
 def season_rows(con) -> tuple[dict, dict]:
     """(rows keyed (league_key, player id), team names) from the team season tables."""
     names_by_team = {}
@@ -193,17 +260,18 @@ def season_rows(con) -> tuple[dict, dict]:
             for side in ("home", "away"):
                 tid = bz.pick(e, f"{side}_team_id", f"{side}_team.id")
                 names_by_team[tid] = _name(bz.pick(e, f"{side}_team", f"{side}_team_name", default="")) or str(tid)
-    rows = {}
+    rows, alias = {}, one_player(con)
     for k, _, body in bz.raw_items(con, "team_stats"):
         lk, tid = k.split(":", 1)
         for r in body:
             pid = bz.pick(r, "player_id", "player.id", "id")
+            pid = alias.get(pid, pid)
             mins = bz.pick(r, "minutes", "minutes_played", default=0) or 0
             if mins <= 0:
                 continue
             row = rows.setdefault((lk, pid), {"name": bz.pick(r, "player_name", "name", "player.name"),
                                               "teams": [], "Games": 0, "Time": 0, "xA": 0.0,
-                                              "goals": 0, "shots": 0, "xg": 0.0, "has_xa": True})
+                                              "goals": 0, "shots": 0, "sot": 0, "xg": 0.0, "has_xa": True})
             row["teams"].append((mins, names_by_team.get(int(tid) if tid.isdigit() else tid, tid)))
             row["Games"] += int(bz.pick(r, "matches", "appearances", default=0) or 0)
             row["Time"] += int(mins)
@@ -212,17 +280,23 @@ def season_rows(con) -> tuple[dict, dict]:
             row["xA"] += float(xa or 0)
             row["goals"] += int(bz.pick(r, "goals", default=0) or 0)
             row["shots"] += int(bz.pick(r, "shots", "total_shots", "shots_total", default=0) or 0)
+            row["sot"] += int(bz.pick(r, "shots_on_target", default=0) or 0)
             row["xg"] += float(bz.pick(r, "xg", "expected_goals", default=0) or 0)
     return rows, names_by_team
 
 
-def build(con: sqlite3.Connection, log=print) -> dict:
+def build(con: sqlite3.Connection, log=print, last_season: dict | None = None) -> dict:
     got = bz.get_raw(con, "leagues", "all")
     if not got:
         raise SeasonError("no leagues in the cache; run fetch_bzzoiro.py first")
     leagues = got[1]
     counts, unknown = Counter(), defaultdict(Counter)
     shots, per_league, fetched = [], {}, []
+    teams = defaultdict(lambda: defaultdict(set))       # league -> player -> team ids
+    for k, _, body in bz.raw_items(con, "team_stats"):
+        lk, tid = k.split(":", 1)
+        for r in body:
+            teams[lk][bz.pick(r, "player_id", "player.id", "id")].add(int(tid) if tid.isdigit() else tid)
     for lg in leagues:
         ev_got = bz.get_raw(con, "events", lg["key"])
         if not ev_got:
@@ -237,7 +311,7 @@ def build(con: sqlite3.Connection, log=print) -> dict:
             if not bz.pick(st[1], "shotmap", default=None):
                 empty += 1
                 continue
-            kept, bad = clean_match(ev, st[1], counts, unknown)
+            kept, bad = clean_match(ev, st[1], counts, unknown, teams[lg["key"]])
             mism += bad
             for k in kept:
                 k["league"] = lg["key"]
@@ -259,11 +333,18 @@ def build(con: sqlite3.Connection, log=print) -> dict:
         raise SeasonError("no shots: the season has not started or nothing was fetched")
 
     rows, _ = season_rows(con)
+    alias = one_player(con)
+    for k in shots:
+        k["bz_player"] = alias.get(k["bz_player"], k["bz_player"])
+    counts["merged_ids"] = len(alias)
     pos_of = {}
     for pid, p in bz.positions_known(con).items():
         pos_of[pid] = POSITION.get(str(p).upper())
         if pos_of[pid] is None:
             raise SeasonError(f"unknown position {p!r} for player {pid}")
+    for pid in midfield_forwards(con, last_season_positions() if last_season is None else last_season):
+        if pos_of.get(pid) == "M":
+            pos_of[pid] = "F M"
     no_pos = sorted({pid for (_, pid) in rows if pid not in pos_of})
     if no_pos:
         raise SeasonError(f"{len(no_pos)} players have no position, e.g. {no_pos[:5]}; run fetch_bzzoiro.py")
@@ -301,7 +382,7 @@ def build(con: sqlite3.Connection, log=print) -> dict:
         for c in ("xG", "npxG"):
             rec[c] = float(a[c]) if a is not None else 0.0
         # the stats feed's own season totals, as a cross-check only
-        for what, mine, theirs, tol in (("goals", rec["Gls"], r["goals"], 0), ("shots", rec["Sh"], r["shots"], 1),
+        for what, mine, theirs, tol in (("goals", rec["Gls"], r["goals"], 0), ("shots", rec["Sh"], r["shots"], 1), ("on target", rec["SoT"], r["sot"], 1),
                                         ("xG", rec["xG"], r["xg"], 0.3)):
             if abs(mine - theirs) > tol:
                 cross[what] += 1
@@ -326,7 +407,7 @@ def build(con: sqlite3.Connection, log=print) -> dict:
     pen_x = float(pens.median()) if len(pens) else None
     if len(pens) >= 5 and not (PENALTY_X[0] <= pen_x <= PENALTY_X[1]):
         raise SeasonError(f"penalties sit at median x {pen_x:.3f}, not {PENALTY_X}: "
-                          + ("the x axis runs the other way (set X_FLIP)" if pen_x < 0.5 else "check the pitch scale"))
+                          + ("the x axis runs the other way (change X_FLIP)" if pen_x < 0.5 else "check the pitch scale"))
 
     measured = {LEAGUE_KEYS[lk]: round(float((g.est == 0).mean()), 4)
                 for lk, g in sdf.groupby("league")}

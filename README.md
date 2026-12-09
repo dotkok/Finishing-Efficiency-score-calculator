@@ -283,11 +283,18 @@ cross-check.
    the token is never printed.
 3. `python fetch_bzzoiro.py --check` resolves the five leagues and their
    current seasons, in about 10 requests.
-4. `python update_2026.py` runs the weekly update: fetch → build → validate →
+4. `python update_2026.py` runs the update: fetch → build → validate →
    publish to `web/public/data/2026/`. A first fetch is about 1,000 requests;
-   a weekly one is about 250.
+   a daily one is about 150. That folder is git-ignored, because this repo is
+   public and the licence lets us display the data, not pass it on.
 5. `cd web && npm run build`, then copy `web/dist` into the portfolio's
    `public/artifacts/fes/`.
+
+On the portfolio nobody has to run this: a daily GitHub job in the site's
+(private) repo runs `update_2026.py` and saves the season to the site's
+database. The app reads that copy at `./live/2026/`, or the stored
+`./data/2026/` if it is newer or the database does not answer
+(`requirements-pipeline.txt` is all the job installs).
 
 The raw cache (`data/bzzoiro/`) stays local: the licence forbids passing the
 raw data on as a dataset. The app gets one small shot file per player, plus

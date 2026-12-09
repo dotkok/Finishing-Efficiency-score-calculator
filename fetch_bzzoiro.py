@@ -14,7 +14,7 @@ What it stores (data/bzzoiro/bzzoiro.db, git-ignored; plan section 9.11):
 
 A match is SETTLED once it was fetched SETTLE_HOURS after kick-off: the feed
 is corrected for hours after full time, so an earlier read is read again.
-A first fetch of mid-December is about 1,000 requests, a weekly top-up about
+A first fetch of mid-December is about 1,000 requests, a daily top-up about
 250. If the budget runs out, the cache keeps everything fetched so far and
 the next run carries on.
 """
@@ -27,6 +27,7 @@ from datetime import datetime, timedelta
 
 from sources import bzzoiro as bz
 
+SEASON_YEAR = 2026      # the API resolves "the current season", which becomes 2027/28's one summer
 SETTLE_HOURS = 48
 SQUAD_MAX_AGE = timedelta(days=30)
 
@@ -47,16 +48,33 @@ def team_ids(events: list) -> set:
     return out
 
 
+def league_matches(events: list, log=lambda *a: None) -> list:
+    """The league's own matches: no relegation or European play-off, and no
+    fixture the feed has replaced with another."""
+    keep = [e for e in events if (bz.pick(e, "stage", default=None) or "regular-season") == "regular-season"
+            and not bz.pick(e, "replaced_by", default=None)]
+    if events and not keep:
+        raise bz.BzzoiroError("no match is in a stage called 'regular-season'; stages seen: "
+                              f"{sorted({str(e.get('stage')) for e in events})}")
+    if len(keep) < len(events):
+        log(f"  {len(events) - len(keep)} play-off or replaced matches left out")
+    return keep
+
+
 def fetch(client: bz.Client, con, log=print, now=bz.utcnow) -> dict:
     done = {"stats": 0, "stats_cached": 0, "team_stats": 0, "squads": 0, "players": 0}
     leagues = bz.resolve_leagues(client)
+    moved_on = [lg["name"] for lg in leagues if lg["year"] not in (None, SEASON_YEAR)]
+    if moved_on:
+        raise bz.BzzoiroError(f"the 2026/27 season is over in {', '.join(moved_on)}: nothing was fetched. "
+                              "Turn the daily update off, and set the next season up as its own")
     bz.put_raw(con, "leagues", "all", leagues, bz.stamp(now()))
     for lg in leagues:
         log(f"{lg['name']}: league {lg['league_id']}, season {lg['season_id']} ({lg['season_name']})")
     try:
         for lg in leagues:
-            events = client.pages("events/", {"league_id": lg["league_id"], "season_id": lg["season_id"],
-                                              "status": "finished"})
+            events = league_matches(client.pages("events/", {
+                "league_id": lg["league_id"], "season_id": lg["season_id"], "status": "finished"}), log)
             bz.put_raw(con, "events", lg["key"], events, bz.stamp(now()))
             log(f"{lg['name']}: {len(events)} finished matches")
             for e in events:

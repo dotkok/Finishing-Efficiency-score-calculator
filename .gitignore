@@ -56,6 +56,7 @@ data/statsbomb/
 # passing the raw data on as a dataset, so the cache stays local. Only the
 # validated snapshot in web/public/data/2026/ is committed (plan section 9.11).
 data/bzzoiro/
+web/public/data/2026/
 
 # Archived old scripts and data
 _archive/

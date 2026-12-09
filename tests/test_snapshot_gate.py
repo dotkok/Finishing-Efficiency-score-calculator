@@ -29,8 +29,8 @@ LIVE = vs.LIVE_DIR
 
 def _copy_live() -> str:
     d = tempfile.mkdtemp(prefix="fes-gate-")
-    for n in os.listdir(LIVE):
-        if not n.startswith("."):
+    for n in os.listdir(LIVE):      # 2026/ is another season's folder
+        if not n.startswith(".") and os.path.isfile(os.path.join(LIVE, n)):
             shutil.copyfile(os.path.join(LIVE, n), os.path.join(d, n))
     return d
 
@@ -50,7 +50,7 @@ def _codes(rep, severity="FAIL") -> set:
 
 def _hash_dir(d: str) -> dict:
     return {n: hashlib.sha256(open(os.path.join(d, n), "rb").read()).hexdigest()
-            for n in sorted(os.listdir(d)) if not n.startswith(".")}
+            for n in sorted(os.listdir(d)) if not n.startswith(".") and os.path.isfile(os.path.join(d, n))}
 
 
 def run() -> list[str]:

@@ -1,13 +1,18 @@
 """
-The weekly 2026/27 update, in one command (plan section 9.11, D-B2).
+The 2026/27 update, in one command (plan sections 9.11 and 9.12).
 ====================================================================
     python update_2026.py            # fetch -> build -> validate -> publish
     python update_2026.py --dry-run  # everything but the publish
 
-1. fetch_bzzoiro.py tops up the raw cache (about 250 requests a week).
+On the portfolio this runs every day by itself (.github/workflows/fes-daily.yml
+in the site's repo), which saves the season to the site's database. By hand:
+
+1. fetch_bzzoiro.py tops up the raw cache (about 150 requests a day).
 2. build_bzzoiro_season.py rebuilds the season tables and prints its report.
 3. publish_snapshot.py --season 2026 exports, validates and, only on a pass,
    replaces web/public/data/2026/. A failing candidate changes nothing.
+   That folder is git-ignored: this repo is public, and the source's licence
+   lets us display its data, not pass it on.
 
 Then rebuild the app (cd web && npm run build) and copy web/dist into the
 portfolio's public/artifacts/fes/, as for every release.
