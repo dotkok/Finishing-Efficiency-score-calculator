@@ -270,6 +270,29 @@ Interpretation:
 
 **Target state (v2):** All three sources run through a unified ETL pipeline that normalises, deduplicates, and validates before downstream calculation.
 
+#### 2026/27: Bzzoiro Sports Data
+
+Understat has been offline since November 2026, so the current season comes
+from [Bzzoiro Sports Data](https://sports.bzzoiro.com) (decided 2026-12-08;
+plan section 9.11). It provides per-shot xG for the five leagues, under a
+licence that allows display in our own app. FBref is the backup and a
+cross-check.
+
+1. Register at sports.bzzoiro.com and verify your email.
+2. Put the token in `.env` as `BZZOIRO_TOKEN=…`. The file is git-ignored, and
+   the token is never printed.
+3. `python fetch_bzzoiro.py --check` resolves the five leagues and their
+   current seasons, in about 10 requests.
+4. `python update_2026.py` runs the weekly update: fetch → build → validate →
+   publish to `web/public/data/2026/`. A first fetch is about 1,000 requests;
+   a weekly one is about 250.
+5. `cd web && npm run build`, then copy `web/dist` into the portfolio's
+   `public/artifacts/fes/`.
+
+The raw cache (`data/bzzoiro/`) stays local: the licence forbids passing the
+raw data on as a dataset. The app gets one small shot file per player, plus
+league aggregates.
+
 ---
 
 ### 5.2 DataProcessor Architecture

@@ -170,7 +170,7 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
         <section id="ch-finish" className="csec" aria-labelledby="ch-finish-h">
           <h2 id="ch-finish-h" className="csec-h">Finishing against the <em>chances</em></h2>
           <p className="hint sb-note">
-            Charts built on goals, xG and shots are 2025/26 only: StatsBomb's licence lets this app publish 2015/16's scores and
+            Charts built on goals, xG and shots need a season with counts (2025/26, 2026/27): StatsBomb's licence lets this app publish 2015/16's scores and
             ranks, not the counts behind them. Here shot selection stands in for the chances.{' '}
             <button type="button" className="link" onClick={goLeagueShots}>2015/16's league shot analysis is under Shots</button>.
           </p>

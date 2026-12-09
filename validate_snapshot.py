@@ -45,6 +45,15 @@ MAX_MINUTES_PER_GAME = 130     # 90 + stoppage, generous
 MAX_PLAYER_DROP = 0.10         # vs the previous snapshot
 MAX_LEAGUE_DROP = 0.15
 SAMPLE = 5
+# The penalty spot is 11 m out: x near 0.89 whichever source (Understat puts
+# every penalty at 0.885). A median outside this band means an axis is
+# reversed or scaled wrongly, and every shot map would be drawn wrong.
+PENALTY_X = (0.85, 0.93)
+# Share of a league's shots whose xG is the measured feed's, not an estimate
+# (Bzzoiro, meta.xgMeasured): below FAIL a score would rest mostly on a
+# second xG model; below WARN, say so (plan section 9.11).
+MEASURED_FAIL = 0.80
+MEASURED_WARN = 0.95
 
 
 class Report:
@@ -152,10 +161,26 @@ def _validate(rep: Report, data_dir: str, previous_dir: str | None) -> None:
 
     shots: dict[str, list] = {}
     shot_cols = None
+    if meta.get("shotsDir"):
+        # one file per player (a self-describing season, 2026/27 onwards)
+        sdir = os.path.join(data_dir, meta["shotsDir"])
+        for pid in sorted({r[I["_us_id"]] for r in rows if (r[I["Sh"]] or 0) > 0}):
+            path = os.path.join(sdir, f"{pid}.json")
+            if not os.path.exists(path):
+                continue    # reported below as a shot-count mismatch
+            try:
+                sf = _load(path)
+            except (OSError, ValueError) as exc:
+                rep.add("FAIL", "S1-shots-file", f"shots file unreadable: {exc}", pid)
+                continue
+            shot_cols = {c: i for i, c in enumerate(sf["cols"])}
+            shots[pid] = sf["shots"]
     for lg in meta.get("leagues", []):
+        if meta.get("shotsDir"):
+            break
         try:
             sf = _load(os.path.join(data_dir, lg["shotsFile"]))
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             rep.add("FAIL", "S1-shots-file", f"shots file unreadable: {exc}")
             continue
         shot_cols = {c: i for i, c in enumerate(sf["cols"])}
@@ -243,6 +268,25 @@ def _validate(rep: Report, data_dir: str, previous_dir: str | None) -> None:
                 rep.add("WARN", "K4-own-goal-shape",
                         "a 0-xG shot at the player's own end survived the export",
                         who(r0))
+
+    # ── Axes and xG model ──────────────────────────────────────────────────
+    if shot_cols is not None and "situation" in shot_cols:
+        sx, ss = shot_cols["x"], shot_cols["situation"]
+        pens = sorted(s[sx] for lst in shots.values() for s in lst
+                      if s[ss] == "Penalty" and s[sx] is not None)
+        if len(pens) >= 5:
+            mid = pens[len(pens) // 2]
+            if not (PENALTY_X[0] <= mid <= PENALTY_X[1]):
+                rep.add("FAIL", "X1-penalty-x", "penalties are not 11 m from goal: an axis is reversed "
+                        "or mis-scaled, so every shot map would be drawn wrong",
+                        f"median penalty x {mid:.3f} over {len(pens)}, want {PENALTY_X[0]}-{PENALTY_X[1]}")
+    for lg, share in (meta.get("xgMeasured") or {}).items():
+        if share < MEASURED_FAIL:
+            rep.add("FAIL", "X2-xg-estimated", "most of a league's xG is the source's estimate, not the "
+                    "measured feed: its scores would mix two xG models", f"{lg}: {share:.1%} measured")
+        elif share < MEASURED_WARN:
+            rep.add("WARN", "X2-xg-estimated", "part of a league's xG is the source's estimate",
+                    f"{lg}: {share:.1%} measured")
 
     # ── Row values ─────────────────────────────────────────────────────────
     for r in rows:

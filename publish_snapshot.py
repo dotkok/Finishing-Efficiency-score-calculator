@@ -1,8 +1,9 @@
 """
 Publish a new static snapshot ONLY if it passes validation.
 ===========================================================
-    python publish_snapshot.py            # data.db -> staging -> validate -> live
-    python publish_snapshot.py --dry-run  # validate the candidate, change nothing
+    python publish_snapshot.py                # data.db -> staging -> validate -> live
+    python publish_snapshot.py --dry-run      # validate the candidate, change nothing
+    python publish_snapshot.py --season 2026  # the Bzzoiro cache -> web/public/data/2026/
 
 1. export_snapshot.export() writes the candidate to a staging folder.
 2. validate_snapshot.validate() checks it against the LIVE snapshot (as the
@@ -28,15 +29,36 @@ import validate_snapshot
 
 LIVE = validate_snapshot.LIVE_DIR
 
+# Seasons with their own database and live folder. 2026/27 has no reviewed
+# known-issues file: its builder reconciles by construction, so any finding
+# is new.
+SEASONS = {
+    "2026": {"db": os.path.join(export_snapshot.BASE_DIR, "data", "bzzoiro", "bzzoiro.db"),
+             "live": os.path.join(LIVE, "2026"), "baseline": None},
+}
 
-def publish(dry_run: bool = False, baseline_path: str = validate_snapshot.BASELINE) -> int:
+
+def _replace_dir(src: str, dst: str) -> None:
+    """Swap a folder in: copy beside it, then rename, so a crash leaves one whole folder."""
+    new, old = dst + ".new", dst + ".old"
+    shutil.rmtree(new, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    shutil.copytree(src, new)
+    if os.path.exists(dst):
+        os.replace(dst, old)
+    os.replace(new, dst)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def publish(dry_run: bool = False, baseline_path: str | None = validate_snapshot.BASELINE,
+            db_path: str = export_snapshot.DB_PATH, live: str = LIVE) -> int:
     stage = tempfile.mkdtemp(prefix="fes-stage-")
     try:
-        res = export_snapshot.export(out_dir=stage)
+        res = export_snapshot.export(db_path=db_path, out_dir=stage)
         m = res["meta"]
         print(f"candidate: {m['seasonLabel']}, fetched {m['fetchedAt']}, "
               f"{m['counts']['players']} players, {m['counts']['shots']} shots")
-        previous = LIVE if os.path.exists(os.path.join(LIVE, "meta.json")) else None
+        previous = live if os.path.exists(os.path.join(live, "meta.json")) else None
         rep = validate_snapshot.validate(stage, previous,
                                          validate_snapshot.load_baseline(baseline_path))
         print(rep.text())
@@ -47,15 +69,21 @@ def publish(dry_run: bool = False, baseline_path: str = validate_snapshot.BASELI
         if dry_run:
             print("PASS (dry run): nothing was published.")
             return 0
-        os.makedirs(LIVE, exist_ok=True)
-        names = sorted(os.listdir(stage))
+        os.makedirs(live, exist_ok=True)
+        # folders first (per-player shots), meta.json last: the app reads meta
+        # first, so it never points at files that are not there yet
+        names = sorted(os.listdir(stage), key=lambda n: (not os.path.isdir(os.path.join(stage, n)),
+                                                          n == "meta.json", n))
         for name in names:
+            if os.path.isdir(os.path.join(stage, name)):
+                _replace_dir(os.path.join(stage, name), os.path.join(live, name))
+                continue
             # copy to a temp name, then replace: a crash mid-way leaves either
             # the old file or the new one, never half of one
-            tmp = os.path.join(LIVE, f".{name}.new")
+            tmp = os.path.join(live, f".{name}.new")
             shutil.copyfile(os.path.join(stage, name), tmp)
-            os.replace(tmp, os.path.join(LIVE, name))
-        print(f"PUBLISHED {len(names)} files to {LIVE} "
+            os.replace(tmp, os.path.join(live, name))
+        print(f"PUBLISHED {len(names)} entries to {live} "
               f"({rep.count('WARN')} warnings, listed above).")
         return 0
     finally:
@@ -65,9 +93,14 @@ def publish(dry_run: bool = False, baseline_path: str = validate_snapshot.BASELI
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Validate, then publish, a FES snapshot.")
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--baseline", default=validate_snapshot.BASELINE)
+    p.add_argument("--baseline", default=None,
+                   help="known-issues file (default: the season's own; 2025/26 uses snapshot-known-issues.json)")
+    p.add_argument("--season", choices=sorted(SEASONS), help="publish a season with its own database")
     args = p.parse_args(argv)
-    return publish(args.dry_run, args.baseline)
+    if args.season:
+        s = SEASONS[args.season]
+        return publish(args.dry_run, args.baseline or s["baseline"], s["db"], s["live"])
+    return publish(args.dry_run, args.baseline or validate_snapshot.BASELINE)
 
 
 if __name__ == "__main__":

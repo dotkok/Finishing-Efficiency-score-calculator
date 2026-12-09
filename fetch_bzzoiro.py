@@ -1,0 +1,121 @@
+"""
+Fetch the 2026/27 season from Bzzoiro Sports Data into the raw cache.
+=====================================================================
+    python fetch_bzzoiro.py --check    # resolve the five leagues and seasons (~10 requests)
+    python fetch_bzzoiro.py            # fetch or top up the season
+
+What it stores (data/bzzoiro/bzzoiro.db, git-ignored; plan section 9.11):
+  leagues      our five leagues, resolved by country and checked by name
+  events       each league's finished matches (re-read every run)
+  stats        one match's shotmap, re-read until the match has settled
+  team_stats   a team's season totals per player in that league (every run)
+  squad        a team's player list, only when a position is missing
+  player       one player's profile, when no squad lists him
+
+A match is SETTLED once it was fetched SETTLE_HOURS after kick-off: the feed
+is corrected for hours after full time, so an earlier read is read again.
+A first fetch of mid-December is about 1,000 requests, a weekly top-up about
+250. If the budget runs out, the cache keeps everything fetched so far and
+the next run carries on.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import datetime, timedelta
+
+from sources import bzzoiro as bz
+
+SETTLE_HOURS = 48
+SQUAD_MAX_AGE = timedelta(days=30)
+
+
+def _when(s: str) -> datetime:
+    return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+
+
+def settled(fetched_at: str, kickoff: str) -> bool:
+    return _when(fetched_at) - _when(kickoff) >= timedelta(hours=SETTLE_HOURS)
+
+
+def team_ids(events: list) -> set:
+    out = set()
+    for e in events:
+        out.add(bz.pick(e, "home_team_id", "home_team.id"))
+        out.add(bz.pick(e, "away_team_id", "away_team.id"))
+    return out
+
+
+def fetch(client: bz.Client, con, log=print, now=bz.utcnow) -> dict:
+    done = {"stats": 0, "stats_cached": 0, "team_stats": 0, "squads": 0, "players": 0}
+    leagues = bz.resolve_leagues(client)
+    bz.put_raw(con, "leagues", "all", leagues, bz.stamp(now()))
+    for lg in leagues:
+        log(f"{lg['name']}: league {lg['league_id']}, season {lg['season_id']} ({lg['season_name']})")
+    try:
+        for lg in leagues:
+            events = client.pages("events/", {"league_id": lg["league_id"], "season_id": lg["season_id"],
+                                              "status": "finished"})
+            bz.put_raw(con, "events", lg["key"], events, bz.stamp(now()))
+            log(f"{lg['name']}: {len(events)} finished matches")
+            for e in events:
+                eid = bz.pick(e, "id")
+                cached = bz.get_raw(con, "stats", eid)
+                if cached and settled(cached[0], bz.pick(e, "event_date")):
+                    done["stats_cached"] += 1
+                    continue
+                bz.put_raw(con, "stats", eid, client.get(f"events/{eid}/stats/"), bz.stamp(now()))
+                done["stats"] += 1
+            for tid in sorted(team_ids(events)):
+                rows = bz.results(client.get(f"teams/{tid}/player-stats/",
+                                             {"season_id": lg["season_id"], "league_id": lg["league_id"]}))
+                bz.put_raw(con, "team_stats", f"{lg['key']}:{tid}", rows, bz.stamp(now()))
+                done["team_stats"] += 1
+                # a position is needed for every player; fetch the squad only if a row lacks one
+                if any(bz.pick(r, "position", "player.position", default=None) in (None, "") for r in rows):
+                    cached = bz.get_raw(con, "squad", tid)
+                    if not cached or now() - _when(cached[0]) > SQUAD_MAX_AGE:
+                        bz.put_raw(con, "squad", tid, client.pages("players/", {"team_id": tid}),
+                                   bz.stamp(now()))
+                        done["squads"] += 1
+        # players no squad lists (moved on since): one profile each, kept for good
+        for pid in bz.missing_positions(con):
+            bz.put_raw(con, "player", pid, client.get(f"players/{pid}/"), bz.stamp(now()))
+            done["players"] += 1
+    except bz.BudgetExhausted as e:
+        log(f"STOPPED: {e}. Everything fetched so far is cached; run again after 00:00 UTC.")
+        done["stopped"] = str(e)
+    done["requests"] = client.made
+    return done
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Fetch 2026/27 from Bzzoiro Sports Data into the raw cache")
+    ap.add_argument("--check", action="store_true", help="resolve the leagues and seasons only")
+    ap.add_argument("--db", default=bz.CACHE_PATH)
+    ap.add_argument("--budget", type=int, default=bz.DAILY_BUDGET)
+    a = ap.parse_args(argv)
+    con = bz.open_cache(a.db)
+    try:
+        client = bz.Client(bz.token_from_env(), con, budget=a.budget)
+        if a.check:
+            for lg in bz.resolve_leagues(client):
+                print(f"{lg['name']:15} league {lg['league_id']:>6} = {lg['bz_name']!r}; season "
+                      f"{lg['season_id']} {lg['season_name']!r} ({lg['start_date']} to {lg['end_date']})")
+            print(f"{client.made} requests; {client.remaining} left today by the server's count")
+            return 0
+        r = fetch(client, con)
+    except bz.BzzoiroError as e:
+        print(f"FAILED: {e}")
+        return 1
+    finally:
+        con.close()
+    print(f"{r['requests']} requests: {r['stats']} shotmaps read ({r['stats_cached']} settled, "
+          f"from the cache), {r['team_stats']} team season tables, {r['squads']} squads, "
+          f"{r['players']} profiles")
+    return 2 if "stopped" in r else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

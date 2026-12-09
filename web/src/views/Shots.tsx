@@ -10,12 +10,15 @@
  *   records and Understat does not (pressure, first time, one-on-one,
  *   technique, where in the goal), as league aggregates only (licence).
  *   Conversion needs no xG model, so the two seasons can sit side by side.
+ * - 2026/27 (Bzzoiro, plan §9.11): both, as 2025/26, plus where each shot on
+ *   target crossed the line and its xG on target (xGOT), shown beside the
+ *   score, never in it.
  */
 import { useEffect, useMemo, useState } from 'react';
 import type { Meta, Shot } from '../data.ts';
 import { loadZones, shotsFor } from '../data.ts';
-import type { Filters, Ranked, ZoneDoc } from '../model.ts';
-import { LEAGUE_ABBR } from '../model.ts';
+import type { Filters, Ranked, SeasonId, ZoneDoc } from '../model.ts';
+import { isLive, LEAGUE_ABBR, SEASON_LABEL } from '../model.ts';
 import type { ShotsMode } from '../state.ts';
 import { FesBar, fmt, LeagueTag, Segmented } from '../ui/primitives.tsx';
 import { Picker } from '../ui/Picker.tsx';
@@ -23,7 +26,7 @@ import { byDate, ShotMap } from '../ui/ShotMap.tsx';
 import { Measure, useWidth } from '../charts/kit.tsx';
 import type { ZoneMetric } from '../charts/ShotCharts.tsx';
 import {
-  Breakdown, Cumulative, GoalMouth, pctFmt, ReplayControls, rowsFrom, useReplay, ZONE_METRICS, ZoneKey, ZoneMap, zoneMax,
+  Breakdown, Cumulative, GoalMouth, pctFmt, PlayerMouth, ReplayControls, rowsFrom, useReplay, ZONE_METRICS, ZoneKey, ZoneMap, zoneMax,
 } from '../charts/ShotCharts.tsx';
 
 const SIT: Record<string, string> = {
@@ -69,7 +72,7 @@ export function Shots({ season, board, filters, population, mode, setMode, playe
   movers: ReadonlySet<string>;
   onProfile: (k: string) => void;
 }) {
-  const live = season === '2025';
+  const live = isLive(season);
   const m: ShotsMode = live ? mode : 'league';
   return (
     <div className="shots">
@@ -84,7 +87,7 @@ export function Shots({ season, board, filters, population, mode, setMode, playe
       </div>
       {m === 'player'
         ? <PlayerShots board={board} player={player} setPlayer={setPlayer} meta={meta} movers={movers} onProfile={onProfile} />
-        : <LeagueShots season={season === '2015' ? '2015' : '2025'} initial={filters.leagues.length === 1 ? filters.leagues[0] : 'all'} />}
+        : <LeagueShots season={season} initial={filters.leagues.length === 1 ? filters.leagues[0] : 'all'} />}
     </div>
   );
 }
@@ -124,6 +127,11 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
     { l: 'xG per shot', v: (xg / Math.max(1, kept.length)).toFixed(2) },
     { l: 'On target', v: pctFmt(onT / Math.max(1, kept.length)) },
   ];
+  // 2026/27: xG on target, the chance after the shot, from where it crossed the line
+  const got = kept.filter((s) => s.on_target && s.xGOT !== null && s.xGOT !== undefined);
+  const gotSum = got.reduce((t, s) => t + Number(s.xGOT), 0);
+  const placed = gotSum - got.reduce((t, s) => t + (Number(s.xG) || 0), 0);
+  if (got.length) kpis.push({ l: 'xG on target', v: gotSum.toFixed(1) }, { l: 'Placement', v: fmt.signed(placed) });
 
   return (
     <>
@@ -171,6 +179,16 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
           <dl className="kpis">
             {kpis.map((k) => <div key={k.l}><dt className="kicker">{k.l}</dt><dd className="num">{k.v}</dd></div>)}
           </dl>
+          {got.length > 0 && (
+            <p className="hint">Placement is xG on target minus the xG of those shots: above zero, the shots went
+              where keepers are beaten more often than the chances alone suggest. Beside the score, not in it.</p>
+          )}
+          {meta?.goalFrame && got.length > 0 && (
+            <>
+              <h4 className="kicker">Where in the goal</h4>
+              <Measure>{(w) => <PlayerMouth width={w} shots={kept} frame={meta.goalFrame!} />}</Measure>
+            </>
+          )}
           {kept.length > 0 && (
             <>
               <Breakdown id="pb-sit" title="By situation" rows={rowsFrom(kept, (s) => SIT[s.situation] ?? 'Other', [...SIT_ORDER, 'Other'])} />
@@ -184,8 +202,9 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
   );
 }
 
-function LeagueShots({ season, initial }: { season: '2025' | '2015'; initial: string }) {
-  const other = season === '2025' ? '2015' : '2025';
+function LeagueShots({ season, initial }: { season: SeasonId; initial: string }) {
+  // the season beside it: the one before 2026/27; 2015/16 and 2025/26 face each other
+  const other: SeasonId = season === '2026' ? '2025' : season === '2025' ? '2015' : '2025';
   const [doc, setDoc] = useState<ZoneDoc | null>(null);
   const [odoc, setOdoc] = useState<ZoneDoc | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -225,7 +244,7 @@ function LeagueShots({ season, initial }: { season: '2025' | '2015'; initial: st
           options={[{ value: 'all', label: 'All' }, ...doc.leagues.map((l) => ({ value: l, label: LEAGUE_ABBR[l] ?? l, title: l }))]} />
         <Segmented label="Colour the zones by" value={metric} onChange={setMetric} options={ZONE_METRICS} />
         <Segmented label="Seasons" value={side} onChange={setSide}
-          options={[{ value: 'one', label: doc.seasonLabel }, { value: 'both', label: `Beside ${other === '2015' ? '2015/16' : '2025/26'}` }]} />
+          options={[{ value: 'one', label: doc.seasonLabel }, { value: 'both', label: `Beside ${SEASON_LABEL[other]}` }]} />
       </div>
       {side === 'both' && odoc && !b && <p className="hint">{key} is not in the {odoc.seasonLabel} data{other === '2015' ? ' (the StatsBomb release holds only Leverkusen\'s Bundesliga matches)' : ''}.</p>}
 
@@ -249,7 +268,9 @@ function LeagueShots({ season, initial }: { season: '2025' | '2015'; initial: st
       {(a.mouth.length > 0 || (both && b!.mouth.length > 0)) && (
         <section className="plate pad" aria-label="Where on-target shots went">
           <h3 className="ctitle">Where in the goal</h3>
-          <p className="cguide">StatsBomb records where each shot ended; Understat does not, so this is 2015/16 only.</p>
+          <p className="cguide">{a.mouth.length > 0 && doc.source !== 'StatsBomb'
+            ? `Where ${doc.source} records each on-target shot crossing the line, in a frame measured from the season's goals.`
+            : 'Where StatsBomb records each shot ending.'} Understat does not record it, so 2025/26 has none.</p>
           <Measure>{(w) => (a.mouth.length > 0
             ? <GoalMouth width={w} cells={a.mouth} n={doc.mouthGrid} />
             : b && <GoalMouth width={w} cells={b.mouth} n={odoc!.mouthGrid} />)}</Measure>
@@ -260,7 +281,7 @@ function LeagueShots({ season, initial }: { season: '2025' | '2015'; initial: st
         <h3 className="ctitle">How the shots <em>went</em></h3>
         <p className="cguide">{label(doc)}. {doc.source === 'StatsBomb'
           ? 'StatsBomb also records pressure, first-time shots, one-on-ones and technique.'
-          : 'Situations as Understat records them.'}</p>
+          : doc.source === 'Understat' ? 'Situations as Understat records them.' : `Situations as ${doc.source} records them, in Understat's five groups.`}</p>
         <div className="bgrid">
           {a.by.map((d) => <Breakdown key={d.id} id={`lb-${d.id}`} title={d.label} rows={d.rows} />)}
         </div>

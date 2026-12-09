@@ -5,10 +5,17 @@
  * league's shots-<league>.json loads the first time someone opens a player from
  * that league, then stays cached. Everything is a relative URL, so the build
  * works from any folder (the portfolio serves it from /artifacts/fes/).
+ *
+ * 2026/27 (Bzzoiro Sports Data, plan §9.11) lives in data/2026/ and has one
+ * shot file per player (meta.shotsDir), fetched when that player is opened:
+ * the source's licence rules out publishing a league's every shot as one file.
+ * Until its first snapshot is published, data/2026/meta.json is absent and
+ * the app shows the empty page (SeasonAbsent).
  */
 
 import { loadPlayers, rankPopulation } from './engine/fes.ts';
 import type { PlayerRow, ScoredRow, Snapshot } from './engine/fes.ts';
+import type { LiveSeason, SeasonId } from './model.ts';
 
 export interface Meta {
   season: number;
@@ -16,10 +23,25 @@ export interface Meta {
   fetchedAt: string;
   sources: string[];
   counts: Record<string, number>;
-  leagues: { key: string; name: string; players: number; shotsFile: string }[];
+  /** Rows the builder dropped, by rule (Bzzoiro: shoot-outs, own goals, repeats). */
+  cleaning?: Record<string, number>;
+  /** shotsFile is null when shots are one file per player (shotsDir). */
+  leagues: { key: string; name: string; players: number; shotsFile: string | null }[];
+  shotsDir?: string;
   bigChanceXg: number;
   caveats: string[];
+  /** Share of each league's shots whose xG is the measured feed's (Bzzoiro). */
+  xgMeasured?: Record<string, number>;
+  /** Where the posts and bar sit on the source's goal-mouth scale (0-1), from its goals. */
+  goalFrame?: { left: number; right: number; bar: number; from: number };
+  /** Set by the loader: the folder this season's files live in. */
+  base?: string;
 }
+
+/** The season's folder is not published yet (HTTP 404, or a dev server's HTML fallback). */
+export class SeasonAbsent extends Error {}
+
+const BASE: Record<LiveSeason, string> = { '2025': './data/', '2026': './data/2026/' };
 
 /** One player as the Dash callbacks sent it to the D3 renderers. */
 export interface ChartPlayer {
@@ -54,6 +76,11 @@ export interface Shot {
   shot_type: string;
   match_id: string;
   date: string;
+  /** 2026/27 only (Bzzoiro): xG on target, where it crossed the goal line (0-1), and whether xG was estimated. */
+  xGOT?: number | null;
+  gmy?: number | null;
+  gmz?: number | null;
+  est?: number | null;
 }
 
 export interface Dataset {
@@ -71,18 +98,38 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-let datasetPromise: Promise<Dataset> | null = null;
+const metas = new Map<LiveSeason, Promise<Meta>>();
 
-export function loadDataset(): Promise<Dataset> {
-  datasetPromise ??= Promise.all([
-    getJson<Snapshot>('./data/players.json'),
-    getJson<Meta>('./data/meta.json'),
-  ]).then(([snap, meta]) => {
-    const players = loadPlayers(snap);
-    const leagues = [...new Set(players.map((p) => p.League))].sort();
-    return { meta, players, leagues };
-  });
-  return datasetPromise;
+/** A season's meta alone (about 2 KB): enough to know whether it is published. */
+export function loadMeta(season: LiveSeason): Promise<Meta> {
+  let p = metas.get(season);
+  if (!p) {
+    // an absent season answers 404 (or HTML, from a dev server's fallback)
+    p = getJson<Meta>(`${BASE[season]}meta.json`).catch((e: unknown) => {
+      if (e instanceof SyntaxError || String(e).includes('HTTP 404')) throw new SeasonAbsent(season);
+      throw e;
+    });
+    p.catch(() => metas.delete(season));
+    metas.set(season, p);
+  }
+  return p;
+}
+
+const datasets = new Map<LiveSeason, Promise<Dataset>>();
+
+export function loadDataset(season: LiveSeason = '2025'): Promise<Dataset> {
+  let p = datasets.get(season);
+  if (!p) {
+    const base = BASE[season];
+    p = loadMeta(season).then((meta) => getJson<Snapshot>(`${base}players.json`).then((snap) => {
+      const players = loadPlayers(snap);
+      const leagues = [...new Set(players.map((r) => r.League))].sort();
+      return { meta: { ...meta, base }, players, leagues };
+    }));
+    p.catch(() => datasets.delete(season)); // let a later visit retry
+    datasets.set(season, p);
+  }
+  return p;
 }
 
 let homePromise: Promise<Dataset> | null = null;
@@ -98,7 +145,7 @@ export function loadHome(): Promise<Dataset> {
     getJson<Meta>('./data/meta.json'),
   ]).then(([snap, meta]) => {
     const players = loadPlayers(snap);
-    return { meta, players, leagues: [...new Set(players.map((p) => p.League))].sort() };
+    return { meta: { ...meta, base: BASE['2025'] }, players, leagues: [...new Set(players.map((p) => p.League))].sort() };
   });
   return homePromise;
 }
@@ -140,27 +187,50 @@ const shotFiles = new Map<string, Promise<ShotFile>>();
 
 function shotFile(meta: Meta, league: string): Promise<ShotFile> | null {
   const entry = meta.leagues.find((l) => l.name === league);
-  if (!entry) return null;
-  let p = shotFiles.get(entry.shotsFile);
+  if (!entry || !entry.shotsFile) return null;
+  const path = `${meta.base ?? BASE['2025']}${entry.shotsFile}`;
+  let p = shotFiles.get(path);
   if (!p) {
-    p = getJson<ShotFile>(`./data/${entry.shotsFile}`);
-    p.catch(() => shotFiles.delete(entry.shotsFile)); // let a later open retry
-    shotFiles.set(entry.shotsFile, p);
+    p = getJson<ShotFile>(path);
+    p.catch(() => shotFiles.delete(path)); // let a later open retry
+    shotFiles.set(path, p);
   }
   return p;
 }
 
-/** A row's own shots (by its Understat id, in its league's shot file). */
-export async function shotsFor(meta: Meta, row: PlayerRow): Promise<Shot[] | null> {
-  if (!row._us_id) return null;
-  const file = await shotFile(meta, row.League);
-  const list = file?.byPlayer[row._us_id];
+/** One player's own file (the per-player layout, 2026/27); null if they have none. */
+const playerFiles = new Map<string, Promise<ShotFile | null>>();
+function playerFile(meta: Meta, id: string): Promise<ShotFile | null> {
+  const path = `${meta.base ?? BASE['2025']}${meta.shotsDir}/${encodeURIComponent(id)}.json`;
+  let p = playerFiles.get(path);
+  if (!p) {
+    p = getJson<{ cols: string[]; shots: unknown[][] }>(path).then(
+      (f) => ({ cols: f.cols, byPlayer: { [id]: f.shots } }),
+      (e: unknown) => {
+        if (String(e).includes('HTTP 404')) return null; // no shots on record
+        playerFiles.delete(path);
+        throw e;
+      });
+    playerFiles.set(path, p);
+  }
+  return p;
+}
+
+const rowsOf = (file: ShotFile | null | undefined, id: string): Shot[] | null => {
+  const list = file?.byPlayer[id];
   if (!file || !list || !list.length) return null;
   return list.map((vals) => {
     const o: Record<string, unknown> = {};
     file.cols.forEach((c, i) => (o[c] = vals[i]));
     return o as unknown as Shot;
   });
+};
+
+/** A row's own shots (by its id: in its league's shot file, or its own file). */
+export async function shotsFor(meta: Meta, row: PlayerRow): Promise<Shot[] | null> {
+  if (!row._us_id) return null;
+  if (meta.shotsDir) return rowsOf(await playerFile(meta, row._us_id), row._us_id);
+  return rowsOf(await shotFile(meta, row.League), row._us_id);
 }
 
 /** 2015/16 ready-made boards (scores and ranks only; see model.ts). */
@@ -172,8 +242,8 @@ export function loadSbBoards<T>(): Promise<T> {
 
 /** League-level shot analysis: 2025/26 built at prebuild, 2015/16 exported from StatsBomb. */
 const zonePromises = new Map<string, Promise<unknown>>();
-export function loadZones<T>(season: '2025' | '2015'): Promise<T> {
-  const path = season === '2015' ? './data/sb-2015-16-leagues.json' : './derived/zones-2025.json';
+export function loadZones<T>(season: SeasonId): Promise<T> {
+  const path = season === '2015' ? './data/sb-2015-16-leagues.json' : `./derived/zones-${season}.json`;
   let p = zonePromises.get(path);
   if (!p) {
     p = getJson<T>(path);
@@ -191,21 +261,15 @@ export function loadZones<T>(season: '2025' | '2015'): Promise<T> {
 export async function playerShots(ds: Dataset, name: string): Promise<Shot[] | null> {
   const row = ds.players.find((p) => p.Player === name);
   if (!row || !row._us_id) return null;
-  const file = await shotFile(ds.meta, row.League);
-  const list = file?.byPlayer[row._us_id];
-  if (!file || !list || !list.length) return null;
-  return list.map((vals) => {
-    const o: Record<string, unknown> = {};
-    file.cols.forEach((c, i) => (o[c] = vals[i]));
-    return o as unknown as Shot;
-  });
+  return shotsFor(ds.meta, row);
 }
 
 // ── Display helpers ─────────────────────────────────────────────────────────
 
 /** "Updated 15 Mar 2026 · 14:57 UTC", the Dash navbar's format. */
 export function updatedLabel(iso: string): string {
-  const d = new Date(iso.endsWith('Z') ? iso : `${iso}Z`);
+  // 2025/26 stores naive UTC ('…T14:57:15'); 2026/27 carries its offset ('…+00:00')
+  const d = new Date(/(Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : `${iso}Z`);
   if (Number.isNaN(d.getTime())) return `Updated: ${iso}`;
   const mon = d.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' });
   const p = (n: number) => String(n).padStart(2, '0');

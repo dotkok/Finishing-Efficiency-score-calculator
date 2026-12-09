@@ -5,6 +5,8 @@
  * of as prose on the pages ("hiding the raw claims", user 2026-12-03).
  * Round R2 (2026-12-07): six views (Charts and Shots back), 2026/27 in the
  * season switch, the minutes filter back, and the site's F2 footer.
+ * 2026/27 (plan §9.11): a live season from Bzzoiro Sports Data; its empty
+ * page and the switch's "no data" mark show only while nothing is published.
  */
 import { useEffect, useRef } from 'react';
 import type { Meta } from '../data.ts';
@@ -28,13 +30,15 @@ const VIEWS: { id: View; label: string; tab: string }[] = [
   { id: 'leagues', label: 'Leagues', tab: 'Leagues' },
   { id: 'calculator', label: 'Calculator', tab: 'Calc' },
 ];
-/** A view a season can't show: 2015/16 has no totals to calculate from; 2026/27 has no data yet. */
-export const viewOff = (v: View, season: Filters['season']) =>
-  (season === '2015' && v === 'calculator') || (season === '2026' && v !== 'overview');
+/** A view a season can't show: 2015/16 has no totals to calculate from; an unpublished season has no data. */
+export const viewOff = (v: View, season: Filters['season'], empty = false) =>
+  (season === '2015' && v === 'calculator') || (empty && v !== 'overview');
 
-export function Header({ view, filters, go, setSeason, mode, setMode, openAbout }: {
+export function Header({ view, filters, go, setSeason, mode, setMode, openAbout, empty26 }: {
   view: View; filters: Filters; go: (v: View) => void; setSeason: (s: Filters['season']) => void;
   mode: Mode; setMode: (m: Mode) => void; openAbout: () => void;
+  /** 2026/27 has nothing published yet. */
+  empty26: boolean;
 }) {
   const ink = mode === 'dark';
   return (
@@ -46,13 +50,14 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout 
         </a>
         <Segmented label="Season" value={filters.season} onChange={setSeason}
           options={[
-            { value: '2026', label: <><span className="long">2026/27</span><span className="short">26/27</span><span className="nodata" aria-hidden="true" /></>, title: '2026/27, the current season: not scored yet (no xG source)' },
+            { value: '2026', label: <><span className="long">2026/27</span><span className="short">26/27</span>{empty26 && <span className="nodata" aria-hidden="true" />}</>,
+              title: empty26 ? '2026/27, the current season: not published yet' : '2026/27, the current season: Bzzoiro Sports Data, updated weekly' },
             { value: '2025', label: <><span className="long">2025/26</span><span className="short">25/26</span></>, title: '2025/26 season: Understat, to 15 Mar 2026' },
             { value: '2015', label: <><span className="long">2015/16</span><span className="short">15/16</span></>, title: '2015/16 season: StatsBomb open data, scores and ranks' }]} />
         <nav className="views" aria-label="Views">
           {VIEWS.map((v) => (
             <a key={v.id} href={`#/${v.id === 'overview' ? '' : v.id}`} aria-current={view === v.id ? 'page' : undefined}
-              aria-disabled={viewOff(v.id, filters.season) ? 'true' : undefined}
+              aria-disabled={viewOff(v.id, filters.season, filters.season === '2026' && empty26) ? 'true' : undefined}
               onClick={(e) => { e.preventDefault(); go(v.id); }}>{v.label}</a>
           ))}
         </nav>
@@ -68,10 +73,10 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout 
   );
 }
 
-export function TabBar({ view, go, season }: { view: View; go: (v: View) => void; season: Filters['season'] }) {
+export function TabBar({ view, go, season, empty }: { view: View; go: (v: View) => void; season: Filters['season']; empty: boolean }) {
   return (
     <nav className="tabbar" aria-label="Views">
-      {VIEWS.filter((v) => !viewOff(v.id, season)).map((v) => (
+      {VIEWS.filter((v) => !viewOff(v.id, season, empty)).map((v) => (
         <a key={v.id} href={`#/${v.id === 'overview' ? '' : v.id}`} aria-current={view === v.id ? 'page' : undefined}
           aria-label={v.label} onClick={(e) => { e.preventDefault(); go(v.id); }}>
           <span className="tick" aria-hidden="true" />{v.tab}
@@ -156,7 +161,7 @@ export function Footer({ meta, sb, season, openAbout }: { meta: Meta | null; sb:
           <p className="foot-meta">
             {season === '2015' && sb
               ? <span className="credit"><img src={`./${sb.logo}`} alt="StatsBomb" width={120} height={20} />{sb.credit}</span>
-              : <span>{meta ? `Data: ${meta.sources.join(' + ')} · ${updatedLabel(meta.fetchedAt)}` : 'Data: Understat'}</span>}
+              : <span>{meta ? `Data: ${meta.sources.join(' + ')} · ${updatedLabel(meta.fetchedAt)}` : `Data: ${season === '2026' ? 'Bzzoiro Sports Data' : 'Understat'}`}</span>}
           </p>
           <p className="foot-meta foot-links">
             <a href={CASE_STUDY}>The FES case study</a>
@@ -172,20 +177,22 @@ export function Footer({ meta, sb, season, openAbout }: { meta: Meta | null; sb:
   );
 }
 
-/** 2026/27 (plan §5.000 item 22): selectable, and honest about why it is empty. */
+/** 2026/27 (plan §5.000 item 22, §9.11): selectable, and honest about why it is empty. */
 export function NoSeason({ setSeason }: { setSeason: (s: Filters['season']) => void }) {
   return (
     <section className="plate pad noseason reveal" aria-labelledby="ns-h">
       <p className="kicker">2026/27 · the current season</p>
-      <h2 id="ns-h">Not scored <em>yet</em></h2>
-      <p>FES needs expected goals (xG) for every shot. The app's xG source, Understat, has been offline since early
-        November 2026, and FBref, the fallback for counts, stopped publishing xG in January 2026.</p>
+      <h2 id="ns-h">Not published <em>yet</em></h2>
+      <p>FES needs expected goals (xG) for every shot. Understat, the 2025/26 source, has been offline since early
+        November 2026, so this season comes from Bzzoiro Sports Data: per-shot xG for the five leagues, under a
+        licence that allows showing it here.</p>
       <h3 className="kicker">What it waits on</h3>
       <ul className="facts">
-        <li>Understat coming back: the pipeline checks politely, and never past a bot check.</li>
-        <li>Or a licensed feed with xG, chosen and paid for: a decision in progress.</li>
+        <li>The first fetch, then the same checks every season passes: shots that add up to the scores, penalties
+          where penalties are taken, and xG that is mostly measured rather than estimated.</li>
+        <li>After that, a weekly update.</li>
       </ul>
-      <p>The moment a source returns a snapshot, the same pipeline and checks publish it here.</p>
+      <p>Scores are never compared across seasons: each source has its own xG model.</p>
       <div className="ns-go">
         <button type="button" className="pill solid" onClick={() => setSeason('2025')}>2025/26, to 15 March 2026</button>
         <button type="button" className="pill" onClick={() => setSeason('2015')}>2015/16, StatsBomb</button>
@@ -225,6 +232,10 @@ export function About({ meta, sb, season, onClose }: { meta: Meta | null; sb: Sb
               {' '}{meta.counts.players?.toLocaleString('en-GB')} player rows and {meta.counts.shots?.toLocaleString('en-GB')} shots.
               A big chance is a shot with xG of at least {meta.bigChanceXg}.</p>
             <ul className="facts">{meta.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
+            {meta.xgMeasured && (
+              <p>Measured xG, by league: {Object.entries(meta.xgMeasured).map(([lg, v]) => `${LEAGUE_ABBR[lg] ?? lg} ${Math.round(v * 1000) / 10}%`).join(' · ')}.
+                {' '}The rest is the source's own estimate from each shot's position.</p>
+            )}
           </>
         )}
       </div>

@@ -197,6 +197,57 @@ export function GoalMouth({ width, cells, n }: { width: number; cells: LeagueAgg
   );
 }
 
+/**
+ * One player's on-target shots where they crossed the goal line (2026/27,
+ * Bzzoiro's goal-mouth point), drawn in the frame the builder measured from
+ * the season's goals (meta.goalFrame). As the shooter sees it: the source's
+ * low y is the attacker's right, as on the pitch (confirm with the builder's
+ * y check on the first fetch). Goals gold, saves ink; size = xG on target.
+ */
+export function PlayerMouth({ width, shots, frame }: {
+  width: number; shots: readonly Shot[]; frame: { left: number; right: number; bar: number };
+}) {
+  const W = Math.min(width, 420);
+  const pad = 14;
+  const gw = W - pad * 2;
+  const gh = gw * (2.44 / 7.32);      // a goal is 7.32 m by 2.44 m
+  const H = Math.round(gh + pad + 14);
+  const ground = pad + gh;
+  const sx = (y: number) => pad + Math.min(1.04, Math.max(-0.04, (frame.right - y) / (frame.right - frame.left))) * gw;
+  const sy = (z: number) => ground - Math.min(1.08, Math.max(0, z / frame.bar)) * gh;
+  const pts = shots.filter((s) => s.on_target && s.gmy !== null && s.gmy !== undefined && s.gmz !== null && s.gmz !== undefined);
+  const goals = pts.filter((s) => s.outcome === 'goal').length;
+  const [hover, setHover] = useState<number | null>(null);
+  const h = hover !== null ? pts[hover] : null;
+  if (!pts.length) return null;
+  return (
+    <figure className="mouth pmouth">
+      <svg width={W} height={H} role="img" onPointerLeave={() => setHover(null)}
+        aria-label={`${pts.length} shots on target, by where they crossed the line: ${goals} goals, ${pts.length - goals} saved.`}>
+        <path className="frame" d={`M ${pad} ${ground} V ${pad} H ${W - pad} V ${ground}`} aria-hidden="true" />
+        <line className="groundline" x1={0} x2={W} y1={ground} y2={ground} aria-hidden="true" />
+        <g className="pts">
+          {pts.map((s, i) => (
+            <circle key={i} className={s.outcome === 'goal' ? 'goal' : 'on'} cx={sx(s.gmy!)} cy={sy(s.gmz!)}
+              r={3 + Math.sqrt(Math.max(0, Number(s.xGOT) || 0)) * 7} onPointerEnter={() => setHover(i)} />
+          ))}
+        </g>
+      </svg>
+      {h && (
+        <Tip x={sx(h.gmy!)} y={sy(h.gmz!) + 40} w={W}>
+          <p className="tip-name">{h.date.slice(0, 10)}, {h.minute}′ · {h.outcome === 'goal' ? 'goal' : 'saved'}</p>
+          <p className="tip-nums num">xG {Number(h.xG).toFixed(2)} → on target {h.xGOT === null || h.xGOT === undefined ? '—' : Number(h.xGOT).toFixed(2)}</p>
+        </Tip>
+      )}
+      <figcaption className="chart-key">
+        <span><i className="k-goal" />Goal <b className="num">{goals}</b></span>
+        <span><i className="k-on" />Saved <b className="num">{pts.length - goals}</b></span>
+        <span className="muted">The goal as the shooter sees it · size = xG on target</span>
+      </figcaption>
+    </figure>
+  );
+}
+
 // ── the season replay ───────────────────────────────────────────────────
 
 export function useReplay(n: number) {

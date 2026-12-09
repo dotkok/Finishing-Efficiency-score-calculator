@@ -36,7 +36,7 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
   onSelect: (key: string) => void;
   onClose: () => void;
   onCompare: (key: string) => void;
-  /** Open the Shots view on this player (2025/26). */
+  /** Open the Shots view on this player (the live seasons, 2025/26 and 2026/27). */
   onShots?: (key: string) => void;
 }) {
   const [shots, setShots] = useState<Shot[] | null | undefined>(undefined);

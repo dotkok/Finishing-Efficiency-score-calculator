@@ -11,8 +11,12 @@ import type { Meta } from './data.ts';
 import type { PlayerRow } from './engine/fes.ts';
 import { queryPlayers, rankPopulation } from './engine/fes.ts';
 
-/** 2026 = the current season, which has no xG source yet (S3; plan §5.000 item 22). */
+/** 2026 = the current season: Bzzoiro Sports Data (S3, decided 2026-12-08; plan §9.11). */
 export type SeasonId = '2025' | '2015' | '2026';
+/** Seasons the engine scores live from a published snapshot (2015/16 ships ready-made boards). */
+export type LiveSeason = '2025' | '2026';
+export const isLive = (s: SeasonId): s is LiveSeason => s !== '2015';
+export const SEASON_LABEL: Record<SeasonId, string> = { '2026': '2026/27', '2025': '2025/26', '2015': '2015/16' };
 export type PosKey = 'F' | 'FMD';
 
 export interface Filters {
@@ -131,7 +135,7 @@ export function percentileOf(values: readonly number[], v: number): number {
 export function populationLabel(f: Filters): string {
   const who = f.pos === 'F' ? 'Forwards' : 'Outfield players';
   const lg = !f.leagues.length ? 'all leagues' : f.leagues.length === 1 ? f.leagues[0] : `${f.leagues.length} leagues`;
-  const mins = f.season === '2025' && f.minutes > 0 ? `, at least ${f.minutes} minutes` : '';
+  const mins = isLive(f.season) && f.minutes > 0 ? `, at least ${f.minutes} minutes` : '';
   return `${who}, more than ${f.floor} shots${mins}, ${lg}`;
 }
 

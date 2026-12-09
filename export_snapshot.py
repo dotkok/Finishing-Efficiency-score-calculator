@@ -8,6 +8,13 @@ this script writes into web/public/data/:
     shots-<league_key>.json shot-level data for the shot map, one file per league
     meta.json               season, fetch date, sources, counts, known caveats
 
+A database that carries a `snapshot_info` table (build_bzzoiro_season.py,
+2026/27) says its own season, sources and caveats, and is published with ONE
+SHOT FILE PER PLAYER (shots/<key>.json, loaded when that player is opened)
+instead of one per league: Bzzoiro's licence (section 4) forbids passing the
+raw data on as a standalone dataset, and a file of every shot in a league is
+closer to that than a display file for one player (plan section 9.11).
+
 Player numbers are written at FULL precision (Python repr round-trips to the
 same IEEE double in JavaScript), so the TypeScript engine scores exactly the
 values the Python engine scores. tests/test_parity.py checks that.
@@ -21,6 +28,7 @@ tell a stale snapshot from a current one.
 Usage:
     python export_snapshot.py                  # writes web/public/data/
     python export_snapshot.py --out some/dir   # writes elsewhere
+    python export_snapshot.py --db data/bzzoiro/bzzoiro.db --out web/public/data/2026
 """
 
 from __future__ import annotations
@@ -29,6 +37,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sqlite3
 import sys
 from datetime import datetime
@@ -52,7 +61,9 @@ PLAYER_COLS = [
 
 SHOT_COLS = ["x", "y", "xG", "outcome", "on_target", "minute",
              "situation", "shot_type", "match_id", "date"]
-SHOT_ROUND = {"x": 4, "y": 4, "xG": 4}
+SHOT_ROUND = {"x": 4, "y": 4, "xG": 4, "xGOT": 4, "gmy": 4, "gmz": 4}
+# the per-player layout's folder (a self-describing season, see the docstring)
+SHOTS_DIR = "shots"
 # Understat x runs 0 (own goal line) .. 1 (opponent's). An own goal sits near 0.
 OWN_GOAL_MAX_X = 0.25
 
@@ -125,6 +136,11 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
         con.close()
         raise SystemExit("refusing to export licensed data: " + (text[0] if text else "see its licence table"))
     have = [r[1] for r in con.execute("PRAGMA table_info(players)")]
+    # a season that describes itself (2026/27, Bzzoiro); None = the Understat season
+    info = None
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot_info'").fetchone():
+        info = json.loads(con.execute("SELECT info FROM snapshot_info").fetchone()[0])
+    shot_cols = SHOT_COLS + (info.get("shotExtra", []) if info else [])
     # what merge_sources.py used, if it ran (no table = Understat only)
     merge = None
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='merge_info'").fetchone():
@@ -158,11 +174,11 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
         ids_by_league[lk].add(row[id_idx])
 
     shots_by_id: dict[str, list] = {}
-    sql = ("SELECT player_id, " + ", ".join(SHOT_COLS) +
+    sql = ("SELECT player_id, " + ", ".join(f'"{c}"' for c in shot_cols) +
            " FROM player_shots ORDER BY player_id, date, minute, shot_id")
     for rec in con.execute(sql):
         pid, vals = rec[0], list(rec[1:])
-        for i, c in enumerate(SHOT_COLS):
+        for i, c in enumerate(shot_cols):
             if c in SHOT_ROUND and vals[i] is not None:
                 vals[i] = round(vals[i], SHOT_ROUND[c])
             vals[i] = _clean(vals[i])
@@ -202,29 +218,46 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
 
     leagues_meta = []
     orphan_ids = set(shots_by_id)
+    per_player = info is not None
+    shots_dir = os.path.join(out_dir, SHOTS_DIR)
+    if per_player:
+        # a re-export must not leave a departed player's file behind
+        shutil.rmtree(shots_dir, ignore_errors=True)
+        os.makedirs(shots_dir)
+        shot_bytes = 0
     for lk, name in LEAGUE_NAMES.items():
         by_player = {pid: shots_by_id[pid]
                      for pid in sorted(ids_by_league[lk]) if pid in shots_by_id}
         orphan_ids -= set(by_player)
-        fname = f"shots-{lk}.json"
-        sizes[fname] = _write(os.path.join(out_dir, fname), {
-            "schema": SCHEMA, "league": name, "cols": SHOT_COLS,
-            "byPlayer": by_player,
-        })
+        if per_player:
+            for pid, lst in by_player.items():
+                shot_bytes += _write(os.path.join(shots_dir, f"{pid}.json"),
+                                     {"schema": SCHEMA, "cols": shot_cols, "shots": lst})
+            fname = None
+        else:
+            fname = f"shots-{lk}.json"
+            sizes[fname] = _write(os.path.join(out_dir, fname), {
+                "schema": SCHEMA, "league": name, "cols": shot_cols,
+                "byPlayer": by_player,
+            })
         leagues_meta.append({
             "key": lk, "name": name,
             "players": sum(1 for x in league_key_of_row if x == lk),
             "shotsFile": fname,
         })
+    if per_player:
+        n_files = len(shots_by_id) - len(orphan_ids)
+        sizes[f"{SHOTS_DIR}/ ({n_files} files)"] = shot_bytes
 
-    season = _season_of(fetched_at)
+    season = info["season"] if info else _season_of(fetched_at)
+    sources = (info["sources"] if info else ["Understat"])
     meta = {
         "schema": SCHEMA,
         "season": season,
         "seasonLabel": f"{season}/{str(season + 1)[-2:]}",
         "fetchedAt": fetched_at,
         # data.db has no apif_* columns, so this snapshot was Understat-only.
-        "sources": ["Understat"]
+        "sources": sources
         + (["FBref (manual CSV export)"] if merge else [])
         + (["API-Football"] if "apif_Gls" in have else []),
         **({"merge": merge} if merge else {}),
@@ -236,10 +269,17 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
             "ownGoalsDropped": own_goals_dropped,
         },
         "leagues": leagues_meta,
+        **({"shotsDir": SHOTS_DIR} if per_player else {}),
         "bigChanceXg": BIG_CHANCE_XG_THRESHOLD,
         "engine": ENGINE,
-        "caveats": CAVEATS,
+        "caveats": info["caveats"] if info else CAVEATS,
     }
+    if info:
+        # derived facts a reader of the numbers needs (plan section 9.11)
+        for k in ("xgMeasured", "goalFrame"):
+            if info.get(k) is not None:
+                meta[k] = info[k]
+        meta["cleaning"] = info.get("build", {}).get("cleaning", {})
     sizes["meta.json"] = _write(os.path.join(out_dir, "meta.json"), meta)
     return {"out_dir": out_dir, "sizes": sizes, "meta": meta}
 

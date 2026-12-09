@@ -52,5 +52,10 @@ data/fbref/**/merge-report.json
 # ever committed.
 data/statsbomb/
 
+# Bzzoiro Sports Data's raw cache (2026/27): its licence (section 4) forbids
+# passing the raw data on as a dataset, so the cache stays local. Only the
+# validated snapshot in web/public/data/2026/ is committed (plan section 9.11).
+data/bzzoiro/
+
 # Archived old scripts and data
 _archive/

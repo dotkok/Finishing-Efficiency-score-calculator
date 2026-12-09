@@ -569,6 +569,10 @@ select.mins { min-height: 34px; font-family: var(--font-mono); font-size: var(--
 .zkey i { width: 14px !important; height: 10px !important; border-radius: 2px !important; }
 .mouth .frame { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
 .mouth .groundline { stroke: var(--line); }
+.pmouth .pts circle { transform-box: fill-box; transform-origin: center; animation: fes-bloom 0.45s var(--ease-ink) both; }
+.pmouth .pts .goal { fill: var(--gold); stroke: var(--paper); stroke-width: 1; }
+.pmouth .pts .on { fill: var(--ink-soft); opacity: 0.75; }
+.shots-side h4.kicker { margin-top: 16px; }
 
 .noseason { max-width: 720px; margin: 24px auto; display: grid; gap: 12px; }
 .noseason h2 { font-size: var(--text-2xl); }
@@ -590,7 +594,8 @@ select.mins { min-height: 34px; font-family: var(--font-mono); font-size: var(--
 [data-quality] .tug .half span, [data-quality] .shotmap .shots circle, [data-quality] .sheet,
 [data-quality] .sheet-scrim, [data-quality] .scat .pts circle, [data-quality] .swarm .pts circle,
 [data-quality] .bars .grow, [data-quality] .bars .grow-r, [data-quality] .bars .bloom, [data-quality] .draw,
-[data-quality] .radar .shape, [data-quality] .zcells g, [data-quality] .bar-cell .track span { animation: none; }
+[data-quality] .radar .shape, [data-quality] .zcells g, [data-quality] .bar-cell .track span,
+[data-quality] .pmouth .pts circle { animation: none; }
 [data-quality] .fchart .pts circle { transition: none; }
 [data-quality="still"] *, [data-quality="still"] *::before, [data-quality="still"] *::after { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
