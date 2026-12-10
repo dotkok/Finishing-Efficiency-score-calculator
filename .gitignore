@@ -57,6 +57,7 @@ data/statsbomb/
 # validated snapshot in web/public/data/2026/ is committed (plan section 9.11).
 data/bzzoiro/
 web/public/data/2026/
+web/public/data/2026-europe/
 
 # Archived old scripts and data
 _archive/

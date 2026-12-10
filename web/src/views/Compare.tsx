@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Meta, Shot } from '../data.ts';
 import { shotsFor } from '../data.ts';
 import type { Ranked } from '../model.ts';
+import { theLeague } from '../model.ts';
 import { fmt, LeagueTag, ord, Segmented } from '../ui/primitives.tsx';
 import { ShotMap } from '../ui/ShotMap.tsx';
 import { Picker } from '../ui/Picker.tsx';
@@ -62,7 +63,7 @@ function rivals(board: readonly Ranked[], A: Ranked, B: Ranked): { r: Ranked; wh
   add(order[i - 1], 'one place above');
   add(order[i + 1], 'one place below');
   add(order.find((r) => r.squad === A.squad && r.key !== A.key), `best of the rest at ${A.squad}`);
-  add(order.find((r) => r.league === A.league && r.key !== A.key), `best of the rest in ${A.league}`);
+  add(order.find((r) => r.league === A.league && r.key !== A.key), `best of the rest in ${theLeague(A.league)}`);
   add(order[0], 'top of the board');
   add([...board].sort((p, q) => (q.totals?.gls ?? 0) - (p.totals?.gls ?? 0))[0], 'most goals');
   add([...board].filter((r) => r.totals && A.totals && r.key !== A.key)

@@ -61,7 +61,7 @@ const Row = memo(function Row({ r, on, live, compact, onSelect }: {
       <td className="n rank">{r.rank}</td>
       <td className="l">
         <div className="who">
-          <span className="name">{r.name}<FewShots sh={r.totals?.sh} /></span>
+          <span className="name">{r.name}<FewShots sh={r.totals?.sh} league={r.league} /></span>
           <span className="club">{r.squad} · <LeagueTag league={r.league} /></span>
         </div>
       </td>
@@ -164,7 +164,7 @@ export function Leaderboard({ rows, query, selected, onSelect, live: hasTotals, 
             <button type="button" aria-current={r.key === selected ? 'true' : undefined} onClick={() => onSelect(r.key)}>
               <span className="num rank">{r.rank}</span>
               <span className="who">
-                <span className="name">{r.name}<FewShots sh={r.totals?.sh} /></span>
+                <span className="name">{r.name}<FewShots sh={r.totals?.sh} league={r.league} /></span>
                 <span className="club">{r.squad} · <LeagueTag league={r.league} short />
                   {r.totals && <span className="num"> · {r.totals.gls} G · {fmt.xg(r.totals.xg)} xG</span>}</span>
               </span>

@@ -36,6 +36,7 @@ LIVE_DIR = os.path.join(BASE_DIR, "web", "public", "data")
 BASELINE = os.path.join(BASE_DIR, "snapshot-known-issues.json")
 
 LEAGUES = {"Premier League", "La Liga", "Bundesliga", "Serie A", "Ligue 1"}
+EUROPE = {"Champions League", "Europa League", "Conference League"}    # meta.competition "europe"
 REQUIRED_COLS = ["Player", "Squad", "League", "Pos", "Gls", "xG", "Sh", "npxG", "npg",
                  "Games", "Time", "xA", "SoT", "BC", "BC_Goals", "BCM", "np:G-xG", "_us_id"]
 COUNT_COLS = ["Gls", "Sh", "npg", "Games", "Time", "SoT", "BC", "BC_Goals", "BCM"]
@@ -191,7 +192,7 @@ def _validate(rep: Report, data_dir: str, previous_dir: str | None) -> None:
     per_league = defaultdict(int)
     for r in rows:
         per_league[r[I["League"]]] += 1
-    if set(per_league) != LEAGUES:
+    if set(per_league) != (EUROPE if meta.get("competition") == "europe" else LEAGUES):
         rep.add("FAIL", "S2-leagues", f"leagues present: {sorted(per_league)}")
     for lg, n in per_league.items():
         if n < MIN_LEAGUE_ROWS:
@@ -370,6 +371,9 @@ def _validate(rep: Report, data_dir: str, previous_dir: str | None) -> None:
                             f"{pm['fetchedAt']} -> {meta['fetchedAt']}")
             except (KeyError, ValueError):
                 pass
+            if pm.get("competition") != meta.get("competition"):
+                rep.add("FAIL", "P4-competition", "the candidate is not the same competition as the live snapshot",
+                        f"{pm.get('competition') or 'leagues'} -> {meta.get('competition') or 'leagues'}")
             if pm.get("season") != meta.get("season"):
                 rep.add("INFO", "P3-new-season", "season changed",
                         f"{pm.get('seasonLabel')} -> {meta.get('seasonLabel')}")

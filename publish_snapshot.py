@@ -4,6 +4,7 @@ Publish a new static snapshot ONLY if it passes validation.
     python publish_snapshot.py                # data.db -> staging -> validate -> live
     python publish_snapshot.py --dry-run      # validate the candidate, change nothing
     python publish_snapshot.py --season 2026  # the Bzzoiro cache -> web/public/data/2026/
+    python publish_snapshot.py --season 2026-europe   # its European competitions
 
 1. export_snapshot.export() writes the candidate to a staging folder.
 2. validate_snapshot.validate() checks it against the LIVE snapshot (as the
@@ -35,6 +36,8 @@ LIVE = validate_snapshot.LIVE_DIR
 SEASONS = {
     "2026": {"db": os.path.join(export_snapshot.BASE_DIR, "data", "bzzoiro", "bzzoiro.db"),
              "live": os.path.join(LIVE, "2026"), "baseline": None},
+    "2026-europe": {"db": os.path.join(export_snapshot.BASE_DIR, "data", "bzzoiro", "europe.db"),
+                    "live": os.path.join(LIVE, "2026-europe"), "baseline": None},
 }
 
 

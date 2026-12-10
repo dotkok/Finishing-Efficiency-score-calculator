@@ -13,7 +13,7 @@ import { useMemo, useState } from 'react';
 import { scaleLinear, scaleSqrt } from 'd3';
 import { WEIGHTS } from '../engine/fes.ts';
 import type { CompKey, Ranked } from '../model.ts';
-import { COMPONENTS } from '../model.ts';
+import { COMPONENTS, leaguesOf, unitOf } from '../model.ts';
 import { fmt, Segmented } from '../ui/primitives.tsx';
 import { ChartBar, COMP_FILL, goldRamp, Tip } from './kit.tsx';
 import { setHot, spotClass, useHot, useSpot } from './link.ts';
@@ -279,7 +279,7 @@ const LIST = 24;
 /** Each league's players by tier of the view's percentile; a tier opens as a list. */
 export function LeagueFlow({ w, board, onSelect }: { w: number; board: readonly Ranked[]; onSelect: (k: string) => void }) {
   const data = useMemo(() => {
-    const leagues = [...new Set(board.map((r) => r.league))].sort();
+    const leagues = leaguesOf(board.map((r) => r.league));
     const rows = leagues.length > 1 ? [...leagues, 'All'] : leagues;
     return rows.map((lg) => {
       const ps = lg === 'All' ? board : board.filter((r) => r.league === lg);
@@ -291,6 +291,7 @@ export function LeagueFlow({ w, board, onSelect }: { w: number; board: readonly 
       return { lg, n: ps.length, tiers };
     });
   }, [board]);
+  const unit = unitOf(data.map((d) => d.lg));
   const lw = Math.min(150, Math.max(96, w * 0.24));
   const RH = 34;
   const H = data.length * (RH + 10) + 8;
@@ -311,7 +312,7 @@ export function LeagueFlow({ w, board, onSelect }: { w: number; board: readonly 
         {TIERS.map((t) => <span key={t.id}><i style={{ background: goldRamp(t.t) }} />{t.name}{t.min ? ` (≥ ${t.min}th pctl)` : ''}</span>)}
       </figcaption>
       <div className="plot">
-        <svg width={w} height={H} role="group" onPointerLeave={() => setHover(null)} aria-label="Players by tier, league by league">
+        <svg width={w} height={H} role="group" onPointerLeave={() => setHover(null)} aria-label={`Players by tier, ${unit} by ${unit}`}>
           {data.map((d, i) => {
             const y0 = 4 + i * (RH + 10);
             let from = 0;
@@ -353,7 +354,7 @@ export function LeagueFlow({ w, board, onSelect }: { w: number; board: readonly 
       </div>
       {od && ot ? (
         <div className="flow-list">
-          <p className="kicker">{od.lg === 'All' ? 'All leagues' : od.lg} · {ot.name} · {ot.n}</p>
+          <p className="kicker">{od.lg === 'All' ? `All ${unit}s` : od.lg} · {ot.name} · {ot.n}</p>
           <div className="namechips">
             {(all ? ot.players : ot.players.slice(0, LIST)).map((r) => (
               <button key={r.key} type="button" className="chip" onClick={() => onSelect(r.key)}

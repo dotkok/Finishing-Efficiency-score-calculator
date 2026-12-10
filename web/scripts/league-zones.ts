@@ -14,6 +14,7 @@
  * season travels as one folder; skipped while it is not published. Bzzoiro records where each on-target shot crossed
  * the line, so 2026/27 also gets the goal mouth (a 3 x 3 grid over the frame
  * the builder measured from the season's goals, meta.goalFrame).
+ * Its European competitions (plan §9.15) are the same in data/2026-europe/.
  *
  * Same rules as 2015/16: zones are 6.8 m x 5 m cells over the last 35 m,
  * non-penalty shots; across runs from the attacker's left (Understat 1 - Y,
@@ -29,6 +30,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { leaguesOf } from '../src/model.ts';
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MIN = 25;
@@ -183,7 +185,7 @@ function aggregate(xs: Shot[], frame?: Frame) {
   };
 }
 
-function build(season: '2025' | '2026', folder: string): void {
+function build(season: '2025' | '2026' | '2026e', folder: string): void {
   const dir = join(WEB, 'public', 'data', ...(folder ? [folder] : []));
   if (!existsSync(join(dir, 'meta.json'))) {
     console.log(`league-zones: ${season} not published, skipped`);
@@ -197,7 +199,7 @@ function build(season: '2025' | '2026', folder: string): void {
     if (!byLeague.has(lg)) byLeague.set(lg, []);
     byLeague.get(lg)!.push(s);
   }
-  const leagues = [...byLeague.keys()].sort();
+  const leagues = leaguesOf(byLeague.keys());
   const agg: Record<string, ReturnType<typeof aggregate>> = {};
   for (const lg of leagues) agg[lg] = aggregate(byLeague.get(lg)!, meta.goalFrame);
   agg.all = aggregate(shots, meta.goalFrame);
@@ -215,3 +217,4 @@ function build(season: '2025' | '2026', folder: string): void {
 
 build('2025', '');
 build('2026', '2026');
+build('2026e', '2026-europe');

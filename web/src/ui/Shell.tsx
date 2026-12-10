@@ -7,11 +7,13 @@
  * season switch, the minutes filter back, and the site's F2 footer.
  * 2026/27 (plan §9.11): a live season from Bzzoiro Sports Data; its empty
  * page and the switch's "no data" mark show only while nothing is published.
+ * Europe 2026/27 (plan §9.15): its competitions are a season of their own here.
  */
 import { useEffect, useRef } from 'react';
 import type { Meta } from '../data.ts';
 import { starlight, updatedLabel } from '../data.ts';
-import type { Filters, SbBoards } from '../model.ts';
+import type { Filters, LiveSeason, SbBoards } from '../model.ts';
+import { FLOORS, isBzzoiro, isEurope, MINUTES, SEASON_LABEL } from '../model.ts';
 import type { View } from '../state.ts';
 import { WEIGHTS } from '../engine/fes.ts';
 import { applyTier, readTier, TIER_HINT, TIER_LABEL, TIER_NEXT, useTier } from '../theme/quality.ts';
@@ -33,12 +35,14 @@ const VIEWS: { id: View; label: string; tab: string }[] = [
 export const viewOff = (v: View, season: Filters['season'], empty = false) =>
   (season === '2015' && v === 'calculator') || (empty && v !== 'overview');
 
-export function Header({ view, filters, go, setSeason, mode, setMode, openAbout, empty26 }: {
+export function Header({ view, filters, go, setSeason, mode, setMode, openAbout, absent }: {
   view: View; filters: Filters; go: (v: View) => void; setSeason: (s: Filters['season']) => void;
   mode: Mode; setMode: (m: Mode) => void; openAbout: () => void;
-  /** 2026/27 has nothing published yet. */
-  empty26: boolean;
+  /** The seasons found to have nothing published yet. */
+  absent: Partial<Record<LiveSeason, boolean>>;
 }) {
+  const empty26 = !!absent['2026'];
+  const emptyEu = !!absent['2026e'];
   const ink = mode === 'dark';
   return (
     <header className="top">
@@ -51,12 +55,14 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout,
           options={[
             { value: '2026', label: <><span className="long">2026/27</span><span className="short">26/27</span>{empty26 && <span className="nodata" aria-hidden="true" />}</>,
               title: empty26 ? '2026/27, the current season: not published yet' : '2026/27, the current season: Bzzoiro Sports Data, updated daily' },
+            { value: '2026e', label: <>Europe{emptyEu && <span className="nodata" aria-hidden="true" />}</>,
+              title: emptyEu ? 'European competitions, 2026/27: not published yet' : 'Champions, Europa and Conference League, 2026/27: scored among themselves, updated daily' },
             { value: '2025', label: <><span className="long">2025/26</span><span className="short">25/26</span></>, title: '2025/26 season: Understat, to 15 Mar 2026' },
             { value: '2015', label: <><span className="long">2015/16</span><span className="short">15/16</span></>, title: '2015/16 season: StatsBomb open data, scores and ranks' }]} />
         <nav className="views" aria-label="Views">
           {VIEWS.map((v) => (
             <a key={v.id} href={`#/${v.id === 'overview' ? '' : v.id}`} aria-current={view === v.id ? 'page' : undefined}
-              aria-disabled={viewOff(v.id, filters.season, filters.season === '2026' && empty26) ? 'true' : undefined}
+              aria-disabled={viewOff(v.id, filters.season, filters.season !== '2015' && !!absent[filters.season]) ? 'true' : undefined}
               onClick={(e) => { e.preventDefault(); go(v.id); }}>{v.label}</a>
           ))}
         </nav>
@@ -64,7 +70,7 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout,
           <button type="button" className="pill" onClick={openAbout} aria-label="About the score">About</button>
           <button type="button" className="pill" onClick={() => setMode(ink ? 'light' : 'dark')}
             aria-label={ink ? 'Switch to paper mode' : 'Switch to ink mode'}>
-            <span className="dot" aria-hidden="true" />{ink ? 'Ink' : 'Paper'}
+            <span className="dot" aria-hidden="true" /><span className="mode-word">{ink ? 'Ink' : 'Paper'}</span>
           </button>
         </div>
       </div>
@@ -115,7 +121,7 @@ export function FilterBar({ filters, leagues, set, search, setSearch, searchLabe
     <div ref={bar} className="filters" role="search" aria-label="Filters">
       <div className="wrap filters-row">
         {showLeagues && (
-          <div className="chips" role="group" aria-label="Leagues">
+          <div className="chips" role="group" aria-label={isEurope(filters.season) ? 'Competitions' : 'Leagues'}>
             <button type="button" className="chip" aria-pressed={!filters.leagues.length} onClick={() => set({ leagues: [] })}>All</button>
             {leagues.map((lg) => (
               <button key={lg} type="button" className="chip"
@@ -130,13 +136,13 @@ export function FilterBar({ filters, leagues, set, search, setSearch, searchLabe
             <span className="f-label" aria-hidden="true">Shots</span>
             <Segmented label="Sample floor: more than this many shots" value={String(filters.floor)} disabled={sb}
               onChange={(v) => set({ floor: Number(v) })}
-              options={[0, 10, 20, 40].map((n) => ({ value: String(n), label: `>${n}`,
+              options={FLOORS(filters.season).map((n) => ({ value: String(n), label: `>${n}`,
                 title: sb ? '2015/16 is published at more than 20 shots only' : `Players with more than ${n} shots` }))} />
           </div>
           <select className="input mins" aria-label="Minimum minutes played" value={String(filters.minutes)} disabled={sb}
             title={sb ? '2015/16 is published without a minutes floor' : 'Keep players with at least this many minutes'}
             onChange={(e) => set({ minutes: Number(e.target.value) })}>
-            {[0, 450, 900, 1350, 1800].map((n) => <option key={n} value={n}>{n ? `≥ ${n} min` : 'Any minutes'}</option>)}
+            {MINUTES(filters.season).map((n) => <option key={n} value={n}>{n ? `≥ ${n} min` : 'Any minutes'}</option>)}
           </select>
         </div>
         {searchLabel && (
@@ -173,7 +179,7 @@ export function Footer({ meta, sb, season, openAbout }: { meta: Meta | null; sb:
           <p className="foot-meta">
             {season === '2015' && sb
               ? <span className="credit"><img src={`./${sb.logo}`} alt="StatsBomb" width={120} height={20} />{sb.credit}</span>
-              : <span>{meta ? `Data: ${meta.sources.join(' + ')} · ${updatedLabel(meta.fetchedAt)}` : `Data: ${season === '2026' ? 'Bzzoiro Sports Data' : 'Understat'}`}</span>}
+              : <span>{meta ? `Data: ${meta.sources.join(' + ')} · ${updatedLabel(meta.fetchedAt)}` : `Data: ${isBzzoiro(season) ? 'Bzzoiro Sports Data' : 'Understat'}`}</span>}
           </p>
           <p className="foot-meta foot-links">
             <a href={CASE_STUDY}>The FES case study</a>
@@ -190,13 +196,14 @@ export function Footer({ meta, sb, season, openAbout }: { meta: Meta | null; sb:
 }
 
 /** 2026/27 (plan §5.000 item 22, §9.11): selectable, and honest about why it is empty. */
-export function NoSeason({ setSeason }: { setSeason: (s: Filters['season']) => void }) {
+export function NoSeason({ season, setSeason }: { season: Filters['season']; setSeason: (s: Filters['season']) => void }) {
+  const europe = isEurope(season);
   return (
     <section className="plate pad noseason reveal" aria-labelledby="ns-h">
-      <p className="kicker">2026/27 · the current season</p>
+      <p className="kicker">{SEASON_LABEL[season]} · the current season</p>
       <h2 id="ns-h">Not published <em>yet</em></h2>
       <p>FES needs expected goals (xG) for every shot. Understat, the 2025/26 source, has been offline since early
-        November 2026, so this season comes from Bzzoiro Sports Data: per-shot xG for the five leagues, under a
+        November 2026, so this season comes from Bzzoiro Sports Data: per-shot xG for {europe ? 'the three European competitions' : 'the five leagues'}, under a
         licence that allows showing it here.</p>
       <h3 className="kicker">What it waits on</h3>
       <ul className="facts">
@@ -204,9 +211,11 @@ export function NoSeason({ setSeason }: { setSeason: (s: Filters['season']) => v
           where penalties are taken, and xG that is mostly measured rather than estimated.</li>
         <li>After that, a daily update.</li>
       </ul>
-      <p>Scores are never compared across seasons: each source has its own xG model.</p>
+      <p>{europe ? 'Europe is scored on its own: a score only means something against the players it is compared with.'
+        : 'Scores are never compared across seasons: each source has its own xG model.'}</p>
       <div className="ns-go">
-        <button type="button" className="pill solid" onClick={() => setSeason('2025')}>2025/26, to 15 March 2026</button>
+        {europe && <button type="button" className="pill solid" onClick={() => setSeason('2026')}>2026/27, the five leagues</button>}
+        <button type="button" className={europe ? 'pill' : 'pill solid'} onClick={() => setSeason('2025')}>2025/26, to 15 March 2026</button>
         <button type="button" className="pill" onClick={() => setSeason('2015')}>2015/16, StatsBomb</button>
       </div>
     </section>
@@ -224,13 +233,13 @@ export function About({ meta, sb, season, onClose }: { meta: Meta | null; sb: Sb
         <dl className="defs">
           <div><dt>WGP · goal overperformance</dt><dd>Goals minus xG, weighted up when the chances were hard.</dd></div>
           <div><dt>SSQ · shot selection</dt><dd>xG per shot times the share of shots on target.</dd></div>
-          <div><dt>CE · conversion</dt><dd>Goals per shot against the league's average.</dd></div>
+          <div><dt>CE · conversion</dt><dd>Goals per shot against the {isEurope(season) ? 'competition' : 'league'}'s average.</dd></div>
           <div><dt>BCC · big-chance finishing</dt><dd>The share of big chances scored, discounted by half the share missed; without big-chance data, non-penalty goals minus xG per game.</dd></div>
         </dl>
         <h3 className="kicker">Relative, always</h3>
         <p>Each part is scaled 0–1 within the players in view, then the weighted sum is scaled so that view runs 0–10. Change the filters and the scores change: compare scores only within one view, and never across seasons or sources.</p>
         <h3 className="kicker">The sample floor</h3>
-        <p>A handful of lucky finishes can top a table, so views default to players with more than 20 shots, and any score resting on 20 shots or fewer carries a small open mark.</p>
+        <p>A handful of lucky finishes can top a table, so views default to players with more than {isEurope(season) ? 10 : 20} shots, and any score resting on {isEurope(season) ? 10 : 20} shots or fewer carries a small open mark.{isEurope(season) ? ' The bar sits lower in Europe, where a team plays far fewer matches.' : ''}</p>
         <h3 className="kicker">The data</h3>
         {season === '2015' && sb ? (
           <>
@@ -240,12 +249,12 @@ export function About({ meta, sb, season, onClose }: { meta: Meta | null; sb: Sb
           </>
         ) : meta && (
           <>
-            <p>{meta.sources.join(' + ')}, season {meta.seasonLabel}, a snapshot to {age?.date} ({age?.days} days ago):
+            <p>{meta.sources.join(' + ')}, {isEurope(season) ? 'the European competitions of' : 'season'} {meta.seasonLabel}, a snapshot to {age?.date} ({age?.days} days ago):
               {' '}{meta.counts.players?.toLocaleString('en-GB')} player rows and {meta.counts.shots?.toLocaleString('en-GB')} shots.
               A big chance is a shot with xG of at least {meta.bigChanceXg}.</p>
             <ul className="facts">{meta.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
             {meta.xgMeasured && (
-              <p>Measured xG, by league: {Object.entries(meta.xgMeasured).map(([lg, v]) => `${lg} ${Math.round(v * 1000) / 10}%`).join(' · ')}.
+              <p>Measured xG, by {isEurope(season) ? 'competition' : 'league'}: {Object.entries(meta.xgMeasured).map(([lg, v]) => `${lg} ${Math.round(v * 1000) / 10}%`).join(' · ')}.
                 {' '}The rest is the source's own estimate from each shot's position.</p>
             )}
           </>

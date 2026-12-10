@@ -11,12 +11,22 @@ import type { Meta } from './data.ts';
 import type { PlayerRow } from './engine/fes.ts';
 import { queryPlayers, rankPopulation } from './engine/fes.ts';
 
-/** 2026 = the current season: Bzzoiro Sports Data (S3, decided 2026-12-08; plan §9.11). */
-export type SeasonId = '2025' | '2015' | '2026';
+/** 2026 = the current season: Bzzoiro Sports Data (S3, decided 2026-12-08; plan §9.11).
+ *  2026e = its European competitions, a field of their own (plan §9.15). */
+export type SeasonId = '2025' | '2015' | '2026' | '2026e';
 /** Seasons the engine scores live from a published snapshot (2015/16 ships ready-made boards). */
-export type LiveSeason = '2025' | '2026';
+export type LiveSeason = '2025' | '2026' | '2026e';
 export const isLive = (s: SeasonId): s is LiveSeason => s !== '2015';
-export const SEASON_LABEL: Record<SeasonId, string> = { '2026': '2026/27', '2025': '2025/26', '2015': '2015/16' };
+export const SEASON_LABEL: Record<SeasonId, string> = { '2026': '2026/27', '2026e': 'Europe 2026/27', '2025': '2025/26', '2015': '2015/16' };
+/** Seasons from Bzzoiro Sports Data (one feed, one xG model). */
+export const isBzzoiro = (s: SeasonId): s is '2026' | '2026e' => s === '2026' || s === '2026e';
+export const isEurope = (s: SeasonId) => s === '2026e';
+/** The shot floors a season offers, the one it starts on, and its minutes. Europe
+ *  is 4 to 6 matches a team by December, so its floors sit lower: over 5 shots is
+ *  still topped by three goals from six, over 10 (101 forwards) is not. */
+export const FLOORS = (s: SeasonId) => (isEurope(s) ? [0, 5, 10, 20] : [0, 10, 20, 40]);
+export const DEFAULT_FLOOR = (s: SeasonId) => (isEurope(s) ? 10 : 20);
+export const MINUTES = (s: SeasonId) => (isEurope(s) ? [0, 180, 270, 360, 450] : [0, 450, 900, 1350, 1800]);
 export type PosKey = 'F' | 'FMD';
 
 export interface Filters {
@@ -73,7 +83,19 @@ export interface SbBoards {
 
 export const LEAGUE_ABBR: Record<string, string> = {
   'Premier League': 'PL', 'La Liga': 'LL', Bundesliga: 'BL', 'Serie A': 'SA', 'Ligue 1': 'L1',
+  'Champions League': 'UCL', 'Europa League': 'UEL', 'Conference League': 'UECL',
 };
+const EUROPEAN = ['Champions League', 'Europa League', 'Conference League'];
+export const isEuropean = (league: string) => EUROPEAN.includes(league);
+/** Each league once: A to Z, and the European competitions in their own order. */
+export const leaguesOf = (names: Iterable<string>) => [...new Set(names)]
+  .sort((a, b) => EUROPEAN.indexOf(a) - EUROPEAN.indexOf(b) || a.localeCompare(b));
+/** What a field's leagues are called: "league", or "competition" in Europe. */
+export const unitOf = (leagues: readonly string[]) => (leagues.some(isEuropean) ? 'competition' : 'league');
+/** "in the Bundesliga", "in the Champions League", but "in La Liga", "in Serie A", "in Ligue 1". */
+export const theLeague = (lg: string) => (lg === 'Bundesliga' || lg === 'Premier League' || isEuropean(lg) ? `the ${lg}` : lg);
+/** At or under this many shots a score is marked as thin. */
+export const thinAt = (league: string) => (isEuropean(league) ? 10 : 20);
 
 export const keyOf = (name: string, squad: string, league: string) => `${name}|${squad}|${league}`;
 
@@ -144,7 +166,8 @@ export function percentileOf(values: readonly number[], v: number): number {
 /** "Forwards with more than 20 shots, all leagues": the population every view names. */
 export function populationLabel(f: Filters): string {
   const who = f.pos === 'F' ? 'Forwards' : 'Outfield players';
-  const lg = !f.leagues.length ? 'all leagues' : f.leagues.length === 1 ? f.leagues[0] : `${f.leagues.length} leagues`;
+  const units = isEurope(f.season) ? 'competitions' : 'leagues';
+  const lg = !f.leagues.length ? `all ${units}` : f.leagues.length === 1 ? f.leagues[0] : `${f.leagues.length} ${units}`;
   const mins = isLive(f.season) && f.minutes > 0 ? `, at least ${f.minutes} minutes` : '';
   return `${who}, more than ${f.floor} shots${mins}, ${lg}`;
 }

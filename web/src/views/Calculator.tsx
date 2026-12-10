@@ -12,7 +12,7 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import type { PlayerRow, CalculatorInput } from '../engine/fes.ts';
 import { inputFromRow, queryPlayers, rankPopulation, scoreCandidate, WEIGHTS } from '../engine/fes.ts';
-import { keyOf } from '../model.ts';
+import { keyOf, unitOf } from '../model.ts';
 import { fmt, ord } from '../ui/primitives.tsx';
 import { Combo } from '../ui/Picker.tsx';
 import type { Option } from '../ui/Picker.tsx';
@@ -73,6 +73,7 @@ const score = (population: readonly PlayerRow[], v: Values, league: string) => {
 export function Calculator({ players, leagues }: { players: readonly PlayerRow[]; leagues: string[] }) {
   const [v, setV] = useState(EMPTY);
   const [league, setLeague] = useState(leagues.includes('Premier League') ? 'Premier League' : leagues[0]);
+  const unit = unitOf(leagues);
   const [from, setFrom] = useState<string | null>(null);
   const population = useMemo(() => queryPlayers(players, { positions: ['F', 'M', 'D'] }), [players]);
   const ranked = useMemo(() => rankPopulation(population), [population]);
@@ -125,7 +126,7 @@ export function Calculator({ players, leagues }: { players: readonly PlayerRow[]
         </div>
         <div className="calc-grid">
           <div className="field">
-            <label htmlFor="calc-league" className="kicker">League</label>
+            <label htmlFor="calc-league" className="kicker">{unit === 'league' ? 'League' : 'Competition'}</label>
             <select id="calc-league" className="input" value={league} onChange={(e) => setLeague(e.target.value)}>
               {leagues.map((l) => <option key={l} value={l}>{l}</option>)}
             </select>

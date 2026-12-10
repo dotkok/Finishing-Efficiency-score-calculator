@@ -11,12 +11,14 @@
  * the source's licence rules out publishing a league's every shot as one file.
  * On the portfolio a daily job also saves it to the site's database, which
  * answers at live/2026/ (§9.12); the app uses whichever copy is newer. With
- * neither, it shows the empty page (SeasonAbsent).
+ * neither, it shows the empty page (SeasonAbsent). Its European competitions
+ * (§9.15) work the same way, in data/2026-europe/ and live/2026-europe/.
  */
 
 import { loadPlayers, rankPopulation } from './engine/fes.ts';
 import type { PlayerRow, ScoredRow, Snapshot } from './engine/fes.ts';
 import type { LiveSeason, SeasonId } from './model.ts';
+import { isBzzoiro, leaguesOf } from './model.ts';
 
 export interface Meta {
   season: number;
@@ -43,7 +45,11 @@ export interface Meta {
 export class SeasonAbsent extends Error {}
 
 /** Where a season may be found. The newest copy that answers wins. */
-const BASES: Record<LiveSeason, string[]> = { '2025': ['./data/'], '2026': ['./live/2026/', './data/2026/'] };
+const BASES: Record<LiveSeason, string[]> = {
+  '2025': ['./data/'],
+  '2026': ['./live/2026/', './data/2026/'],
+  '2026e': ['./live/2026-europe/', './data/2026-europe/'],
+};
 /** The live copy comes from a database that may be waking up; past this, the stored copy will do. */
 const LIVE_WAIT_MS = 6000;
 
@@ -133,7 +139,7 @@ export function loadDataset(season: LiveSeason = '2025'): Promise<Dataset> {
   if (!p) {
     p = loadMeta(season).then((meta) => getJson<Snapshot>(`${meta.base}players.json`).then((snap) => {
       const players = loadPlayers(snap);
-      const leagues = [...new Set(players.map((r) => r.League))].sort();
+      const leagues = leaguesOf(players.map((r) => r.League));
       return { meta, players, leagues };
     }));
     p.catch(() => datasets.delete(season)); // let a later visit retry
@@ -155,7 +161,7 @@ export function loadHome(): Promise<Dataset> {
     getJson<Meta>('./data/meta.json'),
   ]).then(([snap, meta]) => {
     const players = loadPlayers(snap);
-    return { meta: { ...meta, base: BASES['2025'][0] }, players, leagues: [...new Set(players.map((p) => p.League))].sort() };
+    return { meta: { ...meta, base: BASES['2025'][0] }, players, leagues: leaguesOf(players.map((p) => p.League)) };
   });
   return homePromise;
 }
@@ -255,7 +261,7 @@ const zonePromises = new Map<SeasonId, Promise<unknown>>();
 export function loadZones<T>(season: SeasonId): Promise<T> {
   let p = zonePromises.get(season);
   if (!p) {
-    p = season === '2026' ? loadMeta('2026').then((m) => getJson<T>(`${m.base}zones.json`))
+    p = isBzzoiro(season) ? loadMeta(season).then((m) => getJson<T>(`${m.base}zones.json`))
       : getJson<T>(season === '2015' ? './data/sb-2015-16-leagues.json' : './derived/zones-2025.json');
     p.catch(() => zonePromises.delete(season));
     zonePromises.set(season, p);

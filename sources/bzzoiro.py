@@ -48,6 +48,15 @@ LEAGUES = [
     ("ligue_1", "Ligue 1", "France", {"ligue 1", "ligue 1 mcdonald's"}),
 ]
 
+# The European competitions, a season of their own: scored among themselves,
+# kept in their own cache and published to their own folder (plan section 9.15).
+EUROPE_CACHE_PATH = os.path.join(BASE_DIR, "data", "bzzoiro", "europe.db")
+EUROPE = [
+    ("champions_league", "Champions League", "Europe", {"champions league", "uefa champions league"}),
+    ("europa_league", "Europa League", "Europe", {"europa league", "uefa europa league"}),
+    ("conference_league", "Conference League", "Europe", {"conference league", "uefa conference league"}),
+]
+
 
 class BzzoiroError(RuntimeError):
     pass
@@ -126,7 +135,7 @@ def results(body) -> list:
     """A list endpoint's rows, whether paginated ({results: [...]}) or bare."""
     if isinstance(body, list):
         return body
-    for k in ("results", "players", "data"):
+    for k in ("results", "players", "player_stats", "data"):
         if isinstance(body, dict) and isinstance(body.get(k), list):
             return body[k]
     raise BzzoiroError(f"not a list response: keys {sorted(body)[:20] if isinstance(body, dict) else type(body)}")
@@ -236,12 +245,12 @@ class Client:
 
 # ── league and season resolution ─────────────────────────────────────────
 
-def resolve_leagues(client: Client) -> list[dict]:
-    """Our five leagues, by country, checked by name, with their current season.
+def resolve_leagues(client: Client, wanted: list | None = None) -> list[dict]:
+    """Our five leagues (or `wanted`), by country, checked by name, with their current season.
     The docs ask clients to resolve the season through the API rather than
     hard-code ids; a league whose name is not on our list stops the run."""
     out = []
-    for key, name, country, accepted in LEAGUES:
+    for key, name, country, accepted in LEAGUES if wanted is None else wanted:
         rows = client.pages("leagues/", {"country": country})
         found = [r for r in rows if norm(pick(r, "name", default="")) in accepted
                  and not pick(r, "is_women", default=False)]
@@ -276,6 +285,18 @@ def positions_known(con) -> dict:
             if p:
                 pos[pick(r, "player_id", "player.id", "id")] = p
     return pos
+
+
+def names_known(con) -> dict:
+    """player id -> (name, short name), from squads and profiles."""
+    out = {}
+    for kind in ("player", "squad"):
+        for _, _, body in raw_items(con, kind):
+            for r in (body if isinstance(body, list) else [body]):
+                name = pick(r, "name", default=None)
+                if name:
+                    out[pick(r, "id")] = (name, pick(r, "short_name", default="") or "")
+    return out
 
 
 def missing_positions(con) -> list:

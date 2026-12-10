@@ -13,7 +13,7 @@
 import { useMemo, useState } from 'react';
 import { Delaunay, scaleLinear, scaleSqrt } from 'd3';
 import type { CompKey, Ranked } from '../model.ts';
-import { COMPONENTS } from '../model.ts';
+import { COMPONENTS, LEAGUE_ABBR, leaguesOf, unitOf } from '../model.ts';
 import { fmt } from '../ui/primitives.tsx';
 import { median, Tip } from './kit.tsx';
 import { setHot, spotClass, useHot, useSpot } from './link.ts';
@@ -55,12 +55,13 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
   const hot = useHot();
   const spot = useSpot();
   const live = board.some((r) => r.totals);
-  const lw = w < 520 ? 34 : 116;
+  // room for the longest name ("Conference League" is wider than any of the five leagues)
+  const lw = w < 520 ? 34 : Math.max(116, ...board.map((r) => r.league.length * 7.4));
   const x = useMemo(() => scaleLinear().domain([0, 10]).range([lw + 12, w - 14]), [w, lw]);
   const layout = useMemo(() => {
     const maxSh = Math.max(1, ...board.map((r) => r.totals?.sh ?? 0));
     const s = scaleSqrt().domain([0, maxSh]).range([1.8, w < 520 ? 4 : 5.5]);
-    const leagues = [...new Set(board.map((r) => r.league))].sort();
+    const leagues = leaguesOf(board.map((r) => r.league));
     let top = 8;
     const rows = leagues.map((lg) => {
       const ps = board.filter((r) => r.league === lg && Number.isFinite(r.fes));
@@ -91,11 +92,10 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
   const [touch, setTouch] = useState(false);
   const linked = hot && hot !== hover?.d.key ? all.find((p) => p.d.key === hot) : null;
   const sel = all.find((p) => p.d.key === selected);
-  const abbr: Record<string, string> = { 'Premier League': 'PL', 'La Liga': 'LL', Bundesliga: 'BL', 'Serie A': 'SA', 'Ligue 1': 'L1' };
   return (
     <figure className="fchart swarm">
       <svg width={w} height={layout.H} role="group"
-        aria-label={`FES by league: ${layout.rows.map((r) => `${r.lg} median ${fmt.fes(r.med)}`).join(', ')}.`}
+        aria-label={`FES by ${unitOf(layout.rows.map((r) => r.lg))}: ${layout.rows.map((r) => `${r.lg} median ${fmt.fes(r.med)}`).join(', ')}.`}
         onPointerDown={(e) => setTouch(e.pointerType === 'touch')}
         onPointerMove={(e) => { if (e.pointerType !== 'touch') point(pick(e)); }}
         onPointerLeave={(e) => { if (e.pointerType !== 'touch') point(null); }}
@@ -115,7 +115,7 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
               onClick={(e) => { e.stopPropagation(); onLeague(league === r.lg ? null : r.lg); }}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onLeague(league === r.lg ? null : r.lg); } }}>
               <rect className="hit" x={0} y={r.cy - 16} width={lw + 6} height={32} rx={4} />
-              <text className="rowname" x={lw} y={r.cy + 4} textAnchor="end">{w < 520 ? abbr[r.lg] ?? r.lg : r.lg}</text>
+              <text className="rowname" x={lw} y={r.cy + 4} textAnchor="end">{w < 520 ? LEAGUE_ABBR[r.lg] ?? r.lg : r.lg}</text>
             </g>
             <line className="med" x1={x(r.med)} x2={x(r.med)} y1={r.cy - r.half + 2} y2={r.cy + r.half - 2} aria-hidden="true" />
             <g className="pts">
@@ -151,7 +151,7 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
       <figcaption className="chart-key">
         <span><i className="k-top" />Top 10 overall</span>
         <span><i className="k-pt" />{live ? 'Others · size = shots' : 'Others'}</span>
-        <span><i className="k-med" />League median</span>
+        <span><i className="k-med" />{unitOf(layout.rows.map((r) => r.lg)) === 'league' ? 'League' : 'Competition'} median</span>
       </figcaption>
     </figure>
   );

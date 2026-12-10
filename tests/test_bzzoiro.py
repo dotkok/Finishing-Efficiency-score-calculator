@@ -12,6 +12,10 @@ league's first match carries one of each thing the builder must handle: a
 penalty, a shot listed twice, an own goal, a goal listed twice with a
 different xG, a shoot-out row, an estimated xG. One player moves from the
 Premier League to La Liga.
+
+Europe (plan section 9.15) reuses three of those leagues as its competitions,
+and adds what only Europe has: qualifying rounds, and minutes that have to be
+added up match by match.
 """
 
 from __future__ import annotations
@@ -147,6 +151,56 @@ class FakeAPI:
         if parts[0] == "players":
             return 200, {}, {"id": int(parts[1]), "name": "Someone", "position": "F"}
         return 404, {}, {"error": True, "status": 404, "detail": "Not found."}
+
+
+class EuropeAPI(FakeAPI):
+    """The same season, dressed as the three European competitions."""
+
+    COMP = {7: (1, "Champions League"), 8: (2, "Europa League"), 83: (3, "Conference League")}
+
+    def __call__(self, url, params, headers):
+        path = url[len(bz.BASE):]
+        parts = path.strip("/").split("/")
+        if parts == ["leagues"] and params.get("country") == "Europe":
+            self.calls.append(path)
+            rows = [{"id": i, "name": n} for i, (_, n) in self.COMP.items()]
+            rows += [{"id": 900, "name": "Super Cup"}, {"id": 901, "name": "Champions League", "is_women": True}]
+            return 200, {}, {"count": len(rows), "next": None, "results": rows}
+        if parts[0] == "leagues" and parts[2] == "season":
+            i = int(parts[1])
+            return 200, {}, {"league_id": i, "season": {"id": 700 + i, "name": f"UEFA {self.COMP[i][1]} 26/27",
+                                                          "year": 2026, "is_current": True}}
+        if parts == ["events"]:
+            self.calls.append(path)
+            e1, e2 = self.events[self.COMP[params["league_id"]][0]]
+            early = {**e1, "event_date": "2026-08-20T19:00:00+00:00"}
+            return 200, {}, {"count": 5, "next": None, "results": [
+                {**e1, "stage": "league-phase", "replaced_by": None},
+                {**e2, "stage": "round-of-sixteen", "replaced_by": None},       # a name never seen: kept
+                {**early, "id": e1["id"] + 90000, "stage": "qualification-round-3"},
+                {**early, "id": e1["id"] + 91000, "stage": "playoff-round"},
+                {**e2, "id": e2["id"] + 92000, "stage": "league-phase", "replaced_by": e2["id"]}]}
+        if parts[0] == "events" and parts[2] == "player-stats":
+            self.calls.append(path)
+            eid = int(parts[1])
+            L, first = eid // 1000, eid % 1000 == 1
+            rows = []
+            for (tid, lg), players in self.team_stats.items():
+                for p in players if lg == L else []:
+                    part = 90 if first and p["minutes"] > 90 else p["minutes"] - 90 if p["minutes"] > 90 else p["minutes"] * first
+                    rows.append({"player_id": p["player_id"], "team_id": tid, "minutes_played": part, "fouls": 0,
+                                 "goals": p["goals"] * first, "total_shots": p["shots"] * first,
+                                 "expected_goals": p["xg"] * first, "expected_assists": p["xa"] * first,
+                                 "bsd_rating_breakdown": {"long": "story"}})
+            return 200, {}, {"event_id": eid, "count": len(rows), "player_stats": rows}
+        if parts == ["players"]:
+            self.calls.append(path)
+            listed = [{"id": p["player_id"], "name": p["player_name"], "position": p.get("position", "M")}
+                      for (tid, _), players in self.team_stats.items() if tid == params["team_id"]
+                      for p in players if p["player_id"] != 211]                # 211 is in no squad list
+            return 200, {}, {"count": len(listed), "next": None, "results": listed}
+        assert parts[0] != "teams", "Europe never asks for season totals: they count the qualifiers"
+        return super().__call__(url, params, headers)
 
 
 def real_shape(row):
@@ -391,10 +445,52 @@ def run() -> list:
         check("meta carries the measured-xG share; no goal frame from under 50 goals",
               set(m["xgMeasured"]) == set(export_snapshot.LEAGUE_NAMES.values()) and "goalFrame" not in m)
 
+        # ── Europe: its own cache, its own names, its own rules ──────────
+        api = EuropeAPI()
+        edb = os.path.join(tmp, "europe.db")
+        con = bz.open_cache(edb)
+        client = bz.Client(TOKEN, con, transport=api, sleep=lambda s: None)
+        later = T0 + timedelta(days=3)
+        quiet = {"log": lambda *a: None, "now": lambda: later}
+        r = fetch_bzzoiro.fetch_europe(client, con, **quiet)
+        check("Europe: qualifying and replaced matches are left out, later rounds kept whatever they are called",
+              r["stats"] == 6 and not any(str(x) in c for c in api.calls for x in (91001, 92001, 93002)), str(r))
+        check("Europe: the competitions are found by name (not the Super Cup, not the women's)",
+              [x["league_id"] for x in bz.get_raw(con, "leagues", "all")[1]] == [7, 8, 83])
+        check("Europe: a player in no squad list gets one profile", r["players"] == 1 and "players/211/" in api.calls)
+        r = fetch_bzzoiro.fetch_europe(client, con, **quiet)
+        check("Europe: settled matches come from the cache", (r["stats"], r["stats_cached"], r["squads"]) == (0, 6, 0), str(r))
+        check("Europe: a competition still in qualifying has no matches yet",
+              fetch_bzzoiro.european_matches([{"id": 1, "stage": "qualification-round-1", "event_date": "2026-07-01"}]) == [])
+        try:
+            fetch_bzzoiro.european_matches([{"id": 1, "stage": "group-stage", "event_date": "2026-09-20"}])
+            check("Europe: matches but no league phase stops the fetch", False)
+        except bz.BzzoiroError as err:
+            check("Europe: matches but no league phase stops the fetch", "group-stage" in str(err))
+        res = season.build(con)
+        con.close()
+        ep = res["players"].set_index("_us_id")
+        a = ep.loc["bz101-champions_league"]
+        check("Europe: minutes and matches are added up match by match", (a.Time, a.Games, a.Sh, a.Gls) == (180, 2, 3, 2),
+              f"{a.Time} {a.Games} {a.Sh} {a.Gls}")
+        check("Europe: the profile's name is used", ep.loc["bz211-europa_league"].Player == "Someone")
+        check("Europe: an unused substitute gets no row", not any(ep.index.str.startswith("bz999")))
+        estage = os.path.join(tmp, "europe-stage")
+        em = export_snapshot.export(edb, estage)["meta"]
+        check("Europe: the season says what it is", em.get("competition") == "europe" and "competition" not in m
+              and {x["name"] for x in em["leagues"]} == vs.EUROPE, str([x["name"] for x in em["leagues"]]))
+
         # ── the gate ──────────────────────────────────────────────────────
         keep = vs.MIN_LEAGUE_ROWS
         vs.MIN_LEAGUE_ROWS = 1          # a synthetic league has a handful of rows
         try:
+            rep = vs.validate(estage)
+            check("Europe passes the gate", not rep.count("FAIL"), rep.text())
+            check("Europe never replaces the leagues: the gate refuses a swap of competitions",
+                  ("FAIL", "P4-competition") in vs.validate(estage, stage).findings)
+            emp = os.path.join(estage, "meta.json")
+            _dump(emp, {k: v for k, v in em.items() if k != "competition"})
+            check("Europe without its label fails the gate", ("FAIL", "S2-leagues") in vs.validate(estage).findings)
             rep = vs.validate(stage)
             fails = {code for (sev, code) in rep.findings if sev == "FAIL"}
             check("the synthetic season passes the gate", not fails, rep.text())

@@ -9,6 +9,7 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
+import { leaguesOf, unitOf } from '../model.ts';
 import { readTier } from '../theme/quality.ts';
 import { fmt, Segmented } from '../ui/primitives.tsx';
 import { Measure } from '../charts/kit.tsx';
@@ -49,7 +50,8 @@ export function Leagues({ board, population, metric, setMetric, onOpen, onLeague
   const live = board.some((r) => r.totals);
   const metrics = live ? LIVE : BOARD;
   const m = metrics.find((x) => x.id === metric) ?? metrics[0];
-  const leagues = useMemo(() => [...new Set(board.map((r) => r.league))].sort(), [board]);
+  const leagues = useMemo(() => leaguesOf(board.map((r) => r.league)), [board]);
+  const unit = unitOf(leagues);
   const cols = useMemo(() => leagues.map((lg) => {
     const rows = board.filter((r) => r.league === lg);
     const top = [...rows].filter((r) => Number.isFinite(m.get(r))).sort((a, b) => m.get(b) - m.get(a)).slice(0, Number(depth));
@@ -91,7 +93,7 @@ export function Leagues({ board, population, metric, setMetric, onOpen, onLeague
       <div className="lg-bar">
         <Segmented label="Metric" value={m.id} options={metrics.map((x) => ({ value: x.id, label: x.label }))} onChange={setMetric} />
         <Segmented label="Players shown" value={depth} options={(['5', '10', '20'] as const).map((n) => ({ value: n, label: `Top ${n}` }))} onChange={setDepth} />
-        <p className="kicker">{population} · scored across every league at once</p>
+        <p className="kicker">{population} · scored across every {unit} at once</p>
       </div>
       <div className="lg-grid" ref={grid}>
         {cols.map((c) => (
@@ -108,7 +110,7 @@ export function Leagues({ board, population, metric, setMetric, onOpen, onLeague
                     onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); }} onPointerLeave={() => setHot(null)}>
                     <span className="num k">{k + 1}</span>
                     <span className="who"><span className="name">{r.name}</span>
-                      <span className="club"><span className="num" title="Rank across every league">#{r.rank}</span> · {r.squad}</span></span>
+                      <span className="club"><span className="num" title={`Rank across every ${unit}`}>#{r.rank}</span> · {r.squad}</span></span>
                     <span className="val num">{m.f(m.get(r))}</span>
                     <span className="track" aria-hidden="true"><span style={{ width: w(m.get(r)) }} />
                       <i className="med" style={{ left: w(c.med) }} /></span>
@@ -119,8 +121,8 @@ export function Leagues({ board, population, metric, setMetric, onOpen, onLeague
           </section>
         ))}
       </div>
-      <p className="hint">Gold marks a top-10 finisher across every league. On each league's line every tick is a player: the
-        tall one is the league's median, the dotted one everyone's. The tick on each bar is the league's median too. Press a name to open it.</p>
+      <p className="hint">Gold marks a top-10 finisher across every {unit}. On each {unit}'s line every tick is a player: the
+        tall one is the {unit}'s median, the dotted one everyone's. The tick on each bar is the {unit}'s median too. Press a name to open it.</p>
     </div>
   );
 }

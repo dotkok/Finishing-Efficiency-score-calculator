@@ -18,7 +18,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Meta, Shot } from '../data.ts';
 import { loadZones, shotsFor } from '../data.ts';
 import type { Filters, Ranked, SeasonId, ZoneDoc } from '../model.ts';
-import { isLive, SEASON_LABEL } from '../model.ts';
+import { isEurope, isLive, SEASON_LABEL } from '../model.ts';
 import type { ShotsMode } from '../state.ts';
 import { FesBar, fmt, LeagueTag, Segmented } from '../ui/primitives.tsx';
 import { Picker } from '../ui/Picker.tsx';
@@ -83,7 +83,7 @@ export function Shots({ season, board, filters, population, mode, setMode, playe
       <div className="shots-bar">
         {live ? (
           <Segmented label="Shots of" value={m} onChange={setMode}
-            options={[{ value: 'player', label: 'A player' }, { value: 'league', label: 'A league' }]} />
+            options={[{ value: 'player', label: 'A player' }, { value: 'league', label: isEurope(season) ? 'A competition' : 'A league' }]} />
         ) : (
           <p className="kicker">2015/16 · league-level analysis only: StatsBomb's licence keeps each player's shots private</p>
         )}
@@ -234,8 +234,10 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
 }
 
 function LeagueShots({ season, initial }: { season: SeasonId; initial: string }) {
-  // the season beside it: the one before 2026/27; 2015/16 and 2025/26 face each other
-  const other: SeasonId = season === '2026' ? '2025' : season === '2025' ? '2015' : '2025';
+  // the season beside it: the one before 2026/27; 2015/16 and 2025/26 face
+  // each other; Europe faces its own season's leagues (the same feed and xG)
+  const europe = isEurope(season);
+  const other: SeasonId = europe ? '2026' : season === '2025' ? '2015' : '2025';
   const [doc, setDoc] = useState<ZoneDoc | null>(null);
   const [odoc, setOdoc] = useState<ZoneDoc | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -244,6 +246,7 @@ function LeagueShots({ season, initial }: { season: SeasonId; initial: string })
   const [side, setSide] = useState<'one' | 'both'>('one');
   const [zone, setZone] = useState<string | null>(null);
   useEffect(() => {
+    setOdoc(null);
     loadZones<ZoneDoc>(season).then(setDoc, (e: unknown) => setErr(String(e)));
   }, [season]);
   useEffect(() => {
@@ -254,8 +257,11 @@ function LeagueShots({ season, initial }: { season: SeasonId; initial: string })
 
   const key = doc.agg[lg] ? lg : 'all';
   const a = doc.agg[key];
-  const b = side === 'both' && odoc ? odoc.agg[key] ?? null : null;
-  const label = (d: ZoneDoc) => `${key === 'all' ? `All ${d.leagues.length} leagues` : key}, ${d.seasonLabel} (${d.source})`;
+  const b = side === 'both' && odoc ? odoc.agg[europe ? 'all' : key] ?? null : null;
+  const label = (d: ZoneDoc) => {
+    const unit = europe && d === doc ? 'competitions' : 'leagues';
+    return `${key === 'all' || (europe && d !== doc) ? `All ${d.leagues.length} ${unit}` : key}, ${d.seasonLabel} (${d.source})`;
+  };
   const max = zoneMax(metric, b ? [a, b] : [a]);
   const both = side === 'both' && b && odoc;
   const mapW = (w: number) => Math.min(both ? Math.floor((w - 16) / 2) : w, 520);
@@ -272,11 +278,11 @@ function LeagueShots({ season, initial }: { season: SeasonId; initial: string })
   return (
     <>
       <div className="plate pad shot-filters">
-        <Segmented label="League" value={key} onChange={setLg}
+        <Segmented label={europe ? 'Competition' : 'League'} value={key} onChange={setLg}
           options={[{ value: 'all', label: 'All' }, ...doc.leagues.map((l) => ({ value: l, label: l }))]} />
         <Segmented label="Colour the zones by" value={metric} onChange={setMetric} options={ZONE_METRICS} />
-        <Segmented label="Seasons" value={side} onChange={setSide}
-          options={[{ value: 'one', label: doc.seasonLabel }, { value: 'both', label: `Beside ${SEASON_LABEL[other]}` }]} />
+        <Segmented label={europe ? 'Beside the leagues' : 'Seasons'} value={side} onChange={setSide}
+          options={[{ value: 'one', label: europe ? 'Europe' : doc.seasonLabel }, { value: 'both', label: `Beside ${europe ? 'the five leagues' : SEASON_LABEL[other]}` }]} />
       </div>
       {side === 'both' && odoc && !b && <p className="hint">{key} is not in the {odoc.seasonLabel} data{other === '2015' ? ' (the StatsBomb release holds only Leverkusen\'s Bundesliga matches)' : ''}.</p>}
 
@@ -287,7 +293,8 @@ function LeagueShots({ season, initial }: { season: SeasonId; initial: string })
       <section className="plate pad" aria-label="Where the shots came from">
         <h3 className="ctitle">Where the shots came <em>from</em></h3>
         <p className="cguide">Non-penalty shots in 5 m × 6.8 m zones over the last 35 m, as the attacker sees the goal.
-          {metric === 'conv' && both ? ' Conversion needs no xG model, so the two seasons compare fairly; xG per shot does not (each source has its own model).' : ''}</p>
+          {both && europe ? ' Both come from the same feed and the same xG model, so they compare fairly.'
+            : metric === 'conv' && both ? ' Conversion needs no xG model, so the two seasons compare fairly; xG per shot does not (each source has its own model).' : ''}</p>
         <Measure className={`zones${both ? ' two' : ''}`}>{(w) => (
           <>
             <ZoneMap width={mapW(w)} doc={doc} agg={a} metric={metric} max={max} label={label(doc)} zone={zone} setZone={setZone} />
@@ -302,7 +309,7 @@ function LeagueShots({ season, initial }: { season: SeasonId; initial: string })
           <h3 className="ctitle">Where in the goal</h3>
           <p className="cguide">{a.mouth.length > 0 && doc.source !== 'StatsBomb'
             ? `Where ${doc.source} records each on-target shot crossing the line, in a frame measured from the season's goals.`
-            : 'Where StatsBomb records each shot ending.'} Understat does not record it, so 2025/26 has none.</p>
+            : 'Where StatsBomb records each shot ending.'}{europe ? '' : ' Understat does not record it, so 2025/26 has none.'}</p>
           <Measure>{(w) => (a.mouth.length > 0
             ? <GoalMouth width={w} cells={a.mouth} n={doc.mouthGrid} />
             : b && <GoalMouth width={w} cells={b.mouth} n={odoc!.mouthGrid} />)}</Measure>

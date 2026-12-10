@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { LEAGUE_ABBR } from '../model.ts';
+import { LEAGUE_ABBR, thinAt } from '../model.ts';
 
 export const fmt = {
   fes: (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—'),
@@ -71,9 +71,9 @@ export function MicroBars({ c }: { c: Record<(typeof COMP_KEYS)[number], number>
   );
 }
 
-/** The evidence mark: a score that stands on few shots (≤ 20) is flagged, not hidden. */
-export function FewShots({ sh }: { sh: number | undefined }) {
-  if (sh === undefined || sh > 20) return null;
+/** The evidence mark: a score that stands on few shots (≤ 20; ≤ 10 in Europe) is flagged, not hidden. */
+export function FewShots({ sh, league }: { sh: number | undefined; league: string }) {
+  if (sh === undefined || sh > thinAt(league)) return null;
   return (
     <span className="few" title={`${sh} shots: a thin sample, read with care`}>
       <span aria-hidden="true" />

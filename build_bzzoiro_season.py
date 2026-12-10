@@ -2,6 +2,7 @@
 Bzzoiro 2026/27 -> the `players` and `player_shots` tables FES scores.
 =====================================================================
     python build_bzzoiro_season.py      # build from the cache, reconcile, report
+    python build_bzzoiro_season.py --europe   # the European competitions (data/bzzoiro/europe.db)
 
 Reads the raw cache fetch_bzzoiro.py filled (data/bzzoiro/bzzoiro.db,
 git-ignored) and writes `players`, `player_shots` and `snapshot_info` INTO
@@ -83,7 +84,7 @@ POSITION = {"G": "GK", "GK": "GK", "D": "D", "M": "M", "F": "F"}
 # the app's default Forwards view. A midfielder it also lists at one of these is a forward too ("F M").
 FORWARD_SPOTS = {"ST", "CF", "SS", "LW", "RW"}
 LAST_SEASON = os.path.join(bz.BASE_DIR, "web", "public", "data", "players.json")
-LEAGUE_KEYS = {key: name for key, name, _, _ in bz.LEAGUES}
+EUROPE_KEYS = {key for key, _, _, _ in bz.EUROPE}
 
 PLAYER_COLS = ["Player", "Squad", "League", "Pos", "Gls", "xG", "Sh", "npxG", "npg", "Games", "Time",
                "xA", "SoT", "BC", "BC_Goals", "BCM", "_league_key", "_us_id"]
@@ -106,6 +107,18 @@ CAVEATS = [
     "A player who moved between leagues has one row per league, each with its own shots.",
     "Forwards are the players Bzzoiro lists as forwards, plus midfielders it also lists at striker or on "
     "the wing; where it gives no detailed position, plus those Understat listed as forwards in 2025/26.",
+]
+EUROPE_CAVEATS = [
+    CAVEATS[0],
+    "The three European competitions are scored among themselves: never compare a score here with a "
+    "domestic league one.",
+    "Each competition counts from its league phase on; qualifying rounds are left out.",
+    "Minutes, matches and expected assists are added up match by match, so they cover the same matches "
+    "as the shots.",
+    *CAVEATS[2:5],
+    "A team meets few opponents in Europe, and some are far weaker than others: read a small shot count "
+    "with care.",
+    CAVEATS[6],
 ]
 
 
@@ -290,6 +303,8 @@ def build(con: sqlite3.Connection, log=print, last_season: dict | None = None) -
     if not got:
         raise SeasonError("no leagues in the cache; run fetch_bzzoiro.py first")
     leagues = got[1]
+    league_names = {lg["key"]: lg["name"] for lg in leagues}
+    europe = set(league_names) <= EUROPE_KEYS
     counts, unknown = Counter(), defaultdict(Counter)
     shots, per_league, fetched = [], {}, []
     teams = defaultdict(lambda: defaultdict(set))       # league -> player -> team ids
@@ -365,7 +380,7 @@ def build(con: sqlite3.Connection, log=print, last_season: dict | None = None) -
     orphans = sdf[~has_row]
     for lk, n in orphans.groupby("league").size().items():
         if n > MAX_ORPHAN_SHOTS * (sdf.league == lk).sum():
-            raise SeasonError(f"{LEAGUE_KEYS[lk]}: {n} shots by players with no season row")
+            raise SeasonError(f"{league_names[lk]}: {n} shots by players with no season row")
     counts["orphan_shots"] = len(orphans)
     sdf = sdf[has_row]
 
@@ -375,7 +390,7 @@ def build(con: sqlite3.Connection, log=print, last_season: dict | None = None) -
         a = agg.loc[(lk, pid)] if (lk, pid) in agg.index else None
         teams = [t for _, t in sorted(r["teams"], key=lambda m: -m[0])]
         rec = {"Player": r["name"].replace("''", "'"), "Squad": ",".join(dict.fromkeys(teams)),
-               "League": LEAGUE_KEYS[lk], "Pos": pos_of[pid], "Games": r["Games"], "Time": r["Time"],
+               "League": league_names[lk], "Pos": pos_of[pid], "Games": r["Games"], "Time": r["Time"],
                "xA": r["xA"] if r["has_xa"] else float("nan"), "_league_key": lk, "_us_id": f"bz{pid}-{lk}"}
         for c in ("Gls", "Sh", "npg", "SoT", "BC", "BC_Goals", "BCM"):
             rec[c] = int(a[c]) if a is not None else 0
@@ -409,7 +424,7 @@ def build(con: sqlite3.Connection, log=print, last_season: dict | None = None) -
         raise SeasonError(f"penalties sit at median x {pen_x:.3f}, not {PENALTY_X}: "
                           + ("the x axis runs the other way (change X_FLIP)" if pen_x < 0.5 else "check the pitch scale"))
 
-    measured = {LEAGUE_KEYS[lk]: round(float((g.est == 0).mean()), 4)
+    measured = {league_names[lk]: round(float((g.est == 0).mean()), 4)
                 for lk, g in sdf.groupby("league")}
     on_goal = sdf[(sdf.outcome == "goal") & sdf.gmy.notna() & sdf.gmz.notna()]
     frame = None
@@ -422,7 +437,8 @@ def build(con: sqlite3.Connection, log=print, last_season: dict | None = None) -
     season = datetime.fromisoformat(updated).year if datetime.fromisoformat(updated).month >= 8 \
         else datetime.fromisoformat(updated).year - 1
     info = {"season": season, "seasonLabel": f"{season}/{str(season + 1)[-2:]}", "sources": [SOURCE],
-            "caveats": CAVEATS, "shotExtra": SHOT_EXTRA, "xgMeasured": measured, "goalFrame": frame,
+            "leagueNames": league_names, **({"competition": "europe"} if europe else {}),
+            "caveats": EUROPE_CAVEATS if europe else CAVEATS, "shotExtra": SHOT_EXTRA, "xgMeasured": measured, "goalFrame": frame,
             "build": {"cleaning": dict(counts), "leagues": per_league, "crossCheck": dict(cross),
                       "penaltyX": None if pen_x is None else round(pen_x, 4)}}
     with con:
@@ -459,10 +475,12 @@ def report(r: dict, log=print) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Build the 2026/27 season tables from the Bzzoiro cache")
-    ap.add_argument("--db", default=bz.CACHE_PATH)
+    ap.add_argument("--europe", action="store_true", help="the European competitions")
+    ap.add_argument("--db", default=None)
     a = ap.parse_args(argv)
+    a.db = a.db or (bz.EUROPE_CACHE_PATH if a.europe else bz.CACHE_PATH)
     if not os.path.exists(a.db):
-        raise SystemExit(f"no cache at {a.db}; run fetch_bzzoiro.py first")
+        raise SystemExit(f"no cache at {a.db}; run fetch_bzzoiro.py{' --europe' if a.europe else ''} first")
     con = sqlite3.connect(a.db)
     try:
         r = build(con)

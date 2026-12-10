@@ -14,13 +14,15 @@
  *
  * 2026/27 (plan §9.11): scored live like 2025/26, from Bzzoiro Sports Data in
  * data/2026/. Until that folder is published, the season shows its empty page.
+ * Europe 2026/27 (plan §9.15): the Champions, Europa and Conference Leagues
+ * from the same feed, scored among themselves: one more entry in the switch.
  */
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Dataset, Meta } from './data.ts';
 import { loadDataset, loadHome, loadMeta, loadSbBoards, SeasonAbsent, updatedLabel } from './data.ts';
 import type { Filters, LiveSeason, Ranked, SbBoards } from './model.ts';
-import { findsPlayer, isLive, keyOf, populationLabel, rankBoard, rankLive, SEASON_LABEL } from './model.ts';
+import { findsPlayer, isBzzoiro, isEurope, isLive, keyOf, populationLabel, rankBoard, rankLive, SEASON_LABEL } from './model.ts';
 import { setHot, SpotContext } from './charts/link.ts';
 import type { View } from './state.ts';
 import { useAppState } from './state.ts';
@@ -87,7 +89,7 @@ export function App() {
   }, [f.season, sb]);
 
   // 2015/16's footer and About fall back to 2025/26's meta, as before
-  const meta: Meta | null = f.season === '2026' ? full?.meta ?? null : fulls['2025']?.meta ?? home?.meta ?? null;
+  const meta: Meta | null = isBzzoiro(f.season) ? full?.meta ?? null : fulls['2025']?.meta ?? home?.meta ?? null;
   const players = full?.players ?? (coveredBySubset ? home?.players : undefined);
   const leagues = f.season === '2015' ? sb?.leagues ?? [] : (full ?? (f.season === '2025' ? home : null))?.leagues ?? [];
 
@@ -151,19 +153,19 @@ export function App() {
       onCompare={toCompare} onShots={live ? toShots : undefined} />
   );
   const slug = (l: string) => l.toLowerCase().split(' ').join('-');
-  const csvName = `fes-${SEASON_LABEL[f.season].replace('/', '-')}-${f.pos === 'F' ? 'forwards' : 'outfield'}-over${f.floor}shots`
+  const csvName = `fes-${slug(SEASON_LABEL[f.season]).replace('/', '-')}-${f.pos === 'F' ? 'forwards' : 'outfield'}-over${f.floor}shots`
     + `${f.minutes ? `-${f.minutes}min` : ''}${f.leagues.length ? `-${f.leagues.map(slug).join('-')}` : ''}.csv`;
   const shotsLeague = view === 'shots' && (s.k === 'league' || f.season === '2015');
   const showFilters = !none && view !== 'calculator' && !shotsLeague;
   const population = populationLabel(f);
   const sourceNote = f.season === '2015' && sb
     ? <span className="src-sb"><img src={`./${sb.logo}`} alt="StatsBomb" width={96} height={15} /> 2015/16, scores and ranks</span>
-    : <span className="num">{meta ? `${meta.sources[0]} · to ${updatedLabel(meta.fetchedAt).replace('Updated ', '').split(' · ')[0]}` : f.season === '2026' ? 'Bzzoiro Sports Data' : 'Understat'}</span>;
+    : <span className="num">{meta ? `${meta.sources[0]} · to ${updatedLabel(meta.fetchedAt).replace('Updated ', '').split(' · ')[0]}` : isBzzoiro(f.season) ? 'Bzzoiro Sports Data' : 'Understat'}</span>;
 
   return (
     <div className="app">
       <Header view={view} filters={f} go={go} setSeason={(season) => update({ filters: { season }, p: null })}
-        mode={mode} setMode={setMode} openAbout={() => setAbout(true)} empty26={!!absent['2026']} />
+        mode={mode} setMode={setMode} openAbout={() => setAbout(true)} absent={absent} />
       {showFilters && (
         <FilterBar filters={f} leagues={leagues} set={setFilters} search={search} setSearch={setSearch}
           searchLabel={view === 'overview' ? 'Find a player or club' : view === 'charts' ? 'Highlight a player or club' : undefined}
@@ -174,7 +176,7 @@ export function App() {
         <Suspense fallback={<p className="empty">Loading…</p>}>
         <h1 className="sr">Finishing efficiency: {TITLES[view]}</h1>
         {error && <p className="empty">Could not load the data: {error}</p>}
-        {none && <NoSeason setSeason={(season) => update({ filters: { season }, p: null })} />}
+        {none && <NoSeason season={f.season} setSeason={(season) => update({ filters: { season }, p: null })} />}
         {!none && !error && !board && view !== 'calculator' && !shotsLeague && <p className="empty">Loading the season…</p>}
         {board && view === 'overview' && (
           <Overview board={board} population={population} selected={s.p} meta={live ? meta : null}
@@ -201,7 +203,7 @@ export function App() {
             onLeague={(lg) => update({ view: 'overview', p: null, filters: { leagues: [lg] } }, true)} />
         )}
         {view === 'calculator' && (full
-          ? <Calculator players={full.players} leagues={full.leagues} />
+          ? <Calculator key={isEurope(f.season) ? 'europe' : 'leagues'} players={full.players} leagues={full.leagues} />
           : <p className="empty">Loading the season…</p>)}
         </Suspense>
         </SpotContext.Provider>

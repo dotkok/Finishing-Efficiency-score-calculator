@@ -111,7 +111,9 @@ button, input, select { font: inherit; color: inherit; }
 /* ── Shell ───────────────────────────────────────────────────────────── */
 .app { min-height: 100vh; display: flex; flex-direction: column; }
 .wrap { width: 100%; max-width: 1320px; margin: 0 auto; padding-inline: clamp(16px, 3vw, 32px); }
-.top {
+/* header.top, not .top: the board's top-10 rows carry that class too, and
+   stuck themselves over the header */
+header.top {
   position: sticky; top: 0; z-index: 50; height: var(--head-h);
   background: var(--paper);
   border-bottom: 1px solid var(--line);
@@ -221,7 +223,7 @@ button, input, select { font: inherit; color: inherit; }
 .strip dd { margin-top: 4px; font-family: var(--font-display); font-size: var(--text-lg); line-height: 1.2; }
 .strip dd.num { font-family: var(--font-mono); }
 .strip .wide { grid-column: span 2; }
-.strip dd .link { font-family: var(--font-display); text-decoration: none; }
+.strip dd .link { font-family: var(--font-display); text-decoration: none; text-align: left; }
 .strip .src dd { font-family: var(--font-body); font-size: var(--text-sm); color: var(--ink-soft); }
 
 .ov-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 18px; align-items: start; }
@@ -238,7 +240,7 @@ button, input, select { font: inherit; color: inherit; }
 .lb th { text-align: right; border-bottom: 1px solid var(--line); padding: 0; }
 .lb th.l, .lb th.c { text-align: left; }
 .lb th button, .lb th .th {
-  display: block; width: 100%; padding: 10px 7px; background: none; border: 0; cursor: pointer; text-align: inherit; white-space: nowrap;
+  display: block; width: 100%; min-width: 26px; padding: 10px 7px; background: none; border: 0; cursor: pointer; text-align: inherit; white-space: nowrap;
   font-family: var(--font-mono); font-size: var(--text-floor); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-faint);
 }
 .lb th .th { cursor: help; }
@@ -256,6 +258,7 @@ button, input, select { font: inherit; color: inherit; }
 .lb tr.top td.rank { color: var(--gold); }
 .who { display: flex; flex-direction: column; min-width: 0; }
 .who .name { font-family: var(--font-body); font-size: var(--text-sm); font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb .who .club { white-space: normal; }
 .who .club { font-family: var(--font-mono); font-size: var(--text-floor); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg { text-decoration: none; letter-spacing: 0.06em; }
 .lb-list { display: none; list-style: none; }
@@ -1006,4 +1009,31 @@ figure svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; 
   .calc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
   .calc-grid .field:first-child { grid-column: 1 / -1; }
   .calc .field .scrub { margin-block: -4px; }
+}
+
+/* ── Four seasons in the switch (plan §9.15) ──────────────────────────
+   A fourth entry needs about 70 px: the views close up, and on a phone the
+   switch takes the wordmark's place and the theme button keeps its mark. */
+.back, .top-tools { flex: none; }
+.views { gap: 14px; }
+@media (max-width: 1150px) and (min-width: 961px) {
+  .top-row { gap: 12px; }
+  .views { gap: 9px; }
+}
+@media (max-width: 520px) {
+  .brand { display: none; }
+  .top-row { gap: 6px; }
+  .top .seg button { padding: 0 7px; }
+}
+@media (max-width: 520px), (max-width: 1150px) and (min-width: 961px) {
+  .top-tools .pill:last-child { width: 44px; padding: 0; justify-content: center; }
+  .top-tools .mode-word { display: none; }
+  .top-tools .pill .dot { width: 16px; height: 16px; border: 1.5px solid currentColor; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+}
+/* the board's figures sit on one row: the source used to drop to a second */
+@media (min-width: 900px) {
+  .overview .strip { display: flex; }
+  .overview .strip > div { flex: 0 0 8rem; }
+  .overview .strip > .wide { flex: 2 1 0; }
+  .overview .strip > .src { flex: 1.5 1 0; }
 }

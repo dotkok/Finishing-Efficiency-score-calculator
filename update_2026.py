@@ -3,6 +3,7 @@ The 2026/27 update, in one command (plan sections 9.11 and 9.12).
 ====================================================================
     python update_2026.py            # fetch -> build -> validate -> publish
     python update_2026.py --dry-run  # everything but the publish
+    python update_2026.py --europe   # the same, for the European competitions
 
 On the portfolio this runs every day by itself (.github/workflows/fes-daily.yml
 in the site's repo), which saves the season to the site's database. By hand:
@@ -13,6 +14,10 @@ in the site's repo), which saves the season to the site's database. By hand:
    replaces web/public/data/2026/. A failing candidate changes nothing.
    That folder is git-ignored: this repo is public, and the source's licence
    lets us display its data, not pass it on.
+
+Europe (plan section 9.15) has its own cache and its own folder,
+web/public/data/2026-europe/, and runs apart from the leagues: if one of the
+two fails its checks, the other still updates.
 
 Then rebuild the app (cd web && npm run build) and copy web/dist into the
 portfolio's public/artifacts/fes/, as for every release.
@@ -31,18 +36,21 @@ import publish_snapshot
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Fetch, build, validate and publish 2026/27")
     ap.add_argument("--dry-run", action="store_true", help="validate the candidate, publish nothing")
+    ap.add_argument("--europe", action="store_true", help="the European competitions instead of the leagues")
     a = ap.parse_args(argv)
-    code = fetch_bzzoiro.main([])
+    which = ["--europe"] if a.europe else []
+    code = fetch_bzzoiro.main(which)
     if code == 2:
         print("The fetch stopped at the daily budget; publishing nothing until it completes.")
         return 2
     if code:
         return code
     print()
-    if build_bzzoiro_season.main([]):
+    if build_bzzoiro_season.main(which):
         return 1
     print()
-    return publish_snapshot.main(["--season", "2026"] + (["--dry-run"] if a.dry_run else []))
+    return publish_snapshot.main(["--season", "2026-europe" if a.europe else "2026"]
+                                 + (["--dry-run"] if a.dry_run else []))
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { scaleLinear, scaleSqrt } from 'd3';
 import type { CompKey, Filters, Ranked } from '../model.ts';
-import { COMPONENTS } from '../model.ts';
+import { COMPONENTS, leaguesOf, theLeague, unitOf } from '../model.ts';
 import { fmt, Segmented, Sheet } from '../ui/primitives.tsx';
 import { Diverging, LeagueFlow, Lollipop, MakeUp } from '../charts/Bars.tsx';
 import { Explore } from '../charts/Explore.tsx';
@@ -95,7 +95,8 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
     .map((r) => ({ d: r, x: r.comps[ax.x], y: r.comps[ax.y], r: 3.2, top: r.rank <= 10 }));
 
   // ── rank shifts (both seasons) ──
-  const leagues = useMemo(() => [...new Set(board.map((r) => r.league))].sort(), [board]);
+  const leagues = useMemo(() => leaguesOf(board.map((r) => r.league)), [board]);
+  const unit = unitOf(leagues);
   const [shiftMode, setShiftMode] = useState<'league' | 'pos'>('league');
   const [shiftLg, setShiftLg] = useState<string | null>(null);
   const lg = shiftLg && leagues.includes(shiftLg) ? shiftLg : filters.leagues.length === 1 ? filters.leagues[0] : leagues[0];
@@ -125,7 +126,7 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
         <p className="population kicker">{population}</p>
         <nav className="jump" aria-label="Chart sections">
           {SECTIONS.filter((s) => live || !s.live).map((s) => (
-            <button key={s.id} type="button" className="chip" onClick={() => jump(s.id)}>{s.label}</button>
+            <button key={s.id} type="button" className="chip" onClick={() => jump(s.id)}>{s.id === 'ch-leagues' && unit === 'competition' ? 'Competitions' : s.label}</button>
           ))}
         </nav>
       </div>
@@ -227,13 +228,13 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
       </section>
 
       <section id="ch-leagues" className="csec" aria-labelledby="ch-leagues-h">
-        <h2 id="ch-leagues-h" className="csec-h">The <em>leagues</em></h2>
+        <h2 id="ch-leagues-h" className="csec-h">The <em>{unit}s</em></h2>
         <div className="cgrid">
-          <ChartPlate id="c-swarm" title="Every player, by league" guide="Each dot is a player, placed by FES; the tick is the league's median. Press a league to highlight it in every chart." wide minH={420}>
+          <ChartPlate id="c-swarm" title={`Every player, by ${unit}`} guide={`Each dot is a player, placed by FES; the tick is the ${unit}'s median. Press a ${unit} to highlight it in every chart.`} wide minH={420}>
             {(w) => <Beeswarm w={w} board={board} selected={selected} onSelect={sel}
               league={leagues.find((l) => l === search) ?? null} onLeague={(l) => setSearch(l ?? '')} />}
           </ChartPlate>
-          <ChartPlate id="c-flow" title="How each league's finishers spread" guide="Players by their percentile in this view: the more gold, the more of the league's finishers sit near the top." wide minH={260}>
+          <ChartPlate id="c-flow" title={`How each ${unit}'s finishers spread`} guide={`Players by their percentile in this view: the more gold, the more of the ${unit}'s finishers sit near the top.`} wide minH={260}>
             {(w) => <LeagueFlow w={w} board={board} onSelect={sel} />}
           </ChartPlate>
         </div>
@@ -269,14 +270,14 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
           </ChartPlate>
           <ChartPlate id="c-shift" title="Change the field, change the order"
             guide={shiftMode === 'league'
-              ? `The top 15 in ${lg}, then where they rank against every league at once. A score is only ever relative to its field.`
+              ? `The top 15 in ${theLeague(lg ?? '')}, then where they rank against every ${unit} at once. A score is only ever relative to its field.`
               : 'The top 15 forwards, then where they rank among all outfield players.'}
             tools={(
               <div className="axpick">
                 <Segmented label="Compare" value={shiftMode} onChange={setShiftMode}
-                  options={[{ value: 'league', label: 'League → all' }, { value: 'pos', label: 'Forwards → outfield' }]} />
+                  options={[{ value: 'league', label: unit === 'league' ? 'League → all' : 'Competition → all' }, { value: 'pos', label: 'Forwards → outfield' }]} />
                 {shiftMode === 'league' && leagues.length > 1 && (
-                  <select className="input" aria-label="League" value={lg} onChange={(e) => setShiftLg(e.target.value)}>
+                  <select className="input" aria-label={unit === 'league' ? 'League' : 'Competition'} value={lg} onChange={(e) => setShiftLg(e.target.value)}>
                     {leagues.map((l) => <option key={l} value={l}>{l}</option>)}
                   </select>
                 )}
@@ -284,8 +285,8 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
             )} minH={420}>
             {(w) => shift
               ? <RankShift w={w} items={shift} selected={selected} onSelect={sel}
-                  aLabel={shiftMode === 'league' ? `In ${lg}` : 'Among forwards'}
-                  bLabel={shiftMode === 'league' ? 'All leagues' : 'All outfield'} />
+                  aLabel={shiftMode === 'league' ? `In ${theLeague(lg ?? '')}` : 'Among forwards'}
+                  bLabel={shiftMode === 'league' ? `All ${unit}s` : 'All outfield'} />
               : <p className="hint">Loading the season…</p>}
           </ChartPlate>
         </div>

@@ -163,13 +163,15 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
         raise SystemExit(f"expected one _updated_at value, found {fetched}")
     fetched_at = fetched[0]
 
-    unknown = sorted(set(league_key_of_row) - set(LEAGUE_NAMES))
+    # a self-describing season names its own leagues (the European competitions do)
+    league_names = (info or {}).get("leagueNames") or LEAGUE_NAMES
+    unknown = sorted(set(league_key_of_row) - set(league_names))
     if unknown:
         raise SystemExit(f"unknown league keys: {unknown}")
 
     # Which players each league file must carry (a mid-season mover is in two).
     id_idx = PLAYER_COLS.index("_us_id")
-    ids_by_league: dict[str, set] = {k: set() for k in LEAGUE_NAMES}
+    ids_by_league: dict[str, set] = {k: set() for k in league_names}
     for row, lk in zip(rows, league_key_of_row):
         ids_by_league[lk].add(row[id_idx])
 
@@ -225,7 +227,7 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
         shutil.rmtree(shots_dir, ignore_errors=True)
         os.makedirs(shots_dir)
         shot_bytes = 0
-    for lk, name in LEAGUE_NAMES.items():
+    for lk, name in league_names.items():
         by_player = {pid: shots_by_id[pid]
                      for pid in sorted(ids_by_league[lk]) if pid in shots_by_id}
         orphan_ids -= set(by_player)
@@ -276,7 +278,7 @@ def export(db_path: str = DB_PATH, out_dir: str = DEFAULT_OUT) -> dict:
     }
     if info:
         # derived facts a reader of the numbers needs (plan section 9.11)
-        for k in ("xgMeasured", "goalFrame"):
+        for k in ("competition", "xgMeasured", "goalFrame"):
             if info.get(k) is not None:
                 meta[k] = info[k]
         meta["cleaning"] = info.get("build", {}).get("cleaning", {})
