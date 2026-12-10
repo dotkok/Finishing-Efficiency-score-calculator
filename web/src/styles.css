@@ -407,6 +407,8 @@ header.top {
 .vs-read { color: var(--ink); }
 .chip .why { color: var(--ink-faint); font-size: 0.75rem; margin-left: 4px; }
 .vs-foot .namechips { align-items: center; }
+/* on a narrow phone a name and its reason take two lines rather than leave the card */
+.vs-foot .chip { max-width: 100%; height: auto; padding-block: 4px; white-space: normal; text-align: left; }
 .vs-foot .f-label { margin-right: 4px; }
 
 .cmp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 24px 36px; align-items: start; }
