@@ -25,7 +25,7 @@ function useNarrow() {
   return narrow;
 }
 
-export function Overview({ board, population, selected, onSelect, onCompare, onShots, meta, movers, search, sourceNote, csvName }: {
+export function Overview({ board, population, selected, onSelect, onCompare, onShots, meta, movers, search, spot, sourceNote, csvName }: {
   board: readonly Ranked[];
   population: string;
   selected: string | null;
@@ -36,15 +36,13 @@ export function Overview({ board, population, selected, onSelect, onCompare, onS
   meta: Meta | null;
   movers: ReadonlySet<string>;
   search: string;
+  /** The players the search finds. */
+  spot: ReadonlySet<string> | null;
   sourceNote: React.ReactNode;
 }) {
   const narrow = useNarrow();
   const live = board.some((r) => r.totals);
-  const q = search.trim().toLowerCase();
-  const rows = useMemo(
-    () => (q ? board.filter((r) => r.name.toLowerCase().includes(q) || r.squad.toLowerCase().includes(q)) : board),
-    [board, q],
-  );
+  const rows = useMemo(() => (spot ? board.filter((r) => spot.has(r.key)) : board), [board, spot]);
   const p = selected ? board.find((r) => r.key === selected) ?? null : null;
   const leader = board[0];
   const median = useMemo(() => {
@@ -91,7 +89,7 @@ export function Overview({ board, population, selected, onSelect, onCompare, onS
 
       <div className={`ov-grid${p && !narrow ? ' with-panel' : ''}`}>
         <section className="ov-board plate" aria-label="Leaderboard">
-          <Leaderboard rows={rows} selected={selected} onSelect={(k) => onSelect(k)} live={live} compact={!!p && !narrow} csvName={csvName} />
+          <Leaderboard rows={rows} query={search} selected={selected} onSelect={(k) => onSelect(k)} live={live} compact={!!p && !narrow} csvName={csvName} />
         </section>
         <aside className="ov-side" aria-label={p && !narrow ? 'Player' : 'Finishing chart'}>
           {p && !narrow ? (

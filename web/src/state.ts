@@ -3,6 +3,7 @@
  *   #/?s=2025&lg=Premier%20League&pos=F&min=20&p=<player key>
  *   #/compare?a=<key>&b=<key>     #/leagues?m=fes     #/calculator
  *   #/charts?p=<key>    #/shots?p=<key>    #/shots?k=league   (Round R2)
+ *   #/charts?ex=sh.xgps.gls.top.med   (the explorer: across.up.size.colour.lines)
  *   &mins=900 (minimum minutes)    ?s=2026 (the current season: no source yet)
  * Filter changes replace the history entry (no back-button spam); moving
  * between views pushes one.
@@ -26,6 +27,8 @@ export interface AppState {
   m: string;
   /** Shots view: one player's season, or a league's shots. */
   k: ShotsMode;
+  /** Charts' explorer, as "across.up.size.colour.lines"; null = its defaults. */
+  ex: string | null;
 }
 
 const DEFAULT_FLOOR = 20;
@@ -54,6 +57,7 @@ export function parse(hash = window.location.hash): AppState {
     b: q.get('b'),
     m: q.get('m') ?? 'fes',
     k: q.get('k') === 'league' ? 'league' : 'player',
+    ex: q.get('ex'),
   };
 }
 
@@ -66,6 +70,7 @@ export function serialize(s: AppState): string {
   if (isLive(s.filters.season) && s.filters.minutes > 0) q.set('mins', String(s.filters.minutes));
   if ((s.view === 'overview' || s.view === 'charts' || s.view === 'shots') && s.p) q.set('p', s.p);
   if (s.view === 'shots' && s.k === 'league') q.set('k', 'league');
+  if (s.view === 'charts' && s.ex) q.set('ex', s.ex);
   if (s.view === 'compare') {
     if (s.a) q.set('a', s.a);
     if (s.b) q.set('b', s.b);

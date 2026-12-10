@@ -18,30 +18,34 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Meta, Shot } from '../data.ts';
 import { loadZones, shotsFor } from '../data.ts';
 import type { Filters, Ranked, SeasonId, ZoneDoc } from '../model.ts';
-import { isLive, LEAGUE_ABBR, SEASON_LABEL } from '../model.ts';
+import { isLive, SEASON_LABEL } from '../model.ts';
 import type { ShotsMode } from '../state.ts';
 import { FesBar, fmt, LeagueTag, Segmented } from '../ui/primitives.tsx';
 import { Picker } from '../ui/Picker.tsx';
 import { byDate, ShotMap } from '../ui/ShotMap.tsx';
+import { BODY_ORDER, bodyOf, DIST, distOf, minOf, MINS, SIT_ORDER, sitOf } from '../ui/shotwords.tsx';
 import { Measure, useWidth } from '../charts/kit.tsx';
 import type { ZoneMetric } from '../charts/ShotCharts.tsx';
 import {
   Breakdown, Cumulative, GoalMouth, pctFmt, PlayerMouth, ReplayControls, rowsFrom, useReplay, ZONE_METRICS, ZoneKey, ZoneMap, zoneMax,
 } from '../charts/ShotCharts.tsx';
 
-const SIT: Record<string, string> = {
-  OpenPlay: 'Open play', FromCorner: 'From a corner', SetPiece: 'Set piece', DirectFreekick: 'Direct free kick', Penalty: 'Penalty',
+/** The four tables a player's shots break down into; a row of one filters the other three and the map. */
+type Dim = 'sit' | 'body' | 'dist' | 'min';
+const DIMS: Record<Dim, { title: string; of: (s: Shot) => string; order: string[] }> = {
+  sit: { title: 'By situation', of: sitOf, order: SIT_ORDER },
+  body: { title: 'By body part', of: bodyOf, order: BODY_ORDER },
+  dist: { title: 'By distance from goal', of: distOf, order: DIST },
+  min: { title: 'By minute', of: minOf, order: MINS },
 };
-const SIT_ORDER = ['Open play', 'From a corner', 'Set piece', 'Direct free kick', 'Penalty'];
-const BODY: Record<string, string> = { RightFoot: 'Right foot', LeftFoot: 'Left foot', Head: 'Head', OtherBodyPart: 'Other' };
-const BODY_ORDER = ['Right foot', 'Left foot', 'Head', 'Other'];
-const DIST = ['Under 6 m', '6-12 m', '12-18 m', '18-25 m', '25 m and over'];
-const MINS = ['0–15′', '15–30′', '30–45′+', '45–60′', '60–75′', '75–90′+'];
-const distOf = (s: Shot) => {
-  const d = Math.hypot((0.5 - s.y) * 68, Math.max(0, (1 - s.x) * 105));
-  return DIST[d < 6 ? 0 : d < 12 ? 1 : d < 18 ? 2 : d < 25 ? 3 : 4];
+type Cross = Partial<Record<Dim, string>>;
+const passes = (s: Shot, x: Cross, skip?: Dim) =>
+  (Object.keys(x) as Dim[]).every((d) => d === skip || DIMS[d].of(s) === x[d]);
+const without = (x: Cross, d: Dim): Cross => {
+  const n = { ...x };
+  delete n[d];
+  return n;
 };
-const minOf = (s: Shot) => MINS[Math.min(5, Math.floor(Math.max(0, s.minute) / 15))];
 
 type Sit = 'all' | 'open' | 'set' | 'pen';
 type Out = 'all' | 'goal' | 'saved' | 'off' | 'blocked';
@@ -109,10 +113,29 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
   }, [p?.key, meta]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [f, setF] = useState<{ sit: Sit; out: Out; body: Body }>({ sit: 'all', out: 'all', body: 'all' });
-  const kept = useMemo(() => (shots ?? []).filter((s) => keep(s, f)).sort(byDate), [shots, f]);
+  const [x, setX] = useState<Cross>({});
+  const [peek, setPeek] = useState<{ d: Dim; v: string } | null>(null);
+  useEffect(() => setX({}), [p?.key]);
+  const base = useMemo(() => (shots ?? []).filter((s) => keep(s, f)).sort(byDate), [shots, f]);
+  const kept = useMemo(() => base.filter((s) => passes(s, x)), [base, x]);
   const r = useReplay(kept.length);
   const [mapRef, mw] = useWidth<HTMLDivElement>();
   if (!p) return <p className="empty">No players match these filters.</p>;
+
+  const crossed = Object.keys(x) as Dim[];
+  const anyFilter = crossed.length > 0 || f.sit !== 'all' || f.out !== 'all' || f.body !== 'all';
+  /** One table, over the shots every other choice leaves in: its own rows stay put to be chosen between. */
+  const table = (d: Dim) => {
+    const rows = rowsFrom(base.filter((s) => passes(s, x, d)), DIMS[d].of, DIMS[d].order);
+    if (!rows.length) return null;
+    return (
+      <Breakdown id={`pb-${d}`} title={DIMS[d].title} rows={rows} active={x[d] ?? null}
+        onPick={(v) => {
+          setPeek(null);
+          setX((o) => (v ? { ...o, [d]: v } : without(o, d)));
+        }} onPeek={(v) => setPeek(v && x[d] !== v ? { d, v } : null)} />
+    );
+  };
 
   const g = kept.filter((s) => s.outcome === 'goal').length;
   const xg = kept.reduce((t, s) => t + (Number(s.xG) || 0), 0);
@@ -153,6 +176,16 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
           options={[{ value: 'all', label: 'All' }, { value: 'goal', label: 'Goals' }, { value: 'saved', label: 'Saved' }, { value: 'off', label: 'Off target' }, { value: 'blocked', label: 'Blocked' }]} />
         <Segmented label="Body part" value={f.body} onChange={(body) => setF((x) => ({ ...x, body }))}
           options={[{ value: 'all', label: 'All' }, { value: 'RightFoot', label: 'Right' }, { value: 'LeftFoot', label: 'Left' }, { value: 'Head', label: 'Head' }]} />
+        {anyFilter && (
+          <div className="namechips picked-filters">
+            {crossed.map((d) => (
+              <button key={d} type="button" className="chip" aria-pressed="true" aria-label={`${DIMS[d].title}: ${x[d]}. Remove`}
+                onClick={() => setX((o) => without(o, d))}>{x[d]} <span aria-hidden="true">×</span></button>
+            ))}
+            <button type="button" className="chip" onClick={() => { setX({}); setF({ sit: 'all', out: 'all', body: 'all' }); }}>Clear all</button>
+            <span className="hint num" role="status">{kept.length} of {shots?.length ?? 0} shots</span>
+          </div>
+        )}
       </div>
 
       <div className="shots-grid">
@@ -161,19 +194,20 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
             {shots === undefined && <p className="hint">Loading the shots…</p>}
             {shots === null && <p className="hint">No shot record for this player.</p>}
             {shots && mw > 0 && (
-              <ShotMap key={`${p.key}|${f.sit}|${f.out}|${f.body}`} shots={kept} width={Math.min(mw, 560)} upto={r.upto}
+              <ShotMap key={`${p.key}|${f.sit}|${f.out}|${f.body}|${JSON.stringify(x)}`} shots={kept} width={Math.min(mw, 560)} upto={r.upto}
+                lit={peek ? (s) => DIMS[peek.d].of(s) === peek.v : null}
                 caption={movers.has(p.key) ? 'Covers both of their leagues this season' : undefined} />
             )}
           </div>
           {shots && kept.length > 0 && (
             <>
               <ReplayControls r={r} n={kept.length} current={current} />
-              <Measure>{(cw) => <Cumulative w={cw} ordered={kept} upto={r.upto} />}</Measure>
-              {/* sits under the season's timeline, which it reads with */}
-              <Breakdown id="pb-min" title="By minute" rows={rowsFrom(kept, minOf, MINS)} />
+              <Measure>{(cw) => <Cumulative w={cw} ordered={kept} upto={r.upto} onScrub={r.scrub} />}</Measure>
             </>
           )}
           {shots && !kept.length && <p className="hint">No shots match these filters.</p>}
+          {/* sits under the season's timeline, which it reads with */}
+          {table('min')}
         </section>
         <section className="plate pad shots-side" aria-label="The shots in numbers">
           <dl className="kpis">
@@ -189,13 +223,10 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
               <Measure>{(w) => <PlayerMouth width={w} shots={kept} frame={meta.goalFrame!} />}</Measure>
             </>
           )}
-          {kept.length > 0 && (
-            <>
-              <Breakdown id="pb-sit" title="By situation" rows={rowsFrom(kept, (s) => SIT[s.situation] ?? 'Other', [...SIT_ORDER, 'Other'])} />
-              <Breakdown id="pb-body" title="By body part" rows={rowsFrom(kept, (s) => BODY[s.shot_type] ?? 'Other', BODY_ORDER)} />
-              <Breakdown id="pb-dist" title="By distance from goal" rows={rowsFrom(kept, distOf, DIST)} />
-            </>
-          )}
+          {base.length > 0 && <p className="hint">Press a row to keep only those shots: the map, the season and the other tables follow.</p>}
+          {table('sit')}
+          {table('body')}
+          {table('dist')}
         </section>
       </div>
     </>
@@ -211,6 +242,7 @@ function LeagueShots({ season, initial }: { season: SeasonId; initial: string })
   const [lg, setLg] = useState(initial);
   const [metric, setMetric] = useState<ZoneMetric>('conv');
   const [side, setSide] = useState<'one' | 'both'>('one');
+  const [zone, setZone] = useState<string | null>(null);
   useEffect(() => {
     loadZones<ZoneDoc>(season).then(setDoc, (e: unknown) => setErr(String(e)));
   }, [season]);
@@ -241,7 +273,7 @@ function LeagueShots({ season, initial }: { season: SeasonId; initial: string })
     <>
       <div className="plate pad shot-filters">
         <Segmented label="League" value={key} onChange={setLg}
-          options={[{ value: 'all', label: 'All' }, ...doc.leagues.map((l) => ({ value: l, label: LEAGUE_ABBR[l] ?? l, title: l }))]} />
+          options={[{ value: 'all', label: 'All' }, ...doc.leagues.map((l) => ({ value: l, label: l }))]} />
         <Segmented label="Colour the zones by" value={metric} onChange={setMetric} options={ZONE_METRICS} />
         <Segmented label="Seasons" value={side} onChange={setSide}
           options={[{ value: 'one', label: doc.seasonLabel }, { value: 'both', label: `Beside ${SEASON_LABEL[other]}` }]} />
@@ -258,8 +290,8 @@ function LeagueShots({ season, initial }: { season: SeasonId; initial: string })
           {metric === 'conv' && both ? ' Conversion needs no xG model, so the two seasons compare fairly; xG per shot does not (each source has its own model).' : ''}</p>
         <Measure className={`zones${both ? ' two' : ''}`}>{(w) => (
           <>
-            <ZoneMap width={mapW(w)} doc={doc} agg={a} metric={metric} max={max} label={label(doc)} />
-            {both && <ZoneMap width={mapW(w)} doc={odoc} agg={b} metric={metric} max={max} label={label(odoc)} />}
+            <ZoneMap width={mapW(w)} doc={doc} agg={a} metric={metric} max={max} label={label(doc)} zone={zone} setZone={setZone} />
+            {both && <ZoneMap width={mapW(w)} doc={odoc} agg={b} metric={metric} max={max} label={label(odoc)} zone={zone} setZone={setZone} />}
           </>
         )}</Measure>
         <ZoneKey metric={metric} max={max} min={doc.minShots} />

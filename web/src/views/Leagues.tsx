@@ -4,11 +4,16 @@
  * rank across all the leagues. FES here is scored across every league at
  * once, so the columns are comparable. Switching the metric re-sorts the
  * columns with a FLIP (rows glide to their new places; Full motion only).
+ * 2026-12-09: as deep as the top 20, every player of a league on one line
+ * (the same scale in each column), and a league's name opens its board.
  */
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import { readTier } from '../theme/quality.ts';
 import { fmt, Segmented } from '../ui/primitives.tsx';
+import { Measure } from '../charts/kit.tsx';
+import { setHot } from '../charts/link.ts';
+import { MiniStrip } from '../charts/MiniStrip.tsx';
 
 type M = { id: string; label: string; get: (r: Ranked) => number; f: (v: number) => string };
 
@@ -31,22 +36,27 @@ const median = (v: number[]) => {
   return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN;
 };
 
-export function Leagues({ board, population, metric, setMetric, onOpen }: {
+export function Leagues({ board, population, metric, setMetric, onOpen, onLeague }: {
   board: readonly Ranked[];
   population: string;
   metric: string;
   setMetric: (m: string) => void;
   onOpen: (key: string) => void;
+  /** The board, filtered to one league. */
+  onLeague: (lg: string) => void;
 }) {
+  const [depth, setDepth] = useState<'5' | '10' | '20'>('5');
   const live = board.some((r) => r.totals);
   const metrics = live ? LIVE : BOARD;
   const m = metrics.find((x) => x.id === metric) ?? metrics[0];
   const leagues = useMemo(() => [...new Set(board.map((r) => r.league))].sort(), [board]);
   const cols = useMemo(() => leagues.map((lg) => {
     const rows = board.filter((r) => r.league === lg);
-    const top = [...rows].filter((r) => Number.isFinite(m.get(r))).sort((a, b) => m.get(b) - m.get(a)).slice(0, 5);
-    return { lg, n: rows.length, med: median(rows.map(m.get)), top, max: Math.max(...rows.map(m.get).filter(Number.isFinite)) };
-  }), [board, leagues, m]);
+    const top = [...rows].filter((r) => Number.isFinite(m.get(r))).sort((a, b) => m.get(b) - m.get(a)).slice(0, Number(depth));
+    const ticks = rows.filter((r) => Number.isFinite(m.get(r))).map((r) => ({ key: r.key, name: r.name, sub: r.squad, v: m.get(r) }));
+    return { lg, ticks, n: rows.length, med: median(rows.map(m.get)), top, max: Math.max(...rows.map(m.get).filter(Number.isFinite)) };
+  }), [board, leagues, m, depth]);
+  const overall = useMemo(() => median(board.map(m.get)), [board, m]);
   const allMax = Math.max(...cols.map((c) => c.max));
   const allMin = Math.min(0, ...board.map(m.get).filter(Number.isFinite));
 
@@ -71,7 +81,7 @@ export function Leagues({ board, population, metric, setMetric, onOpen }: {
       }
     });
     last.current = next;
-  }, [m.id, board]);
+  }, [m.id, board, depth]);
 
   const span = (allMax - allMin) || 1;
   const w = (v: number) => `${Math.max(2, ((v - allMin) / span) * 100)}%`;
@@ -80,19 +90,22 @@ export function Leagues({ board, population, metric, setMetric, onOpen }: {
     <div className="leagues">
       <div className="lg-bar">
         <Segmented label="Metric" value={m.id} options={metrics.map((x) => ({ value: x.id, label: x.label }))} onChange={setMetric} />
+        <Segmented label="Players shown" value={depth} options={(['5', '10', '20'] as const).map((n) => ({ value: n, label: `Top ${n}` }))} onChange={setDepth} />
         <p className="kicker">{population} · scored across every league at once</p>
       </div>
       <div className="lg-grid" ref={grid}>
         {cols.map((c) => (
-          <section key={c.lg} className="plate pad lg-col" aria-label={`${c.lg}, top five by ${m.label}`}>
+          <section key={c.lg} className="plate pad lg-col" aria-label={`${c.lg}, top ${depth} by ${m.label}`}>
             <header>
-              <h2>{c.lg}</h2>
+              <h2><button type="button" onClick={() => onLeague(c.lg)} title={`Open the ${c.lg} board`}>{c.lg}</button></h2>
               <p className="kicker num">{c.n} players · median {m.f(c.med)}</p>
+              <Measure>{(sw) => <MiniStrip w={sw} ticks={c.ticks} f={m.f} label={`${c.lg}, ${m.label}`} dom={[allMin, allMax]} also={overall} onSelect={onOpen} />}</Measure>
             </header>
             <ol>
               {c.top.map((r, k) => (
                 <li key={r.key} data-flip={`${c.lg}:${r.key}`}>
-                  <button type="button" onClick={() => onOpen(r.key)} className={r.rank <= 10 ? 'top10' : undefined}>
+                  <button type="button" onClick={() => onOpen(r.key)} className={r.rank <= 10 ? 'top10' : undefined}
+                    onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); }} onPointerLeave={() => setHot(null)}>
                     <span className="num k">{k + 1}</span>
                     <span className="who"><span className="name">{r.name}</span>
                       <span className="club"><span className="num" title="Rank across every league">#{r.rank}</span> · {r.squad}</span></span>
@@ -106,7 +119,8 @@ export function Leagues({ board, population, metric, setMetric, onOpen }: {
           </section>
         ))}
       </div>
-      <p className="hint">Gold marks a top-10 finisher across every league. The tick on each bar is the league's median.</p>
+      <p className="hint">Gold marks a top-10 finisher across every league. On each league's line every tick is a player: the
+        tall one is the league's median, the dotted one everyone's. The tick on each bar is the league's median too. Press a name to open it.</p>
     </div>
   );
 }

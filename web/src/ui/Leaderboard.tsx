@@ -5,8 +5,9 @@
  * to move, Enter to open. Selection is shared with the chart.
  * Round R2: rows per page (25 / 50 / 100 / all) and CSV export are back.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
+import { setHot, useIsHot } from '../charts/link.ts';
 import { FesBar, FewShots, fmt, LeagueTag, MicroBars, Segmented } from './primitives.tsx';
 
 type SortKey = 'rank' | 'name' | 'gls' | 'xg' | 'sh' | 'gmx' | 'pct';
@@ -38,8 +39,47 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact, csvName }: {
+/** One row: it lights up when its player is pointed at anywhere else, and lights them there. */
+const Row = memo(function Row({ r, on, live, compact, onSelect }: {
+  r: Ranked; on: boolean; live: boolean; compact?: boolean; onSelect: (key: string) => void;
+}) {
+  const hot = useIsHot(r.key);
+  const move = (e: React.KeyboardEvent<HTMLTableRowElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelect(r.key);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const tr = (e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling) as HTMLElement | null;
+      tr?.focus();
+    }
+  };
+  return (
+    <tr tabIndex={0} aria-selected={on} className={`${r.rank <= 10 ? 'top' : ''}${hot ? ' hot' : ''}`.trim() || undefined}
+      onClick={() => onSelect(r.key)} onKeyDown={move} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); }}
+      onPointerLeave={() => setHot(null)} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setHot(r.key); }} onBlur={() => setHot(null)}>
+      <td className="n rank">{r.rank}</td>
+      <td className="l">
+        <div className="who">
+          <span className="name">{r.name}<FewShots sh={r.totals?.sh} /></span>
+          <span className="club">{r.squad} · <LeagueTag league={r.league} /></span>
+        </div>
+      </td>
+      {!compact && <td className="c"><MicroBars c={r.comps} /></td>}
+      <td className="fes"><FesBar v={r.fes} /></td>
+      {live && <td className="n">{r.totals!.gls}</td>}
+      {live && <td className="n">{fmt.xg(r.totals!.xg)}</td>}
+      {live && <td className="n">{fmt.signed(r.totals!.gMinusXg)}</td>}
+      {live && <td className="n">{r.totals!.sh}</td>}
+      <td className="n">{fmt.pct(r.pct)}</td>
+    </tr>
+  );
+});
+
+export function Leaderboard({ rows, query, selected, onSelect, live: hasTotals, compact, csvName }: {
   rows: readonly Ranked[];
+  /** What is typed in the search: when it empties the list, the way back says so. */
+  query?: string;
   selected: string | null;
   onSelect: (key: string) => void;
   /** 2025/26: totals exist. */
@@ -91,18 +131,12 @@ export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact
       </th>
     );
   };
-  const move = (e: React.KeyboardEvent<HTMLTableRowElement>, key: string) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onSelect(key);
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const tr = (e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling) as HTMLElement | null;
-      tr?.focus();
-    }
-  };
+  // one function for every row, so a re-render above does not re-render them all
+  const pick = useRef(onSelect);
+  pick.current = onSelect;
+  const [select] = useState(() => (key: string) => pick.current(key));
 
-  if (!rows.length) return <p className="empty">No players match these filters.</p>;
+  if (!rows.length) return <p className="empty">{query?.trim() ? `Nobody in this view matches “${query.trim()}”.` : 'No players match these filters.'}</p>;
 
   return (
     <div className="board">
@@ -121,26 +155,7 @@ export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact
           </tr>
         </thead>
         <tbody ref={body}>
-          {visible.map((r) => (
-            <tr key={r.key} tabIndex={0} aria-selected={r.key === selected}
-              className={r.rank <= 10 ? 'top' : undefined}
-              onClick={() => onSelect(r.key)} onKeyDown={(e) => move(e, r.key)}>
-              <td className="n rank">{r.rank}</td>
-              <td className="l">
-                <div className="who">
-                  <span className="name">{r.name}<FewShots sh={r.totals?.sh} /></span>
-                  <span className="club">{r.squad} · <LeagueTag league={r.league} /></span>
-                </div>
-              </td>
-              {!compact && <td className="c"><MicroBars c={r.comps} /></td>}
-              <td className="fes"><FesBar v={r.fes} /></td>
-              {live && <td className="n">{r.totals!.gls}</td>}
-              {live && <td className="n">{fmt.xg(r.totals!.xg)}</td>}
-              {live && <td className="n">{fmt.signed(r.totals!.gMinusXg)}</td>}
-              {live && <td className="n">{r.totals!.sh}</td>}
-              <td className="n">{fmt.pct(r.pct)}</td>
-            </tr>
-          ))}
+          {visible.map((r) => <Row key={r.key} r={r} on={r.key === selected} live={live} compact={compact} onSelect={select} />)}
         </tbody>
       </table>
       <ol className="lb-list" aria-label="Players">
@@ -150,7 +165,7 @@ export function Leaderboard({ rows, selected, onSelect, live: hasTotals, compact
               <span className="num rank">{r.rank}</span>
               <span className="who">
                 <span className="name">{r.name}<FewShots sh={r.totals?.sh} /></span>
-                <span className="club">{r.squad} · <LeagueTag league={r.league} />
+                <span className="club">{r.squad} · <LeagueTag league={r.league} short />
                   {r.totals && <span className="num"> · {r.totals.gls} G · {fmt.xg(r.totals.xg)} xG</span>}</span>
               </span>
               <FesBar v={r.fes} />

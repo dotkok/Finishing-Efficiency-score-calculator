@@ -1,130 +1,195 @@
 /**
- * The bar charts (Round R2): the ranking lollipop, goals − xG diverging bars,
- * the score's make-up stacked, and the league flow. Bars grow from their
- * baseline in sequence (Full motion only); hover names the row; a click opens
- * the player. Keyboard users reach every player through the leaderboard, so
- * these SVGs are pictures (role="img") with a full description.
+ * The bar charts (Round R2): the ranking, goals − xG diverging bars, the
+ * score's make-up stacked, and the league flow. Bars grow from their
+ * baseline in sequence (Full motion only); a click opens the player.
+ *
+ * 2026-12-09, made to be handled: rank by any measure, re-order by the
+ * biggest gaps, line the make-up up on one part, open a tier of a league as
+ * a list. Rows keep their key, so a new order glides them there. Pointing at
+ * a row lights that player in every other chart; the arrow keys walk the
+ * rows and Enter opens one.
  */
 import { useMemo, useState } from 'react';
 import { scaleLinear, scaleSqrt } from 'd3';
 import { WEIGHTS } from '../engine/fes.ts';
-import type { Ranked } from '../model.ts';
+import type { CompKey, Ranked } from '../model.ts';
 import { COMPONENTS } from '../model.ts';
-import { fmt } from '../ui/primitives.tsx';
-import { COMP_FILL, goldRamp, Tip } from './kit.tsx';
+import { fmt, Segmented } from '../ui/primitives.tsx';
+import { ChartBar, COMP_FILL, goldRamp, Tip } from './kit.tsx';
+import { setHot, spotClass, useHot, useSpot } from './link.ts';
+import { domainOf, measure, measuresFor } from './measures.ts';
 
 const ROW = 22;
 const labelWidth = (w: number) => Math.round(Math.min(180, Math.max(104, w * 0.3)));
+const at = (i: number) => ({ '--k': i, transform: `translate(0px, ${14 + i * ROW}px)` } as React.CSSProperties);
 
-function Name({ x, y, r, on }: { x: number; y: number; r: Ranked; on: boolean }) {
+function Name({ x, n, r, on }: { x: number; n: number; r: Ranked; on: boolean }) {
   return (
-    <text className={`rowname${on ? ' on' : ''}`} x={x} y={y} textAnchor="end">
-      <tspan className="rk">{r.rank}</tspan>{'  '}{r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name}
+    <text className={`rowname${on ? ' on' : ''}`} x={x} y={4} textAnchor="end">
+      <tspan className="rk">{n}</tspan>{'  '}{r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name}
     </text>
   );
 }
 
-/** The top 30 by FES as lollipops; dot size = goals where totals exist. */
-export function Lollipop({ w, rows, selected, onSelect }: {
-  w: number; rows: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
+/** What a chart of rows shares: the pointed row, the linked player, the keys. */
+function useRows(rows: readonly Ranked[], onSelect: (k: string) => void) {
+  const hot = useHot();
+  const spot = useSpot();
+  const [key, setKey] = useState<string | null>(null);
+  const i = key === null ? -1 : rows.findIndex((r) => r.key === key);
+  const point = (k: string | null) => {
+    setKey(k);
+    setHot(k);
+  };
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const to: Record<string, number> = { ArrowDown: i + 1, ArrowUp: i < 0 ? 0 : i - 1, Home: 0, End: rows.length - 1 };
+    if (e.key in to) {
+      e.preventDefault();
+      point(rows[Math.max(0, Math.min(rows.length - 1, to[e.key]))]?.key ?? null);
+    } else if ((e.key === 'Enter' || e.key === ' ') && i >= 0) {
+      e.preventDefault();
+      onSelect(rows[i].key);
+    } else if (e.key === 'Escape') point(null);
+  };
+  return {
+    i, h: i >= 0 ? rows[i] : null, point,
+    cls: (r: Ranked, selected: string | null) => `${r.key === selected || r.key === hot ? ' on' : ''}${spotClass(spot, r.key)}`,
+    on: (r: Ranked, selected: string | null) => r.key === selected || r.key === hot,
+    svg: { role: 'application', tabIndex: 0, onKeyDown, onPointerLeave: () => point(null), onBlur: () => point(null) },
+  };
+}
+
+/** A ranking on any measure, as lollipops; dot size = goals where totals exist. */
+export function Lollipop({ w, board, selected, onSelect }: {
+  w: number; board: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
 }) {
+  const live = board.some((r) => r.totals);
+  const [mid, setMid] = useState('fes');
+  const [count, setCount] = useState('30');
+  const m = measure(mid, live);
+  const rows = useMemo(() => [...board].filter((r) => Number.isFinite(m.get(r)))
+    .sort((a, b) => m.get(b) - m.get(a) || a.rank - b.rank).slice(0, Number(count)), [board, m, count]);
+  const R = useRows(rows, onSelect);
   const lw = labelWidth(w);
   const H = rows.length * ROW + 48;
-  const x = scaleLinear().domain([0, 10]).range([lw + 10, w - 54]);
-  const live = rows.some((r) => r.totals);
+  const x = scaleLinear().domain(domainOf(m, rows)).range([lw + 10, w - 60]);
+  const ticks = x.ticks(w < 460 ? 4 : 6);
+  const zero = x(Math.max(0, x.domain()[0]));
   const maxG = Math.max(1, ...rows.map((r) => r.totals?.gls ?? 0));
   const s = scaleSqrt().domain([0, maxG]).range([2.5, 8]);
-  const [hover, setHover] = useState<number | null>(null);
-  const h = hover !== null ? rows[hover] : null;
   return (
     <figure className="bars">
-      <svg width={w} height={H} role="img" onPointerLeave={() => setHover(null)}
-        aria-label={`The top ${rows.length} by FES: ${rows.slice(0, 5).map((r) => `${r.name} ${fmt.fes(r.fes)}`).join(', ')}, and so on.`}>
-        <g className="grid" aria-hidden="true">
-          {[0, 2, 4, 6, 8, 10].map((t) => <line key={t} x1={x(t)} x2={x(t)} y1={6} y2={H - 40} />)}
-        </g>
-        <g className="axis" aria-hidden="true">
-          {[0, 2, 4, 6, 8, 10].map((t) => <text key={t} x={x(t)} y={H - 22} textAnchor="middle">{t}</text>)}
-          <text className="title" x={w - 4} y={H - 4} textAnchor="end">FES →</text>
-        </g>
-        {rows.map((r, i) => {
-          const cy = 14 + i * ROW;
-          const on = r.key === selected || hover === i;
-          return (
-            <g key={r.key} className={`brow${r.rank <= 10 ? ' top' : ''}${on ? ' on' : ''}`} style={{ '--k': i } as React.CSSProperties}
-              onPointerEnter={() => setHover(i)} onClick={() => onSelect(r.key)}>
-              <rect className="hit" x={0} y={cy - ROW / 2} width={w} height={ROW} />
-              <Name x={lw} y={cy + 4} r={r} on={on} />
-              <rect className="stem grow" x={x(0)} y={cy - 0.75} width={Math.max(0, x(r.fes) - x(0))} height={1.5} />
-              <circle className="head bloom" cx={x(r.fes)} cy={cy} r={live ? s(r.totals?.gls ?? 0) : 4.5} />
-              <text className="val" x={w - 2} y={cy + 4} textAnchor="end">{fmt.fes(r.fes)}</text>
-            </g>
-          );
-        })}
-      </svg>
-      {h && hover !== null && (
-        <Tip x={x(h.fes)} y={14 + hover * ROW} w={w}>
-          <p className="tip-name">{h.name}</p>
-          <p className="tip-sub">{h.squad} · {h.league}</p>
-          <p className="tip-nums num">#{h.rank} · FES {fmt.fes(h.fes)}{h.totals && ` · ${h.totals.gls} goals`}</p>
-        </Tip>
-      )}
+      <ChartBar>
+        <label className="mpick" htmlFor="lolli-m">
+          <span className="f-label">Rank by</span>
+          <select id="lolli-m" className="input" value={m.id} onChange={(e) => setMid(e.target.value)}>
+            {measuresFor(live).map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
+          </select>
+        </label>
+        <Segmented label="How many" value={count} onChange={setCount}
+          options={['15', '30', '50'].map((v) => ({ value: v, label: `Top ${v}` }))} />
+      </ChartBar>
+      <div className="plot">
+        <svg width={w} height={H} {...R.svg}
+          aria-label={`The top ${rows.length} by ${m.label}: ${rows.slice(0, 5).map((r) => `${r.name} ${m.f(m.get(r))}`).join(', ')}, and so on. Arrow keys move down the list; Enter opens a player.`}>
+          <g className="grid" aria-hidden="true">
+            {ticks.map((t: number) => <line key={t} x1={x(t)} x2={x(t)} y1={6} y2={H - 40} />)}
+          </g>
+          <g className="axis" aria-hidden="true">
+            {ticks.map((t: number) => <text key={t} x={x(t)} y={H - 22} textAnchor="middle">{m.ax(t)}</text>)}
+            <text className="title" x={w - 4} y={H - 4} textAnchor="end">{m.short} →</text>
+          </g>
+          {rows.map((r, i) => {
+            const v = m.get(r);
+            const x1 = x(v);
+            return (
+              <g key={r.key} className={`brow${r.rank <= 10 ? ' top' : ''}${R.cls(r, selected)}`} style={at(i)}
+                onPointerEnter={() => R.point(r.key)} onClick={() => onSelect(r.key)}>
+                <rect className="hit" x={0} y={-ROW / 2} width={w} height={ROW} />
+                <Name x={lw} n={i + 1} r={r} on={R.on(r, selected)} />
+                <rect className="stem grow" x={Math.min(zero, x1)} y={-0.75} width={Math.abs(x1 - zero)} height={1.5} />
+                <circle className="head bloom" cx={x1} cy={0} r={live ? s(r.totals?.gls ?? 0) : 4.5} />
+                <text className="val" x={w - 2} y={4} textAnchor="end">{m.f(v)}</text>
+              </g>
+            );
+          })}
+        </svg>
+        {R.h && (
+          <Tip x={x(m.get(R.h))} y={14 + R.i * ROW} w={w}>
+            <p className="tip-name">{R.h.name}</p>
+            <p className="tip-sub">{R.h.squad} · {R.h.league}</p>
+            <p className="tip-nums num">#{R.h.rank} by FES · {fmt.fes(R.h.fes)}{R.h.totals && ` · ${R.h.totals.gls} goals`}</p>
+          </Tip>
+        )}
+      </div>
       <figcaption className="chart-key">
-        <span><i className="k-top" />Top 10</span>
-        {live ? <span><i className="k-pt" />Dot size = goals</span> : <span><i className="k-pt" />Others in the top 30</span>}
+        <span><i className="k-top" />Top 10 by FES</span>
+        <span><i className="k-pt" />{live ? 'Others · dot size = goals' : 'Others'}</span>
       </figcaption>
     </figure>
   );
 }
 
-/** Goals − xG for the top 40 by FES, in FES order: who is beating their chances, and who isn't. */
-export function Diverging({ w, rows, selected, onSelect }: {
-  w: number; rows: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
+/** Goals − xG: the best finishers in FES order, or whoever is furthest from their chances. */
+export function Diverging({ w, board, selected, onSelect }: {
+  w: number; board: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
 }) {
+  const [order, setOrder] = useState<'fes' | 'over' | 'gaps'>('fes');
+  const gap = (r: Ranked) => r.totals?.gMinusXg ?? 0;
+  const rows = useMemo(() => {
+    const byRank = [...board].sort((a, b) => a.rank - b.rank);
+    if (order === 'fes') return byRank.slice(0, 40);
+    if (order === 'over') return byRank.slice(0, 40).sort((a, b) => gap(b) - gap(a));
+    const all = [...board].sort((a, b) => gap(b) - gap(a));
+    return all.length <= 40 ? all : [...all.slice(0, 20), ...all.slice(-20)];
+  }, [board, order]);
+  const R = useRows(rows, onSelect);
   const lw = labelWidth(w);
   const H = rows.length * ROW + 48;
-  const M = Math.max(1, ...rows.map((r) => Math.abs(r.totals?.gMinusXg ?? 0)));
-  const x = scaleLinear().domain([-M, M]).nice().range([lw + 14, w - 44]);
-  const [hover, setHover] = useState<number | null>(null);
-  const h = hover !== null ? rows[hover] : null;
+  const top = Math.max(1, ...rows.map((r) => Math.abs(gap(r))));
+  const x = scaleLinear().domain([-top, top]).nice().range([lw + 14, w - 44]);
   const ticks = x.ticks(w < 520 ? 4 : 6);
-  const over = rows.filter((r) => (r.totals?.gMinusXg ?? 0) > 0).length;
+  const over = rows.filter((r) => gap(r) > 0).length;
   return (
     <figure className="bars">
-      <svg width={w} height={H} role="img" onPointerLeave={() => setHover(null)}
-        aria-label={`Goals minus expected goals for the top ${rows.length} by FES: ${over} scored more than their chances were worth, ${rows.length - over} fewer.`}>
-        <g className="grid" aria-hidden="true">
-          {ticks.map((t: number) => <line key={t} x1={x(t)} x2={x(t)} y1={6} y2={H - 40} className={t === 0 ? 'zero' : undefined} />)}
-        </g>
-        <g className="axis" aria-hidden="true">
-          {ticks.map((t: number) => <text key={t} x={x(t)} y={H - 22} textAnchor="middle">{t > 0 ? `+${t}` : t}</text>)}
-          <text className="title" x={w - 4} y={H - 4} textAnchor="end">goals − xG</text>
-        </g>
-        {rows.map((r, i) => {
-          const v = r.totals?.gMinusXg ?? 0;
-          const cy = 14 + i * ROW;
-          const on = r.key === selected || hover === i;
-          const x0 = x(0);
-          const x1 = x(v);
-          return (
-            <g key={r.key} className={`brow${on ? ' on' : ''}`} style={{ '--k': i } as React.CSSProperties}
-              onPointerEnter={() => setHover(i)} onClick={() => onSelect(r.key)}>
-              <rect className="hit" x={0} y={cy - ROW / 2} width={w} height={ROW} />
-              <Name x={lw} y={cy + 4} r={r} on={on} />
-              <rect className={`dbar ${v >= 0 ? 'pos grow' : 'neg grow-r'}`} x={Math.min(x0, x1)} y={cy - 5}
-                width={Math.max(1, Math.abs(x1 - x0))} height={10} rx={2} />
-              <text className="val" x={v >= 0 ? x1 + 5 : x1 - 5} y={cy + 4} textAnchor={v >= 0 ? 'start' : 'end'}>{fmt.signed(v)}</text>
-            </g>
-          );
-        })}
-      </svg>
-      {h && hover !== null && (
-        <Tip x={x(h.totals?.gMinusXg ?? 0)} y={14 + hover * ROW} w={w}>
-          <p className="tip-name">{h.name}</p>
-          <p className="tip-sub">{h.squad} · {h.league}</p>
-          <p className="tip-nums num">{h.totals?.gls} goals from {fmt.xg(h.totals?.xg ?? NaN)} xG · #{h.rank} by FES</p>
-        </Tip>
-      )}
+      <ChartBar>
+        <Segmented label="Order" value={order} onChange={setOrder}
+          options={[{ value: 'fes', label: 'Top 40, by FES' }, { value: 'over', label: 'Top 40, by gap' }, { value: 'gaps', label: '20 furthest over and under' }]} />
+      </ChartBar>
+      <div className="plot">
+        <svg width={w} height={H} {...R.svg}
+          aria-label={`Goals minus expected goals for ${rows.length} players: ${over} scored more than their chances were worth, ${rows.length - over} fewer. Arrow keys move down the list; Enter opens a player.`}>
+          <g className="grid" aria-hidden="true">
+            {ticks.map((t: number) => <line key={t} x1={x(t)} x2={x(t)} y1={6} y2={H - 40} className={t === 0 ? 'zero' : undefined} />)}
+          </g>
+          <g className="axis" aria-hidden="true">
+            {ticks.map((t: number) => <text key={t} x={x(t)} y={H - 22} textAnchor="middle">{t > 0 ? `+${t}` : t}</text>)}
+            <text className="title" x={w - 4} y={H - 4} textAnchor="end">goals − xG</text>
+          </g>
+          {rows.map((r, i) => {
+            const v = gap(r);
+            const x0 = x(0);
+            const x1 = x(v);
+            return (
+              <g key={r.key} className={`brow${R.cls(r, selected)}`} style={at(i)}
+                onPointerEnter={() => R.point(r.key)} onClick={() => onSelect(r.key)}>
+                <rect className="hit" x={0} y={-ROW / 2} width={w} height={ROW} />
+                <Name x={lw} n={r.rank} r={r} on={R.on(r, selected)} />
+                <rect className={`dbar ${v >= 0 ? 'pos grow' : 'neg grow-r'}`} x={Math.min(x0, x1)} y={-5}
+                  width={Math.max(1, Math.abs(x1 - x0))} height={10} rx={2} />
+                <text className="val" x={v >= 0 ? x1 + 5 : x1 - 5} y={4} textAnchor={v >= 0 ? 'start' : 'end'}>{fmt.signed(v)}</text>
+              </g>
+            );
+          })}
+        </svg>
+        {R.h && (
+          <Tip x={x(gap(R.h))} y={14 + R.i * ROW} w={w}>
+            <p className="tip-name">{R.h.name}</p>
+            <p className="tip-sub">{R.h.squad} · {R.h.league}</p>
+            <p className="tip-nums num">{R.h.totals?.gls} goals from {fmt.xg(R.h.totals?.xg ?? NaN)} xG · #{R.h.rank} by FES</p>
+          </Tip>
+        )}
+      </div>
       <figcaption className="chart-key">
         <span><i className="k-top" />Scored more than the chances were worth</span>
         <span><i className="k-neg" />Scored fewer</span>
@@ -134,61 +199,71 @@ export function Diverging({ w, rows, selected, onSelect }: {
 }
 
 /** The top 30's scores, split into their weighted parts (WGP · SSQ · CE · BCC). */
-export function MakeUp({ w, rows, selected, onSelect }: {
+export function MakeUp({ w, rows: all, selected, onSelect }: {
   w: number; rows: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
 }) {
+  // one part brought to the baseline and ranked on its own
+  const [lead, setLead] = useState<CompKey | null>(null);
+  const part = (r: Ranked, k: CompKey) => (Number.isFinite(r.comps[k]) ? r.comps[k] * WEIGHTS[k] : 0);
+  const rows = useMemo(() => (lead ? [...all].sort((a, b) => part(b, lead) - part(a, lead)) : all), [all, lead]);
+  const order = lead ? [...COMPONENTS.filter((c) => c.k === lead), ...COMPONENTS.filter((c) => c.k !== lead)] : COMPONENTS;
+  const R = useRows(rows, onSelect);
   const lw = labelWidth(w);
   const H = rows.length * ROW + 48;
-  const sums = rows.map((r) => COMPONENTS.reduce((t, c) => t + (Number.isFinite(r.comps[c.k]) ? r.comps[c.k] * WEIGHTS[c.k] : 0), 0));
-  const x = scaleLinear().domain([0, Math.max(0.4, ...sums)]).nice().range([lw + 10, w - 44]);
-  const [hover, setHover] = useState<number | null>(null);
-  const h = hover !== null ? rows[hover] : null;
+  const sum = (r: Ranked) => COMPONENTS.reduce((t, c) => t + part(r, c.k), 0);
+  const x = scaleLinear().domain([0, Math.max(0.4, ...rows.map(sum))]).nice().range([lw + 10, w - 44]);
   return (
     <figure className="bars">
-      <figcaption className="chart-key above">
-        {COMPONENTS.map((c) => <span key={c.k}><i style={{ background: COMP_FILL[c.k] }} />{c.short} ×{WEIGHTS[c.k]}</span>)}
-      </figcaption>
-      <svg width={w} height={H} role="img" onPointerLeave={() => setHover(null)}
-        aria-label={`The top ${rows.length} by FES, each score split into its four weighted parts.`}>
-        <g className="grid" aria-hidden="true">
-          {x.ticks(5).map((t: number) => <line key={t} x1={x(t)} x2={x(t)} y1={6} y2={H - 40} />)}
-        </g>
-        <g className="axis" aria-hidden="true">
-          {x.ticks(5).map((t: number) => <text key={t} x={x(t)} y={H - 22} textAnchor="middle">{t.toFixed(1)}</text>)}
-          <text className="title" x={w - 4} y={H - 4} textAnchor="end">weighted sum →</text>
-        </g>
-        {rows.map((r, i) => {
-          const cy = 14 + i * ROW;
-          const on = r.key === selected || hover === i;
-          let at = x(0);
-          return (
-            <g key={r.key} className={`brow${on ? ' on' : ''}`} style={{ '--k': i } as React.CSSProperties}
-              onPointerEnter={() => setHover(i)} onClick={() => onSelect(r.key)}>
-              <rect className="hit" x={0} y={cy - ROW / 2} width={w} height={ROW} />
-              <Name x={lw} y={cy + 4} r={r} on={on} />
-              <g className="grow">
-                {COMPONENTS.map((c) => {
-                  const v = Number.isFinite(r.comps[c.k]) ? r.comps[c.k] * WEIGHTS[c.k] : 0;
-                  const wd = x(v) - x(0);
-                  const seg = <rect key={c.k} x={at} y={cy - 6} width={Math.max(0, wd - 2)} height={12} rx={1.5} style={{ fill: COMP_FILL[c.k] }} />;
-                  at += wd;
-                  return seg;
-                })}
+      <div className="chart-key above keys" role="group" aria-label="Rank by one part of the score">
+        {COMPONENTS.map((c) => (
+          <button key={c.k} type="button" aria-pressed={lead === c.k} onClick={() => setLead(lead === c.k ? null : c.k)}>
+            <i style={{ background: COMP_FILL[c.k] }} />{c.short} ×{WEIGHTS[c.k]}
+          </button>
+        ))}
+        {lead && <button type="button" className="clear" onClick={() => setLead(null)}>Back to FES order</button>}
+      </div>
+      <div className="plot">
+        <svg width={w} height={H} {...R.svg}
+          aria-label={`The top ${rows.length} by FES, each score split into its four weighted parts. Arrow keys move down the list; Enter opens a player.`}>
+          <g className="grid" aria-hidden="true">
+            {x.ticks(5).map((t: number) => <line key={t} x1={x(t)} x2={x(t)} y1={6} y2={H - 40} />)}
+          </g>
+          <g className="axis" aria-hidden="true">
+            {x.ticks(5).map((t: number) => <text key={t} x={x(t)} y={H - 22} textAnchor="middle">{t.toFixed(1)}</text>)}
+            <text className="title" x={w - 4} y={H - 4} textAnchor="end">weighted sum →</text>
+          </g>
+          {rows.map((r, i) => {
+            let from = x(0);
+            return (
+              <g key={r.key} className={`brow${R.cls(r, selected)}`} style={at(i)}
+                onPointerEnter={() => R.point(r.key)} onClick={() => onSelect(r.key)}>
+                <rect className="hit" x={0} y={-ROW / 2} width={w} height={ROW} />
+                <Name x={lw} n={r.rank} r={r} on={R.on(r, selected)} />
+                <g className="grow">
+                  {order.map((c) => {
+                    const wd = x(part(r, c.k)) - x(0);
+                    const seg = <rect key={c.k} className={`mseg${lead && lead !== c.k ? ' dim' : ''}`} x={from} y={-6} width={Math.max(0, wd - 2)} height={12} rx={1.5} style={{ fill: COMP_FILL[c.k] }} />;
+                    from += wd;
+                    return seg;
+                  })}
+                </g>
+                <text className="val" x={w - 2} y={4} textAnchor="end">{lead ? part(r, lead).toFixed(3) : fmt.fes(r.fes)}</text>
               </g>
-              <text className="val" x={w - 2} y={cy + 4} textAnchor="end">{fmt.fes(r.fes)}</text>
-            </g>
-          );
-        })}
-      </svg>
-      {h && hover !== null && (
-        <Tip x={x(sums[hover])} y={14 + hover * ROW} w={w}>
-          <p className="tip-name">{h.name} · FES {fmt.fes(h.fes)}</p>
-          {COMPONENTS.map((c) => (
-            <p key={c.k} className="tip-nums num">{c.short}: {fmt.comp(h.comps[c.k])} × {WEIGHTS[c.k]} = {(h.comps[c.k] * WEIGHTS[c.k]).toFixed(3)}</p>
-          ))}
-        </Tip>
-      )}
-      <p className="hint">The value at the end is FES: the weighted sum, rescaled so this view runs 0–10.</p>
+            );
+          })}
+        </svg>
+        {R.h && (
+          <Tip x={x(sum(R.h))} y={14 + R.i * ROW} w={w}>
+            <p className="tip-name">{R.h.name} · FES {fmt.fes(R.h.fes)}</p>
+            {COMPONENTS.map((c) => (
+              <p key={c.k} className="tip-nums num">{c.short}: {fmt.comp(R.h!.comps[c.k])} × {WEIGHTS[c.k]} = {part(R.h!, c.k).toFixed(3)}</p>
+            ))}
+          </Tip>
+        )}
+      </div>
+      <p className="hint">{lead
+        ? `The top 30 by FES, re-ranked by what ${COMPONENTS.find((c) => c.k === lead)!.name.toLowerCase()} adds to each score.`
+        : 'The value at the end is FES: the weighted sum, rescaled so this view runs 0–10. Press a part to rank by it.'}</p>
     </figure>
   );
 }
@@ -199,9 +274,10 @@ const TIERS = [
   { id: 'avg', name: 'Average', min: 50, t: 0.34 },
   { id: 'below', name: 'Below average', min: 0, t: 0.1 },
 ] as const;
+const LIST = 24;
 
-/** Each league's players by tier of the view's percentile. */
-export function LeagueFlow({ w, board }: { w: number; board: readonly Ranked[] }) {
+/** Each league's players by tier of the view's percentile; a tier opens as a list. */
+export function LeagueFlow({ w, board, onSelect }: { w: number; board: readonly Ranked[]; onSelect: (k: string) => void }) {
   const data = useMemo(() => {
     const leagues = [...new Set(board.map((r) => r.league))].sort();
     const rows = leagues.length > 1 ? [...leagues, 'All'] : leagues;
@@ -210,7 +286,7 @@ export function LeagueFlow({ w, board }: { w: number; board: readonly Ranked[] }
       const tiers = TIERS.map((t, i) => {
         const hi = i ? TIERS[i - 1].min : 101;
         const inT = ps.filter((r) => r.pct >= t.min && r.pct < hi).sort((a, b) => b.fes - a.fes);
-        return { ...t, n: inT.length, names: inT.slice(0, 5).map((r) => r.name) };
+        return { ...t, n: inT.length, players: inT };
       });
       return { lg, n: ps.length, tiers };
     });
@@ -220,48 +296,73 @@ export function LeagueFlow({ w, board }: { w: number; board: readonly Ranked[] }
   const H = data.length * (RH + 10) + 8;
   const x = scaleLinear().domain([0, 1]).range([lw + 8, w - 4]);
   const [hover, setHover] = useState<{ i: number; j: number } | null>(null);
+  const [open, setOpen] = useState<{ lg: string; id: string } | null>(null);
   const ht = hover ? data[hover.i] : null;
+  const od = open ? data.find((d) => d.lg === open.lg) : null;
+  const ot = od?.tiers.find((t) => t.id === open?.id) ?? null;
+  const [all, setAll] = useState(false);
+  const pick = (lg: string, id: string) => {
+    setAll(false);
+    setOpen((o) => (o && o.lg === lg && o.id === id ? null : { lg, id }));
+  };
   return (
     <figure className="bars flow">
       <figcaption className="chart-key above">
         {TIERS.map((t) => <span key={t.id}><i style={{ background: goldRamp(t.t) }} />{t.name}{t.min ? ` (≥ ${t.min}th pctl)` : ''}</span>)}
       </figcaption>
-      <svg width={w} height={H} role="img" onPointerLeave={() => setHover(null)}
-        aria-label={data.map((d) => `${d.lg}: ${d.tiers.map((t) => `${t.n} ${t.name.toLowerCase()}`).join(', ')}`).join('. ')}>
-        {data.map((d, i) => {
-          const y0 = 4 + i * (RH + 10);
-          let at = 0;
-          return (
-            <g key={d.lg} className={d.lg === 'All' ? 'flow-all' : undefined}>
-              <text className="rowname" x={lw} y={y0 + RH / 2 - 1} textAnchor="end">{d.lg}</text>
-              <text className="rowsub" x={lw} y={y0 + RH / 2 + 13} textAnchor="end">{d.n} players</text>
-              <g className="grow" style={{ '--k': i } as React.CSSProperties}>
-                {d.tiers.map((t, j) => {
-                  const share = d.n ? t.n / d.n : 0;
-                  const x0 = x(at);
-                  const wd = x(at + share) - x0;
-                  at += share;
-                  if (wd <= 0) return null;
-                  return (
-                    <g key={t.id} onPointerEnter={() => setHover({ i, j })}>
-                      <rect x={x0} y={y0} width={Math.max(0.5, wd - 2)} height={RH} rx={2} style={{ fill: goldRamp(t.t) }}
-                        className={hover && (hover.i !== i || hover.j !== j) ? 'dim' : undefined} />
-                      {wd > 30 && <text className={`seg${t.t > 0.5 ? ' inv' : ''}`} x={x0 + wd / 2 - 1} y={y0 + RH / 2 + 4} textAnchor="middle">{t.n}</text>}
-                    </g>
-                  );
-                })}
+      <div className="plot">
+        <svg width={w} height={H} role="group" onPointerLeave={() => setHover(null)} aria-label="Players by tier, league by league">
+          {data.map((d, i) => {
+            const y0 = 4 + i * (RH + 10);
+            let from = 0;
+            return (
+              <g key={d.lg} className={d.lg === 'All' ? 'flow-all' : undefined}>
+                <text className="rowname" x={lw} y={y0 + RH / 2 - 1} textAnchor="end">{d.lg}</text>
+                <text className="rowsub" x={lw} y={y0 + RH / 2 + 13} textAnchor="end">{d.n} players</text>
+                <g className="grow" style={{ '--k': i } as React.CSSProperties}>
+                  {d.tiers.map((t, j) => {
+                    const share = d.n ? t.n / d.n : 0;
+                    const x0 = x(from);
+                    const wd = x(from + share) - x0;
+                    from += share;
+                    if (wd <= 0) return null;
+                    const isOpen = open?.lg === d.lg && open.id === t.id;
+                    return (
+                      <g key={t.id} role="button" tabIndex={0} aria-pressed={isOpen} className="flow-seg"
+                        aria-label={`${d.lg}, ${t.name.toLowerCase()}: ${t.n} of ${d.n} players. List them.`}
+                        onPointerEnter={() => setHover({ i, j })} onClick={() => pick(d.lg, t.id)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(d.lg, t.id); } }}>
+                        <rect x={x0} y={y0} width={Math.max(0.5, wd - 2)} height={RH} rx={2} style={{ fill: goldRamp(t.t) }}
+                          className={`${isOpen ? 'picked' : ''}${hover && (hover.i !== i || hover.j !== j) ? ' dim' : ''}`.trim() || undefined} />
+                        {wd > 30 && <text className="seg" x={x0 + wd / 2 - 1} y={y0 + RH / 2 + 4} textAnchor="middle">{t.n}</text>}
+                      </g>
+                    );
+                  })}
+                </g>
               </g>
-            </g>
-          );
-        })}
-      </svg>
-      {ht && hover && (
-        <Tip x={x(ht.tiers.slice(0, hover.j).reduce((a, t) => a + t.n / ht.n, 0))} y={4 + hover.i * (RH + 10) + 60} w={w}>
-          <p className="tip-name">{ht.lg} · {ht.tiers[hover.j].name}</p>
-          <p className="tip-nums num">{ht.tiers[hover.j].n} of {ht.n} ({fmt.rate(ht.tiers[hover.j].n / Math.max(1, ht.n))})</p>
-          {ht.tiers[hover.j].names.length > 0 && <p className="tip-sub">{ht.tiers[hover.j].names.join(', ')}</p>}
-        </Tip>
-      )}
+            );
+          })}
+        </svg>
+        {ht && hover && (
+          <Tip x={x(ht.tiers.slice(0, hover.j).reduce((a, t) => a + t.n / ht.n, 0))} y={4 + hover.i * (RH + 10) + 60} w={w}>
+            <p className="tip-name">{ht.lg} · {ht.tiers[hover.j].name}</p>
+            <p className="tip-nums num">{ht.tiers[hover.j].n} of {ht.n} ({fmt.rate(ht.tiers[hover.j].n / Math.max(1, ht.n))})</p>
+            <p className="tip-sub">{ht.tiers[hover.j].players.slice(0, 5).map((r) => r.name).join(', ')}</p>
+          </Tip>
+        )}
+      </div>
+      {od && ot ? (
+        <div className="flow-list">
+          <p className="kicker">{od.lg === 'All' ? 'All leagues' : od.lg} · {ot.name} · {ot.n}</p>
+          <div className="namechips">
+            {(all ? ot.players : ot.players.slice(0, LIST)).map((r) => (
+              <button key={r.key} type="button" className="chip" onClick={() => onSelect(r.key)}
+                onPointerEnter={() => setHot(r.key)} onPointerLeave={() => setHot(null)}>{r.name} <span className="num">{fmt.fes(r.fes)}</span></button>
+            ))}
+            {!all && ot.players.length > LIST && <button type="button" className="pill" onClick={() => setAll(true)}>All {ot.n}</button>}
+          </div>
+        </div>
+      ) : <p className="hint">Press any block to see who is in it.</p>}
     </figure>
   );
 }

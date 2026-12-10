@@ -77,6 +77,16 @@ export const LEAGUE_ABBR: Record<string, string> = {
 
 export const keyOf = (name: string, squad: string, league: string) => `${name}|${squad}|${league}`;
 
+/** Lower case, accents off: "Mbappe" finds Mbappé, "muller" finds Müller. */
+export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/đ/g, 'd').replace(/ı/g, 'i');
+/** Does a typed name find this player (by name, club or league)? */
+export const findsPlayer = (q: string) => {
+  const f = fold(q.trim());
+  return (r: { name: string; squad: string; league: string }) =>
+    fold(r.name).includes(f) || fold(r.squad).includes(f) || fold(r.league).includes(f);
+};
+
 const num = (v: number) => (Number.isFinite(v) ? v : NaN);
 
 /** 2025/26: the engine, on the filtered population. */

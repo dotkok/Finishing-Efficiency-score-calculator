@@ -12,7 +12,6 @@ import { useEffect, useRef } from 'react';
 import type { Meta } from '../data.ts';
 import { starlight, updatedLabel } from '../data.ts';
 import type { Filters, SbBoards } from '../model.ts';
-import { LEAGUE_ABBR } from '../model.ts';
 import type { View } from '../state.ts';
 import { WEIGHTS } from '../engine/fes.ts';
 import { applyTier, readTier, TIER_HINT, TIER_LABEL, TIER_NEXT, useTier } from '../theme/quality.ts';
@@ -86,9 +85,14 @@ export function TabBar({ view, go, season, empty }: { view: View; go: (v: View) 
   );
 }
 
-export function FilterBar({ filters, leagues, set, search, setSearch, showSearch, showLeagues = true }: {
+export function FilterBar({ filters, leagues, set, search, setSearch, searchLabel, found, showLeagues = true }: {
   filters: Filters; leagues: string[]; set: (f: Partial<Filters>) => void;
-  search: string; setSearch: (s: string) => void; showSearch: boolean; showLeagues?: boolean;
+  search: string; setSearch: (s: string) => void;
+  /** What the search box does in this view; none = no box. */
+  searchLabel?: string;
+  /** How many players the search finds (null while it is empty). */
+  found?: number | null;
+  showLeagues?: boolean;
 }) {
   const sb = filters.season === '2015';
   // the bar wraps to two rows on narrower screens; whatever sticks under it
@@ -114,25 +118,33 @@ export function FilterBar({ filters, leagues, set, search, setSearch, showSearch
           <div className="chips" role="group" aria-label="Leagues">
             <button type="button" className="chip" aria-pressed={!filters.leagues.length} onClick={() => set({ leagues: [] })}>All</button>
             {leagues.map((lg) => (
-              <button key={lg} type="button" className="chip" title={lg}
-                aria-pressed={filters.leagues.includes(lg)} onClick={() => toggle(lg)}>{LEAGUE_ABBR[lg] ?? lg}</button>
+              <button key={lg} type="button" className="chip"
+                aria-pressed={filters.leagues.includes(lg)} onClick={() => toggle(lg)}>{lg}</button>
             ))}
           </div>
         )}
-        <Segmented label="Position" value={filters.pos} onChange={(pos) => set({ pos })}
-          options={[{ value: 'F', label: 'Forwards' }, { value: 'FMD', label: 'Outfield' }]} />
-        <Segmented label="Sample floor: more than this many shots" value={String(filters.floor)} disabled={sb}
-          onChange={(v) => set({ floor: Number(v) })}
-          options={[0, 10, 20, 40].map((n) => ({ value: String(n), label: `>${n} shots`,
-            title: sb ? '2015/16 is published at more than 20 shots only' : `Players with more than ${n} shots` }))} />
-        <select className="input mins" aria-label="Minimum minutes played" value={String(filters.minutes)} disabled={sb}
-          title={sb ? '2015/16 is published without a minutes floor' : 'Keep players with at least this many minutes'}
-          onChange={(e) => set({ minutes: Number(e.target.value) })}>
-          {[0, 450, 900, 1350, 1800].map((n) => <option key={n} value={n}>{n ? `≥ ${n} min` : 'Any minutes'}</option>)}
-        </select>
-        {showSearch && (
-          <input className="input search" type="search" value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Find a player or club" aria-label="Find a player or club" data-search />
+        <div className="f-rest">
+          <Segmented label="Position" value={filters.pos} onChange={(pos) => set({ pos })}
+            options={[{ value: 'F', label: 'Forwards' }, { value: 'FMD', label: 'Outfield' }]} />
+          <div className="f-shots">
+            <span className="f-label" aria-hidden="true">Shots</span>
+            <Segmented label="Sample floor: more than this many shots" value={String(filters.floor)} disabled={sb}
+              onChange={(v) => set({ floor: Number(v) })}
+              options={[0, 10, 20, 40].map((n) => ({ value: String(n), label: `>${n}`,
+                title: sb ? '2015/16 is published at more than 20 shots only' : `Players with more than ${n} shots` }))} />
+          </div>
+          <select className="input mins" aria-label="Minimum minutes played" value={String(filters.minutes)} disabled={sb}
+            title={sb ? '2015/16 is published without a minutes floor' : 'Keep players with at least this many minutes'}
+            onChange={(e) => set({ minutes: Number(e.target.value) })}>
+            {[0, 450, 900, 1350, 1800].map((n) => <option key={n} value={n}>{n ? `≥ ${n} min` : 'Any minutes'}</option>)}
+          </select>
+        </div>
+        {searchLabel && (
+          <div className="search">
+            <input className="input" type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+              placeholder={searchLabel.replace(' or club', '').replace('Find a player', 'Find a player or club')} aria-label={searchLabel} data-search />
+            {found !== null && found !== undefined && <span className="found num" aria-live="polite">{found}</span>}
+          </div>
         )}
       </div>
     </div>
@@ -233,7 +245,7 @@ export function About({ meta, sb, season, onClose }: { meta: Meta | null; sb: Sb
               A big chance is a shot with xG of at least {meta.bigChanceXg}.</p>
             <ul className="facts">{meta.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
             {meta.xgMeasured && (
-              <p>Measured xG, by league: {Object.entries(meta.xgMeasured).map(([lg, v]) => `${LEAGUE_ABBR[lg] ?? lg} ${Math.round(v * 1000) / 10}%`).join(' · ')}.
+              <p>Measured xG, by league: {Object.entries(meta.xgMeasured).map(([lg, v]) => `${lg} ${Math.round(v * 1000) / 10}%`).join(' · ')}.
                 {' '}The rest is the source's own estimate from each shot's position.</p>
             )}
           </>

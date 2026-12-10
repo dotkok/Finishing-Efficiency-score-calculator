@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { LEAGUE_ABBR } from '../model.ts';
 
 export const fmt = {
   fes: (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—'),
@@ -15,6 +16,12 @@ export const fmt = {
   // a value that rounds to nothing carries no sign ("0.0", never "−0.0")
   signed: (v: number) => (!Number.isFinite(v) ? '—' : Math.abs(v) < 0.05 ? '0.0' : `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`),
   rate: (v: number) => (Number.isFinite(v) ? `${(v * 100).toFixed(0)}%` : '—'),
+};
+
+/** 1st, 2nd, 11th, 93rd. */
+export const ord = (n: number) => {
+  const t = n % 100;
+  return `${n}${t > 10 && t < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 };
 
 export function Segmented<T extends string>({ label, value, options, onChange, disabled }: {
@@ -75,9 +82,10 @@ export function FewShots({ sh }: { sh: number | undefined }) {
   );
 }
 
-export function LeagueTag({ league }: { league: string }) {
-  const abbr: Record<string, string> = { 'Premier League': 'PL', 'La Liga': 'LL', Bundesliga: 'BL', 'Serie A': 'SA', 'Ligue 1': 'L1' };
-  return <abbr className="lg" title={league}>{abbr[league] ?? league}</abbr>;
+/** The league's name; phones' tightest lists (`short`) show its initials. */
+export function LeagueTag({ league, short }: { league: string; short?: boolean }) {
+  if (!short) return <span className="lg">{league}</span>;
+  return <abbr className="lg" title={league}>{LEAGUE_ABBR[league] ?? league}</abbr>;
 }
 
 /** A side sheet (desktop) / full-screen sheet (phone) with focus and Escape handled. */

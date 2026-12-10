@@ -14,10 +14,12 @@ import { factsFor } from '../facts.ts';
 import type { Ranked } from '../model.ts';
 import { percentileOf } from '../model.ts';
 import { WEIGHTS } from '../engine/fes.ts';
-import { CloseButton, FesBar, fmt, LeagueTag } from './primitives.tsx';
+import { CloseButton, FesBar, fmt, LeagueTag, ord } from './primitives.tsx';
 import { ShotMap } from './ShotMap.tsx';
 import { Radar } from '../charts/Shapes.tsx';
-import { median } from '../charts/kit.tsx';
+import { Measure, median } from '../charts/kit.tsx';
+import { measure } from '../charts/measures.ts';
+import { MiniStrip } from '../charts/MiniStrip.tsx';
 
 const COMPS = [
   { k: 'WGP', name: 'Goal overperformance' },
@@ -52,19 +54,16 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
 
   const facts = useMemo(() => factsFor(p, board), [p, board]);
   const t = p.totals;
-  const bars = useMemo(() => {
-    if (!t) return [];
-    const col = (f: (r: Ranked) => number) => board.map((r) => (r.totals ? f(r) : NaN));
-    const rows: { label: string; value: string; pct: number }[] = [
-      { label: 'Goals', value: String(t.gls), pct: percentileOf(col((r) => r.totals!.gls), t.gls) },
-      { label: 'xG', value: fmt.xg(t.xg), pct: percentileOf(col((r) => r.totals!.xg), t.xg) },
-      { label: 'Shots', value: String(t.sh), pct: percentileOf(col((r) => r.totals!.sh), t.sh) },
-      { label: 'Conversion', value: fmt.rate(t.gPerSh), pct: percentileOf(col((r) => r.totals!.gPerSh), t.gPerSh) },
-      { label: 'Goals − xG', value: fmt.signed(t.gMinusXg), pct: percentileOf(col((r) => r.totals!.gMinusXg), t.gMinusXg) },
-      { label: 'xG per shot', value: t.xgPerSh.toFixed(2), pct: percentileOf(col((r) => r.totals!.xgPerSh), t.xgPerSh) },
-    ];
-    return rows;
-  }, [t, board]);
+  const bars = useMemo(() => (t ? ['gls', 'xg', 'sh', 'conv', 'gmx', 'xgps'].map((id) => {
+    const m = measure(id, true);
+    return { m, pct: percentileOf(board.map(m.get), m.get(p)) };
+  }) : []), [t, board, p]);
+  /** The bar opened into the field it is measured against. */
+  const [field, setField] = useState<string | null>(null);
+  const ticks = useMemo(() => {
+    const m = field ? measure(field, true) : null;
+    return m ? board.filter((r) => Number.isFinite(m.get(r))).map((r) => ({ key: r.key, name: r.name, sub: `${r.squad} · ${r.league}`, v: m.get(r) })) : [];
+  }, [field, board]);
 
   const sorted = useMemo(() => [...board].sort((a, b) => a.rank - b.rank), [board]);
   const at = sorted.findIndex((r) => r.key === p.key);
@@ -95,7 +94,7 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
             <span className="kicker">FES</span>
           </div>
         </div>
-        <p className="rankline num">#{p.rank} of {board.length} · {fmt.pct(p.pct)}th percentile</p>
+        <p className="rankline num">#{p.rank} of {board.length} · {ord(Math.round(p.pct))} percentile</p>
       </header>
 
       {facts.length > 0 && (
@@ -113,16 +112,23 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
           <h3 id="pp-field" className="kicker">Against the field</h3>
           <ul className="pbars">
             {bars.map((b, k) => (
-              <li key={b.label}>
-                <span className="l">{b.label}</span>
-                <span className="v num">{b.value}</span>
+              <li key={b.m.id} className={`opener${field === b.m.id ? ' open' : ''}`} onClick={(e) => { if (!(e.target as Element).closest('.ministrip, button')) setField(field === b.m.id ? null : b.m.id); }}>
+                <span className="l"><button type="button" aria-expanded={field === b.m.id} title={`Everyone’s ${b.m.label.toLowerCase()}`}
+                  onClick={() => setField(field === b.m.id ? null : b.m.id)}>{b.m.short}</button></span>
+                <span className="v num">{b.m.f(b.m.get(p))}</span>
                 <span className="track" aria-hidden="true">
                   <span style={{ width: `${Number.isFinite(b.pct) ? b.pct : 0}%`, animationDelay: `${k * 70}ms` }} />
                 </span>
-                <span className="p num" aria-label={`${fmt.pct(b.pct)}th percentile`}>{fmt.pct(b.pct)}</span>
+                <span className="p num">{fmt.pct(b.pct)}<span className="sr"> out of 100: their percentile</span></span>
+                {field === b.m.id && (
+                  <div className="opened">
+                    <Measure>{(w) => <MiniStrip w={w} ticks={ticks} f={b.m.f} label={b.m.label} mark={b.m.get(p)} markLabel={p.name} onSelect={(key) => key !== p.key && onSelect(key)} />}</Measure>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
+          <p className="hint">Press a line to see everyone on it.</p>
         </section>
       )}
 

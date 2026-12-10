@@ -16,6 +16,7 @@ import type { CompKey, Ranked } from '../model.ts';
 import { COMPONENTS } from '../model.ts';
 import { fmt } from '../ui/primitives.tsx';
 import { median, Tip } from './kit.tsx';
+import { setHot, spotClass, useHot, useSpot } from './link.ts';
 
 // ── beeswarm ────────────────────────────────────────────────────────────
 
@@ -45,9 +46,14 @@ function dodge(items: { x: number; r: number }[], pad = 0.8): number[] {
   return ys;
 }
 
-export function Beeswarm({ w, board, selected, onSelect }: {
+export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
   w: number; board: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
+  /** The league in the spotlight, and the way to put one there. */
+  league: string | null;
+  onLeague: (lg: string | null) => void;
 }) {
+  const hot = useHot();
+  const spot = useSpot();
   const live = board.some((r) => r.totals);
   const lw = w < 520 ? 34 : 116;
   const x = useMemo(() => scaleLinear().domain([0, 10]).range([lw + 12, w - 14]), [w, lw]);
@@ -78,25 +84,43 @@ export function Beeswarm({ w, board, selected, onSelect }: {
     const p = all[del.find(px, py)];
     return p && (p.px - px) ** 2 + (p.py - py) ** 2 < 20 * 20 ? p : null;
   };
+  const point = (p: (typeof all)[number] | null) => {
+    setHover(p);
+    setHot(p?.d.key ?? null);
+  };
+  const [touch, setTouch] = useState(false);
+  const linked = hot && hot !== hover?.d.key ? all.find((p) => p.d.key === hot) : null;
   const sel = all.find((p) => p.d.key === selected);
   const abbr: Record<string, string> = { 'Premier League': 'PL', 'La Liga': 'LL', Bundesliga: 'BL', 'Serie A': 'SA', 'Ligue 1': 'L1' };
   return (
     <figure className="fchart swarm">
-      <svg width={w} height={layout.H} role="img"
+      <svg width={w} height={layout.H} role="group"
         aria-label={`FES by league: ${layout.rows.map((r) => `${r.lg} median ${fmt.fes(r.med)}`).join(', ')}.`}
-        onPointerMove={(e) => setHover(pick(e))} onPointerLeave={() => setHover(null)}
-        onClick={(e) => { const p = pick(e); if (p) onSelect(p.d.key); }}>
+        onPointerDown={(e) => setTouch(e.pointerType === 'touch')}
+        onPointerMove={(e) => { if (e.pointerType !== 'touch') point(pick(e)); }}
+        onPointerLeave={(e) => { if (e.pointerType !== 'touch') point(null); }}
+        onClick={(e) => {
+          const p = pick(e);
+          if (!p) point(null);
+          else if (touch && hover?.d.key !== p.d.key) point(p);
+          else onSelect(p.d.key);
+        }}>
         <g className="grid" aria-hidden="true">
           {[0, 2, 4, 6, 8, 10].map((t) => <line key={t} x1={x(t)} x2={x(t)} y1={4} y2={layout.H - 38} />)}
         </g>
         {layout.rows.map((r, i) => (
           <g key={r.lg}>
             {i > 0 && <line className="sep" x1={0} x2={w} y1={r.cy - r.half - 3} y2={r.cy - r.half - 3} aria-hidden="true" />}
-            <text className="rowname" x={lw} y={r.cy + 4} textAnchor="end">{w < 520 ? abbr[r.lg] ?? r.lg : r.lg}</text>
+            <g role="button" tabIndex={0} className="lgname" aria-pressed={league === r.lg} aria-label={`Highlight ${r.lg}`}
+              onClick={(e) => { e.stopPropagation(); onLeague(league === r.lg ? null : r.lg); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onLeague(league === r.lg ? null : r.lg); } }}>
+              <rect className="hit" x={0} y={r.cy - 16} width={lw + 6} height={32} rx={4} />
+              <text className="rowname" x={lw} y={r.cy + 4} textAnchor="end">{w < 520 ? abbr[r.lg] ?? r.lg : r.lg}</text>
+            </g>
             <line className="med" x1={x(r.med)} x2={x(r.med)} y1={r.cy - r.half + 2} y2={r.cy + r.half - 2} aria-hidden="true" />
             <g className="pts">
               {r.pts.map((p, k) => (
-                <circle key={p.d.key} cx={p.px} cy={p.py} r={p.r} className={p.d.rank <= 10 ? 'top' : undefined}
+                <circle key={p.d.key} cx={p.px} cy={p.py} r={p.r} className={`${p.d.rank <= 10 ? 'top' : ''}${spotClass(spot, p.d.key)}`.trim() || undefined}
                   style={{ animationDelay: `${Math.round(k * Math.min(5, 500 / Math.max(1, r.pts.length)) + i * 60)}ms` }} />
               ))}
             </g>
@@ -108,12 +132,20 @@ export function Beeswarm({ w, board, selected, onSelect }: {
         </g>
         {sel && <circle className="ring" cx={sel.px} cy={sel.py} r={sel.r + 5} />}
         {hover && hover !== sel && <circle className="hover" cx={hover.px} cy={hover.py} r={hover.r + 4} />}
+        {linked && (
+          <g className="linked" aria-hidden="true">
+            <circle className="hover" cx={linked.px} cy={linked.py} r={linked.r + 5} />
+            <text x={linked.px > w - 150 ? linked.px - linked.r - 8 : linked.px + linked.r + 8} y={linked.py + 4}
+              textAnchor={linked.px > w - 150 ? 'end' : 'start'}>{linked.d.name}</text>
+          </g>
+        )}
       </svg>
       {hover && (
         <Tip x={hover.px} y={hover.py} w={w}>
           <p className="tip-name">{hover.d.name}</p>
           <p className="tip-sub">{hover.d.squad} · {hover.d.league}</p>
           <p className="tip-nums num">#{hover.d.rank} · FES {fmt.fes(hover.d.fes)}{hover.d.totals && ` · ${hover.d.totals.sh} shots`}</p>
+          {touch && <p className="tip-sub">Tap again to open</p>}
         </Tip>
       )}
       <figcaption className="chart-key">
@@ -129,9 +161,12 @@ export function Beeswarm({ w, board, selected, onSelect }: {
 
 export interface RadarSeries { id: string; label: string; values: Record<CompKey, number>; tone: 'gold' | 'ink' | 'median' }
 
+/** Room at each side for the names there. */
+const SIDE = 26;
+
 export function Radar({ series, size = 260 }: { series: RadarSeries[]; size?: number }) {
   const c = size / 2;
-  const R = c - 46;
+  const R = c - 52;
   // WGP at the top, then clockwise: SSQ, CE, BCC
   const pt = (k: number, v: number) => {
     const a = -Math.PI / 2 + (k * Math.PI) / 2;
@@ -140,10 +175,19 @@ export function Radar({ series, size = 260 }: { series: RadarSeries[]; size?: nu
   };
   const poly = (vals: Record<CompKey, number>) => COMPONENTS.map((cm, k) => pt(k, vals[cm.k]).join(',')).join(' ');
   const ring = (f: number) => COMPONENTS.map((_, k) => pt(k, f).join(',')).join(' ');
+  const [part, setPart] = useState<number | null>(null);
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const shown = series.filter((s) => !off.has(s.id));
+  const wedge = (k: number) => {
+    const a = -Math.PI / 2 + (k * Math.PI) / 2;
+    const far = R + 40;
+    const [x1, y1, x2, y2] = [a - Math.PI / 4, a + Math.PI / 4].flatMap((b) => [c + Math.cos(b) * far, c + Math.sin(b) * far]);
+    return `M ${c} ${c} L ${x1} ${y1} A ${far} ${far} 0 0 1 ${x2} ${y2} Z`;
+  };
   const desc = series.map((s) => `${s.label}: ${COMPONENTS.map((cm) => `${cm.short} ${fmt.comp(s.values[cm.k])}`).join(', ')}`).join('. ');
   return (
     <figure className="radar">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`The four components. ${desc}.`}>
+      <svg width={size + 2 * SIDE} viewBox={`${-SIDE} 0 ${size + 2 * SIDE} ${size}`} role="img" onPointerLeave={() => setPart(null)} aria-label={`The four components. ${desc}.`}>
         <g className="rings" aria-hidden="true">
           {[0.25, 0.5, 0.75, 1].map((f) => <polygon key={f} points={ring(f)} />)}
           {COMPONENTS.map((_, k) => {
@@ -151,24 +195,48 @@ export function Radar({ series, size = 260 }: { series: RadarSeries[]; size?: nu
             return <line key={k} x1={c} y1={c} x2={x} y2={y} />;
           })}
         </g>
-        {series.map((s, i) => (
+        {shown.map((s, i) => (
           <polygon key={s.id} className={`shape ${s.tone}`} points={poly(s.values)} style={{ animationDelay: `${i * 140}ms` }} />
         ))}
-        {series.filter((s) => s.tone !== 'median').map((s) => COMPONENTS.map((cm, k) => {
+        {shown.filter((s) => s.tone !== 'median').map((s) => COMPONENTS.map((cm, k) => {
           const [x, y] = pt(k, s.values[cm.k]);
-          return <circle key={`${s.id}${cm.k}`} className={`vtx ${s.tone}`} cx={x} cy={y} r={2.6} />;
+          return <circle key={`${s.id}${cm.k}`} className={`vtx ${s.tone}`} cx={x} cy={y} r={part === k ? 5 : 2.6} />;
         }))}
         <g className="axis" aria-hidden="true">
           {COMPONENTS.map((cm, k) => {
-            const [x, y] = pt(k, 1.13);
-            const anchor = k === 1 ? 'start' : k === 3 ? 'end' : 'middle';
-            return <text key={cm.k} x={k === 1 ? x - 18 : k === 3 ? x + 18 : x} y={k === 0 ? y + 2 : k === 2 ? y + 8 : y + 4} textAnchor={anchor}>{cm.short}</text>;
+            const [x, y] = pt(k, 1);
+            const cls = part === k ? 'on' : undefined;
+            if (k % 2 === 0) return <text key={cm.k} x={x} y={k === 0 ? y - 12 : y + 22} textAnchor="middle" className={cls}>{cm.short}</text>;
+            // at the sides a name stands clear of the shape, a word to a line
+            const at = k === 1 ? x + 12 : x - 12;
+            const words = cm.short.split(' ');
+            return (
+              <text key={cm.k} y={y + 4 - (words.length - 1) * 7} textAnchor={k === 1 ? 'start' : 'end'} className={cls}>
+                {words.map((wd, i) => <tspan key={wd} x={at} dy={i ? 14 : 0}>{wd}</tspan>)}
+              </text>
+            );
           })}
         </g>
+        <g aria-hidden="true">
+          {COMPONENTS.map((cm, k) => <path key={cm.k} className="wedge" d={wedge(k)} onPointerEnter={() => setPart(k)} onClick={() => setPart(k)} />)}
+        </g>
       </svg>
-      <figcaption className="chart-key">
-        {series.map((s) => <span key={s.id}><i className={`k-${s.tone}`} />{s.label}</span>)}
-      </figcaption>
+      <p className="radar-read num" aria-live="polite">
+        {part === null
+          ? <span className="muted">Point at a part to read it</span>
+          : <><b>{COMPONENTS[part].name}</b>{shown.map((s) => <span key={s.id}><i className={`k-${s.tone}`} />{fmt.comp(s.values[COMPONENTS[part].k])}</span>)}</>}
+      </p>
+      <div className="chart-key keys" role="group" aria-label="Show or hide a shape">
+        {series.map((s) => (
+          <button key={s.id} type="button" aria-pressed={!off.has(s.id)} className={off.has(s.id) ? 'off' : undefined}
+            onClick={() => setOff((o) => {
+              const n = new Set(o);
+              if (n.has(s.id)) n.delete(s.id);
+              else if (n.size < series.length - 1) n.add(s.id);
+              return n;
+            })}><i className={`k-${s.tone}`} />{s.label}</button>
+        ))}
+      </div>
     </figure>
   );
 }
@@ -187,11 +255,12 @@ export function RankShift({ w, items, aLabel, bLabel, selected, onSelect }: {
   const H = items.length * RH + 40;
   const lw = Math.min(190, Math.max(120, w * 0.36));
   const rx = w - 58;
-  const [hover, setHover] = useState<string | null>(null);
+  const hover = useHot();
+  const spot = useSpot();
   const up = left.filter((s, i) => (ri.get(s.key) ?? i) < i).length;
   return (
     <figure className="bars shift">
-      <svg width={w} height={H} role="img" onPointerLeave={() => setHover(null)}
+      <svg width={w} height={H} role="img" onPointerLeave={() => setHot(null)}
         aria-label={`${items.length} players ranked ${aLabel.toLowerCase()} and ${bLabel.toLowerCase()}: ${up} move up the order, ${items.length - up} hold or fall.`}>
         <text className="colhead" x={lw} y={14} textAnchor="end">{aLabel}</text>
         <text className="colhead" x={w - 2} y={14} textAnchor="end">{bLabel}</text>
@@ -202,8 +271,8 @@ export function RankShift({ w, items, aLabel, bLabel, selected, onSelect }: {
           const on = s.key === selected || s.key === hover;
           const cls = j < i ? 'up' : j > i ? 'down' : 'same';
           return (
-            <g key={s.key} className={`srow ${cls}${on ? ' on' : ''}`} style={{ '--k': i } as React.CSSProperties}
-              onPointerEnter={() => setHover(s.key)} onClick={() => onSelect(s.key)}>
+            <g key={s.key} className={`srow ${cls}${on ? ' on' : ''}${spotClass(spot, s.key)}`} style={{ '--k': i } as React.CSSProperties}
+              onPointerEnter={() => setHot(s.key)} onClick={() => onSelect(s.key)}>
               <rect className="hit" x={0} y={y1 - RH / 2} width={lw + 8} height={RH} />
               <rect className="hit" x={rx} y={y2 - RH / 2} width={w - rx} height={RH} />
               <text className={`rowname${on ? ' on' : ''}`} x={lw} y={y1 + 4} textAnchor="end">

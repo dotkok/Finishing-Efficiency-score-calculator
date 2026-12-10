@@ -89,12 +89,20 @@ export function ChartPlate({ id, title, guide, tools, children, minH = 320, wide
   );
 }
 
+/** Beside the mark, on whichever side has room, so it never sits on what it names. */
 export function Tip({ x, y, w, children }: { x: number; y: number; w: number; children: ReactNode }) {
+  const left = x + 14 + 220 > w && x > w / 2;
   return (
-    <div className="tip" role="status" style={{ left: Math.max(0, Math.min(x + 14, w - 230)), top: Math.max(0, y - 70) }}>
+    <div className="tip" role="status"
+      style={{ ...(left ? { right: Math.max(0, w - x + 14) } : { left: Math.max(0, x + 14) }), top: Math.max(0, y - 70) }}>
       {children}
     </div>
   );
+}
+
+/** A row of controls inside a chart's plate: its own choices, above the marks. */
+export function ChartBar({ children }: { children: ReactNode }) {
+  return <div className="cctl">{children}</div>;
 }
 
 // ── statistics ──────────────────────────────────────────────────────────

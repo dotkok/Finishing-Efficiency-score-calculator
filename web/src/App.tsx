@@ -20,7 +20,8 @@ import type { ReactNode } from 'react';
 import type { Dataset, Meta } from './data.ts';
 import { loadDataset, loadHome, loadMeta, loadSbBoards, SeasonAbsent, updatedLabel } from './data.ts';
 import type { Filters, LiveSeason, Ranked, SbBoards } from './model.ts';
-import { isLive, keyOf, populationLabel, rankBoard, rankLive, SEASON_LABEL } from './model.ts';
+import { findsPlayer, isLive, keyOf, populationLabel, rankBoard, rankLive, SEASON_LABEL } from './model.ts';
+import { setHot, SpotContext } from './charts/link.ts';
 import type { View } from './state.ts';
 import { useAppState } from './state.ts';
 import { useTheme } from './theme/theme.ts';
@@ -104,7 +105,14 @@ export function App() {
     const g: Filters = { ...f, leagues: [] };
     if (f.season === '2015') return sb ? rankBoard(sb, g) : null;
     return players ? rankLive(players, g) : null;
-  }, [f.season, f.pos, f.floor, sb, players]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [f.season, f.pos, f.floor, f.minutes, sb, players]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what is typed in the bar: the board narrows to it, and every chart lights
+  // it up (charts/link.ts). It never re-scores anyone
+  const q = search.trim();
+  const spot = useMemo(
+    () => (q && board ? new Set(board.filter(findsPlayer(q)).map((r) => r.key)) : null),
+    [q, board],
+  );
   const movers = useMemo(() => {
     const rows = full?.players ?? [];
     const n = new Map<string, number>();
@@ -114,6 +122,7 @@ export function App() {
 
   useEffect(() => {
     document.title = `FES — ${TITLES[view]} · Dotkok`;
+    setHot(null);
   }, [view]);
   // "/" focuses the search, as the plan's keyboard map says
   useEffect(() => {
@@ -157,9 +166,11 @@ export function App() {
         mode={mode} setMode={setMode} openAbout={() => setAbout(true)} empty26={!!absent['2026']} />
       {showFilters && (
         <FilterBar filters={f} leagues={leagues} set={setFilters} search={search} setSearch={setSearch}
-          showSearch={view === 'overview'} showLeagues={view !== 'leagues'} />
+          searchLabel={view === 'overview' ? 'Find a player or club' : view === 'charts' ? 'Highlight a player or club' : undefined}
+          found={spot ? spot.size : null} showLeagues={view !== 'leagues'} />
       )}
       <main id="main" className="wrap main">
+        <SpotContext.Provider value={spot}>
         <Suspense fallback={<p className="empty">Loading…</p>}>
         <h1 className="sr">Finishing efficiency: {TITLES[view]}</h1>
         {error && <p className="empty">Could not load the data: {error}</p>}
@@ -168,11 +179,12 @@ export function App() {
         {board && view === 'overview' && (
           <Overview board={board} population={population} selected={s.p} meta={live ? meta : null}
             onSelect={(k) => update({ p: k })} onCompare={toCompare} onShots={toShots} csvName={csvName}
-            movers={movers} search={search} sourceNote={sourceNote} />
+            movers={movers} search={search} spot={spot} sourceNote={sourceNote} />
         )}
         {board && view === 'charts' && (
           <Charts board={board} filters={f} population={population} selected={s.p} onSelect={(k) => update({ p: k })}
-            rankWith={rankWith} renderPanel={renderPanel} goLeagueShots={() => update({ view: 'shots', k: 'league' }, true)} />
+            rankWith={rankWith} renderPanel={renderPanel} goLeagueShots={() => update({ view: 'shots', k: 'league' }, true)}
+            search={search} setSearch={setSearch} ex={s.ex} setEx={(ex) => update({ ex })} />
         )}
         {view === 'shots' && (shotsLeague || board) && (
           <Shots season={f.season} board={board ?? []} filters={f} population={population} mode={s.k}
@@ -185,12 +197,14 @@ export function App() {
         )}
         {allLeagues && view === 'leagues' && (
           <Leagues board={allLeagues} population={populationLabel({ ...f, leagues: [] })} metric={s.m}
-            setMetric={(m) => update({ m })} onOpen={(k) => update({ view: 'overview', p: k, filters: { leagues: [] } }, true)} />
+            setMetric={(m) => update({ m })} onOpen={(k) => update({ view: 'overview', p: k, filters: { leagues: [] } }, true)}
+            onLeague={(lg) => update({ view: 'overview', p: null, filters: { leagues: [lg] } }, true)} />
         )}
         {view === 'calculator' && (full
           ? <Calculator players={full.players} leagues={full.leagues} />
           : <p className="empty">Loading the season…</p>)}
         </Suspense>
+        </SpotContext.Provider>
       </main>
       <Footer meta={meta} sb={sb} season={f.season} openAbout={() => setAbout(true)} />
       <TabBar view={view} go={go} season={f.season} empty={none} />

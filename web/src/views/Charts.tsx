@@ -8,6 +8,10 @@
  * components only (licence, S2), so the charts built on goals, xG and shots
  * step aside and the component charts take their place; its league-level
  * shot analysis lives in the Shots view.
+ *
+ * 2026-12-09: the charts answer to each other. Point at a player and they
+ * light up in all of them; type a player, club or league and the rest step
+ * back (a spotlight: the scores do not move); draw your own at the top.
  */
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -16,12 +20,14 @@ import type { CompKey, Filters, Ranked } from '../model.ts';
 import { COMPONENTS } from '../model.ts';
 import { fmt, Segmented, Sheet } from '../ui/primitives.tsx';
 import { Diverging, LeagueFlow, Lollipop, MakeUp } from '../charts/Bars.tsx';
+import { Explore } from '../charts/Explore.tsx';
 import { ChartPlate, goldRamp, linreg, median } from '../charts/kit.tsx';
 import type { SP } from '../charts/Scatter.tsx';
 import { Scatter } from '../charts/Scatter.tsx';
 import { Beeswarm, RankShift } from '../charts/Shapes.tsx';
 
 const SECTIONS = [
+  { id: 'ch-explore', label: 'Your own', live: false },
   { id: 'ch-finish', label: 'Finishing', live: false },
   { id: 'ch-order', label: 'The order', live: false },
   { id: 'ch-leagues', label: 'Leagues', live: false },
@@ -30,7 +36,7 @@ const SECTIONS = [
 
 const niceMax = (v: number) => scaleLinear().domain([0, Math.max(1, v)]).nice(6).domain()[1] as number;
 
-export function Charts({ board, filters, population, selected, onSelect, rankWith, renderPanel, goLeagueShots }: {
+export function Charts({ board, filters, population, selected, onSelect, rankWith, renderPanel, goLeagueShots, search, setSearch, ex, setEx }: {
   board: readonly Ranked[];
   filters: Filters;
   population: string;
@@ -40,6 +46,11 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
   rankWith: (patch: Partial<Filters>) => Ranked[] | null;
   renderPanel: (p: Ranked) => ReactNode;
   goLeagueShots: () => void;
+  /** The spotlight: what is typed in the bar above, or a league picked in a chart. */
+  search: string;
+  setSearch: (s: string) => void;
+  ex: string | null;
+  setEx: (s: string | null) => void;
 }) {
   const live = board.some((r) => r.totals);
   const byRank = useMemo(() => [...board].sort((a, b) => a.rank - b.rank), [board]);
@@ -119,6 +130,12 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
         </nav>
       </div>
 
+      <section id="ch-explore" className="csec" aria-label="Draw your own chart">
+        <div className="cgrid">
+          <Explore board={board} live={live} ex={ex} setEx={setEx} selected={selected} onSelect={sel} />
+        </div>
+      </section>
+
       {live ? (
         <section id="ch-finish" className="csec" aria-labelledby="ch-finish-h">
           <h2 id="ch-finish-h" className="csec-h">Finishing against the <em>chances</em></h2>
@@ -195,15 +212,15 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
       <section id="ch-order" className="csec" aria-labelledby="ch-order-h">
         <h2 id="ch-order-h" className="csec-h">The <em>order</em></h2>
         <div className="cgrid">
-          <ChartPlate id="c-lolli" title="The top 30" guide={live ? 'Ranked by FES; the dot grows with goals.' : 'Ranked by FES.'} minH={700}>
-            {(w) => <Lollipop w={w} rows={byRank.slice(0, 30)} selected={selected} onSelect={sel} />}
+          <ChartPlate id="c-lolli" title="The top of the table" guide={live ? 'Rank the field by any number; the dot grows with goals.' : 'Rank the field by the score or any part of it.'} minH={740}>
+            {(w) => <Lollipop w={w} board={board} selected={selected} onSelect={sel} />}
           </ChartPlate>
           <ChartPlate id="c-make" title="What the top 30's scores are made of" guide="Each part weighted as the formula weights it; the longer the bar, the higher the score." minH={720}>
             {(w) => <MakeUp w={w} rows={byRank.slice(0, 30)} selected={selected} onSelect={sel} />}
           </ChartPlate>
           {live ? (
-            <ChartPlate id="c-div" wide title="Beating the chances" guide="The top 40 by FES, in FES order: goals minus xG. A high score is not always a lucky one." minH={900}>
-              {(w) => <Diverging w={w} rows={byRank.slice(0, 40)} selected={selected} onSelect={sel} />}
+            <ChartPlate id="c-div" wide title="Beating the chances" guide="Goals minus xG. A high score is not always a lucky one." minH={940}>
+              {(w) => <Diverging w={w} board={board} selected={selected} onSelect={sel} />}
             </ChartPlate>
           ) : null}
         </div>
@@ -212,11 +229,12 @@ export function Charts({ board, filters, population, selected, onSelect, rankWit
       <section id="ch-leagues" className="csec" aria-labelledby="ch-leagues-h">
         <h2 id="ch-leagues-h" className="csec-h">The <em>leagues</em></h2>
         <div className="cgrid">
-          <ChartPlate id="c-swarm" title="Every player, by league" guide="Each dot is a player, placed by FES; the tick is the league's median." wide minH={420}>
-            {(w) => <Beeswarm w={w} board={board} selected={selected} onSelect={sel} />}
+          <ChartPlate id="c-swarm" title="Every player, by league" guide="Each dot is a player, placed by FES; the tick is the league's median. Press a league to highlight it in every chart." wide minH={420}>
+            {(w) => <Beeswarm w={w} board={board} selected={selected} onSelect={sel}
+              league={leagues.find((l) => l === search) ?? null} onLeague={(l) => setSearch(l ?? '')} />}
           </ChartPlate>
           <ChartPlate id="c-flow" title="How each league's finishers spread" guide="Players by their percentile in this view: the more gold, the more of the league's finishers sit near the top." wide minH={260}>
-            {(w) => <LeagueFlow w={w} board={board} />}
+            {(w) => <LeagueFlow w={w} board={board} onSelect={sel} />}
           </ChartPlate>
         </div>
       </section>
