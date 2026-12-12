@@ -22,6 +22,8 @@ export interface Measure {
   /** Needs goals, xG or shots. */
   totals: boolean;
   dom?: [number, number];
+  /** The lower the better. */
+  low?: boolean;
 }
 
 const int = (v: number) => (Number.isFinite(v) ? String(Math.round(v)) : '—');

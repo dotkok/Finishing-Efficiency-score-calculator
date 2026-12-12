@@ -3,13 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Finishing Efficiency Score: who actually converts their chances, across Europe's top five leagues. Part of the Dotkok portfolio." />
-    <title>Finishing Efficiency</title>
-    <!-- the first view's data starts downloading with the code, not after it -->
-    <link rel="preload" href="./derived/home.json" as="fetch" crossorigin="anonymous" />
-    <link rel="preload" href="./data/meta.json" as="fetch" crossorigin="anonymous" />
-    <!-- the portfolio's dagger, inline: no extra request, no 404 -->
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 48'%3E%3Cpath d='M12 2 L17 9 L13.2 13 L15 32 L12 46 L9 32 L10.8 13 L7 9 Z' fill='none' stroke='%23c2a25e' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <meta name="description" content="Inchstone: every outfield player in Europe's top five leagues, scored out of 10 against their own position for winning the ball, duels, passing, creating, dribbling, chances and finishing. Part of the Dotkok portfolio." />
+    <title>Inchstone</title>
+    <!-- the mark, 寸, inline: no extra request, no 404 -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' fill='%23c2a25e' d='M7.2 5.9 L30 5.1 L56 5.5 Q58.9 5.6 58.9 8.4 L58.5 31 L59.3 55.6 Q59.3 58.9 56.2 59 L34 58.4 L8.2 59.3 Q4.9 59.3 4.9 56.2 L5.5 33 L4.7 8.9 Q4.7 6 7.2 5.9 Z M12 19.8 L35.3 19.1 L35.4 10.8 L42.2 10.4 L42 18.9 L52.6 18.4 L52 25.4 L41.9 25.7 L41.7 46.6 Q41.6 53.6 34.6 53.6 Q29.2 53.6 25.2 49.4 L28.9 44.5 Q31.6 47.1 33.4 47.1 Q35.1 47.1 35.1 44.4 L35.2 25.9 L12.4 26.6 Z M21.9 33 a5.7 5.7 0 1 0 .01 0 Z'/%3E%3C/svg%3E" />
     <!-- The visitor's portfolio theme and motion tier, before first paint (same
          keys and rules as site/app/layout.tsx and site/lib/quality.ts;
          src/theme/theme.ts and quality.ts keep them in step after). -->
@@ -27,7 +24,10 @@
   </head>
   <body class="grain">
     <div id="root"></div>
-    <noscript>The Finishing Efficiency Score app needs JavaScript.</noscript>
+    <noscript>Inchstone needs JavaScript.</noscript>
     <script type="module" src="./src/main.tsx"></script>
+    <!-- the five characters About writes by hand (积微成著, 寸), and only those:
+         last, so a slow font never holds the page -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&text=%E7%A7%AF%E5%BE%AE%E6%88%90%E8%91%97%E5%AF%B8&display=swap" />
   </body>
 </html>

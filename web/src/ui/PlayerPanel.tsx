@@ -15,6 +15,7 @@ import type { Ranked } from '../model.ts';
 import { percentileOf } from '../model.ts';
 import { WEIGHTS } from '../engine/fes.ts';
 import { CloseButton, FesBar, fmt, LeagueTag, ord } from './primitives.tsx';
+import { Bust, pidOf } from './Bust.tsx';
 import { ShotMap } from './ShotMap.tsx';
 import { Radar } from '../charts/Shapes.tsx';
 import { Measure, median } from '../charts/kit.tsx';
@@ -85,7 +86,8 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
           <CloseButton onClick={onClose} label="Close the player" />
         </div>
         <div className="panel-title">
-          <div>
+          <Bust pid={pidOf(p)} name={p.name} />
+          <div className="panel-who">
             <h2>{p.name}</h2>
             <p className="sub">{p.squad} · <LeagueTag league={p.league} /></p>
           </div>

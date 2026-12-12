@@ -6,16 +6,18 @@
  * any other pair gets its trend or its medians.
  */
 import { useMemo } from 'react';
-import { scaleSqrt } from 'd3';
+import { scaleLinear, scaleSqrt } from 'd3';
 import type { Ranked } from '../model.ts';
 import { goldRamp, linreg, median } from './kit.tsx';
 import type { Measure } from './measures.ts';
-import { domainOf, measuresFor } from './measures.ts';
+import { domainOf } from './measures.ts';
+import { useMeasures } from './lens.ts';
+import { sayName } from '../ui/primitives.tsx';
 import type { RefLine, SP } from './Scatter.tsx';
 import { Scatter } from './Scatter.tsx';
 
 /** Same unit, so "equal" means something: [across, up, the line's name]. */
-const PAIRS: [string, string, string][] = [['xg', 'gls', 'goals = xG'], ['xg90', 'g90', 'goals = xG']];
+const PAIRS: [string, string, string][] = [['xg', 'gls', 'goals = xG'], ['xg90', 'g90', 'goals = xG'], ['xa', 'a', 'assists = xA']];
 export const pairOf = (x: Measure, y: Measure) => PAIRS.find(([a, b]) => a === x.id && b === y.id) ?? null;
 
 export type Colour = 'top' | 'fes';
@@ -38,8 +40,14 @@ export function MeasureScatter({ w, h, board, x, y, z, colour, lines, selected, 
   const pair = pairOf(x, y);
   const { pts, xDom, yDom } = useMemo(() => {
     const rows = board.filter((r) => Number.isFinite(x.get(r)) && Number.isFinite(y.get(r)));
-    let xDom = domainOf(x, rows);
-    let yDom = domainOf(y, rows);
+    // a share nobody has under 60% of reads better without the empty part below it
+    const tight = (m: Measure): [number, number] => {
+      const v = rows.map((r) => m.get(r));
+      const [lo, hi] = [Math.min(...v), Math.max(...v)];
+      return !m.dom && lo > 0.4 * hi ? scaleLinear().domain([lo, hi]).nice(6).domain() as [number, number] : domainOf(m, rows);
+    };
+    let xDom = tight(x);
+    let yDom = tight(y);
     if (pairOf(x, y)) {
       const top = Math.max(xDom[1], yDom[1]);
       xDom = [0, top];
@@ -69,8 +77,8 @@ export function MeasureScatter({ w, h, board, x, y, z, colour, lines, selected, 
       legend={(
         <>
           {colour === 'top'
-            ? <><span><i className="k-top" />Top 10 by FES</span><span><i className="k-pt" />Others</span></>
-            : <span className="ramp"><i style={{ background: goldRamp(0) }} /><i style={{ background: goldRamp(0.5) }} /><i style={{ background: goldRamp(1) }} />FES, low to high</span>}
+            ? <><span><i className="k-top" />Top 10 by {board[0] ? sayName(board[0]) : 'FES'}</span><span><i className="k-pt" />Others</span></>
+            : <span className="ramp"><i style={{ background: goldRamp(0) }} /><i style={{ background: goldRamp(0.5) }} /><i style={{ background: goldRamp(1) }} />{board[0] ? sayName(board[0]) : 'FES'}, low to high</span>}
           {z && <span>Size = {z.short}</span>}
           {pair && <span><i className="k-line" />{pair[2]}</span>}
           {!pair && lines === 'med' && <span><i className="k-line" />Medians</span>}
@@ -87,7 +95,7 @@ export function MeasureSelect({ id, label, value, live, onChange, none, totalsOn
   /** Sizes: only counts, which start at zero. */
   totalsOnly?: boolean;
 }) {
-  const ms = measuresFor(live);
+  const { L, all: ms } = useMeasures(live);
   const season = ms.filter((m) => m.totals && (!totalsOnly || ['gls', 'xg', 'sh', 'min', 'bc'].includes(m.id)));
   const score = totalsOnly ? [] : ms.filter((m) => !m.totals);
   const opt = (m: Measure) => <option key={m.id} value={m.id}>{m.label}</option>;
@@ -96,7 +104,7 @@ export function MeasureSelect({ id, label, value, live, onChange, none, totalsOn
       <span className="f-label">{label}</span>
       <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)}>
         {none && <option value="none">{none}</option>}
-        {season.length > 0 && score.length > 0 ? (
+        {L && !totalsOnly ? L.groups.map((g) => <optgroup key={g.name} label={g.name}>{g.ms.map(opt)}</optgroup>) : season.length > 0 && score.length > 0 ? (
           <>
             <optgroup label="The season">{season.map(opt)}</optgroup>
             <optgroup label="The score">{score.map(opt)}</optgroup>

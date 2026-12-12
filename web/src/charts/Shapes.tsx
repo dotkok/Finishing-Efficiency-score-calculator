@@ -14,7 +14,7 @@ import { useMemo, useState } from 'react';
 import { Delaunay, scaleLinear, scaleSqrt } from 'd3';
 import type { CompKey, Ranked } from '../model.ts';
 import { COMPONENTS, LEAGUE_ABBR, leaguesOf, unitOf } from '../model.ts';
-import { fmt } from '../ui/primitives.tsx';
+import { fmt, say, sayName } from '../ui/primitives.tsx';
 import { median, Tip } from './kit.tsx';
 import { setHot, spotClass, useHot, useSpot } from './link.ts';
 
@@ -128,7 +128,7 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
         ))}
         <g className="axis" aria-hidden="true">
           {[0, 2, 4, 6, 8, 10].map((t) => <text key={t} x={x(t)} y={layout.H - 20} textAnchor="middle">{t}</text>)}
-          <text className="title" x={w - 14} y={layout.H - 3} textAnchor="end">FES →</text>
+          <text className="title" x={w - 14} y={layout.H - 3} textAnchor="end">{board[0] ? sayName(board[0]) : 'FES'} →</text>
         </g>
         {sel && <circle className="ring" cx={sel.px} cy={sel.py} r={sel.r + 5} />}
         {hover && hover !== sel && <circle className="hover" cx={hover.px} cy={hover.py} r={hover.r + 4} />}
@@ -144,12 +144,12 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
         <Tip x={hover.px} y={hover.py} w={w}>
           <p className="tip-name">{hover.d.name}</p>
           <p className="tip-sub">{hover.d.squad} · {hover.d.league}</p>
-          <p className="tip-nums num">#{hover.d.rank} · FES {fmt.fes(hover.d.fes)}{hover.d.totals && ` · ${hover.d.totals.sh} shots`}</p>
+          <p className="tip-nums num">#{hover.d.rank} · {sayName(hover.d)} {say(hover.d)}{hover.d.totals && ` · ${hover.d.totals.sh} shots`}</p>
           {touch && <p className="tip-sub">Tap again to open</p>}
         </Tip>
       )}
       <figcaption className="chart-key">
-        <span><i className="k-top" />Top 10 overall</span>
+        <span><i className="k-top" />Top 10 in view</span>
         <span><i className="k-pt" />{live ? 'Others · size = shots' : 'Others'}</span>
         <span><i className="k-med" />{unitOf(layout.rows.map((r) => r.lg)) === 'league' ? 'League' : 'Competition'} median</span>
       </figcaption>

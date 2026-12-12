@@ -10,6 +10,7 @@
 import type { Meta } from './data.ts';
 import type { PlayerRow } from './engine/fes.ts';
 import { queryPlayers, rankPopulation } from './engine/fes.ts';
+import type { LensId, OutRow } from './out.ts';
 
 /** 2026 = the current season: Bzzoiro Sports Data (S3, decided 2026-12-08; plan §9.11).
  *  2026e = its European competitions, a field of their own (plan §9.15). */
@@ -38,6 +39,10 @@ export interface Filters {
   floor: number;
   /** Keeps Time >= minutes (the engine's minMinutes); 2025/26 only. */
   minutes: number;
+  /** Inchstone: the position (0-3), the score, and its own minutes floor. */
+  role: number;
+  by: LensId;
+  mins: number;
 }
 
 export type CompKey = 'WGP' | 'SSQ' | 'CE' | 'BCC';
@@ -66,6 +71,10 @@ export interface Ranked {
   totals?: Totals;
   /** 2025/26 only: the engine row, for shots and the calculator. */
   row?: PlayerRow;
+  /** Inchstone (out.ts): the score's name, the player's row, and their overall score. */
+  sn?: string;
+  o?: OutRow;
+  all?: number;
 }
 
 export interface SbBoards {

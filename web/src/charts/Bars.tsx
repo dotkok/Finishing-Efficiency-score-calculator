@@ -12,12 +12,13 @@
 import { useMemo, useState } from 'react';
 import { scaleLinear, scaleSqrt } from 'd3';
 import { WEIGHTS } from '../engine/fes.ts';
-import type { CompKey, Ranked } from '../model.ts';
+import type { Ranked } from '../model.ts';
 import { COMPONENTS, leaguesOf, unitOf } from '../model.ts';
-import { fmt, Segmented } from '../ui/primitives.tsx';
-import { ChartBar, COMP_FILL, goldRamp, Tip } from './kit.tsx';
+import { fmt, say, sayName, Segmented } from '../ui/primitives.tsx';
+import { useMeasures } from './lens.ts';
+import { ChartBar, goldRamp, Tip } from './kit.tsx';
 import { setHot, spotClass, useHot, useSpot } from './link.ts';
-import { domainOf, measure, measuresFor } from './measures.ts';
+import { domainOf } from './measures.ts';
 
 const ROW = 22;
 const labelWidth = (w: number) => Math.round(Math.min(180, Math.max(104, w * 0.3)));
@@ -64,9 +65,10 @@ export function Lollipop({ w, board, selected, onSelect }: {
   w: number; board: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
 }) {
   const live = board.some((r) => r.totals);
-  const [mid, setMid] = useState('fes');
+  const { L, all, pick } = useMeasures(live);
+  const [mid, setMid] = useState(L ? `s-${L.id}` : 'fes');
   const [count, setCount] = useState('30');
-  const m = measure(mid, live);
+  const m = pick(mid, L ? `s-${L.id}` : 'fes');
   const rows = useMemo(() => [...board].filter((r) => Number.isFinite(m.get(r)))
     .sort((a, b) => m.get(b) - m.get(a) || a.rank - b.rank).slice(0, Number(count)), [board, m, count]);
   const R = useRows(rows, onSelect);
@@ -83,7 +85,8 @@ export function Lollipop({ w, board, selected, onSelect }: {
         <label className="mpick" htmlFor="lolli-m">
           <span className="f-label">Rank by</span>
           <select id="lolli-m" className="input" value={m.id} onChange={(e) => setMid(e.target.value)}>
-            {measuresFor(live).map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
+            {L ? L.groups.map((g) => <optgroup key={g.name} label={g.name}>{g.ms.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}</optgroup>)
+              : all.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
           </select>
         </label>
         <Segmented label="How many" value={count} onChange={setCount}
@@ -118,12 +121,12 @@ export function Lollipop({ w, board, selected, onSelect }: {
           <Tip x={x(m.get(R.h))} y={14 + R.i * ROW} w={w}>
             <p className="tip-name">{R.h.name}</p>
             <p className="tip-sub">{R.h.squad} · {R.h.league}</p>
-            <p className="tip-nums num">#{R.h.rank} by FES · {fmt.fes(R.h.fes)}{R.h.totals && ` · ${R.h.totals.gls} goals`}</p>
+            <p className="tip-nums num">#{R.h.rank} by {sayName(R.h)} · {say(R.h)}{R.h.totals && ` · ${R.h.totals.gls} goals`}</p>
           </Tip>
         )}
       </div>
       <figcaption className="chart-key">
-        <span><i className="k-top" />Top 10 by FES</span>
+        <span><i className="k-top" />Top 10 by {board[0] ? sayName(board[0]) : 'FES'}</span>
         <span><i className="k-pt" />{live ? 'Others · dot size = goals' : 'Others'}</span>
       </figcaption>
     </figure>
@@ -131,11 +134,13 @@ export function Lollipop({ w, board, selected, onSelect }: {
 }
 
 /** Goals − xG: the best finishers in FES order, or whoever is furthest from their chances. */
-export function Diverging({ w, board, selected, onSelect }: {
-  w: number; board: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
+export interface GapWords { get: (r: Ranked) => number; axis: string; over: string; under: string; say: (r: Ranked) => string; first?: 'fes' | 'over' | 'gaps' }
+export function Diverging({ w, board, selected, onSelect, gapOf }: {
+  w: number; board: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void; gapOf?: GapWords;
 }) {
-  const [order, setOrder] = useState<'fes' | 'over' | 'gaps'>('fes');
-  const gap = (r: Ranked) => r.totals?.gMinusXg ?? 0;
+  const [order, setOrder] = useState<'fes' | 'over' | 'gaps'>(gapOf?.first ?? 'fes');
+  const gap = (r: Ranked) => (gapOf ? gapOf.get(r) || 0 : r.totals?.gMinusXg ?? 0);
+  const sn = board[0] ? sayName(board[0]) : 'FES';
   const rows = useMemo(() => {
     const byRank = [...board].sort((a, b) => a.rank - b.rank);
     if (order === 'fes') return byRank.slice(0, 40);
@@ -154,17 +159,17 @@ export function Diverging({ w, board, selected, onSelect }: {
     <figure className="bars">
       <ChartBar>
         <Segmented label="Order" value={order} onChange={setOrder}
-          options={[{ value: 'fes', label: 'Top 40, by FES' }, { value: 'over', label: 'Top 40, by gap' }, { value: 'gaps', label: '20 furthest over and under' }]} />
+          options={[{ value: 'fes', label: `Top 40, by ${sn}` }, { value: 'over', label: 'Top 40, by gap' }, { value: 'gaps', label: '20 furthest over and under' }]} />
       </ChartBar>
       <div className="plot">
         <svg width={w} height={H} {...R.svg}
-          aria-label={`Goals minus expected goals for ${rows.length} players: ${over} scored more than their chances were worth, ${rows.length - over} fewer. Arrow keys move down the list; Enter opens a player.`}>
+          aria-label={`${gapOf?.axis ?? 'Goals minus expected goals'} for ${rows.length} players: ${over} above nothing, ${rows.length - over} below. Arrow keys move down the list; Enter opens a player.`}>
           <g className="grid" aria-hidden="true">
             {ticks.map((t: number) => <line key={t} x1={x(t)} x2={x(t)} y1={6} y2={H - 40} className={t === 0 ? 'zero' : undefined} />)}
           </g>
           <g className="axis" aria-hidden="true">
             {ticks.map((t: number) => <text key={t} x={x(t)} y={H - 22} textAnchor="middle">{t > 0 ? `+${t}` : t}</text>)}
-            <text className="title" x={w - 4} y={H - 4} textAnchor="end">goals − xG</text>
+            <text className="title" x={w - 4} y={H - 4} textAnchor="end">{gapOf?.axis ?? 'goals − xG'}</text>
           </g>
           {rows.map((r, i) => {
             const v = gap(r);
@@ -186,25 +191,35 @@ export function Diverging({ w, board, selected, onSelect }: {
           <Tip x={x(gap(R.h))} y={14 + R.i * ROW} w={w}>
             <p className="tip-name">{R.h.name}</p>
             <p className="tip-sub">{R.h.squad} · {R.h.league}</p>
-            <p className="tip-nums num">{R.h.totals?.gls} goals from {fmt.xg(R.h.totals?.xg ?? NaN)} xG · #{R.h.rank} by FES</p>
+            <p className="tip-nums num">{gapOf ? gapOf.say(R.h) : `${R.h.totals?.gls} goals from ${fmt.xg(R.h.totals?.xg ?? NaN)} xG`} · #{R.h.rank} by {sn}</p>
           </Tip>
         )}
       </div>
       <figcaption className="chart-key">
-        <span><i className="k-top" />Scored more than the chances were worth</span>
-        <span><i className="k-neg" />Scored fewer</span>
+        <span><i className="k-top" />{gapOf?.over ?? 'Scored more than the chances were worth'}</span>
+        <span><i className="k-neg" />{gapOf?.under ?? 'Scored fewer'}</span>
       </figcaption>
     </figure>
   );
 }
 
 /** The top 30's scores, split into their weighted parts (WGP · SSQ · CE · BCC). */
-export function MakeUp({ w, rows: all, selected, onSelect }: {
-  w: number; rows: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
+export interface Part { k: string; short: string; name: string; w: number; get: (r: Ranked) => number }
+const FES_PARTS: Part[] = COMPONENTS.map((c) => ({ k: c.k, short: c.short, name: c.name, w: WEIGHTS[c.k], get: (r) => r.comps[c.k] }));
+const FILLS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'color-mix(in srgb, var(--ink) 34%, var(--paper-2))'];
+export function MakeUp({ w, rows: all, selected, onSelect, parts: COMPONENTS = FES_PARTS }: {
+  w: number; rows: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void; parts?: Part[];
 }) {
+  const byK = new Map(COMPONENTS.map((c) => [c.k, c]));
+  const fill = new Map(COMPONENTS.map((c, i) => [c.k, FILLS[i % FILLS.length]]));
+  const own = all[0] ? sayName(all[0]) : 'FES';
   // one part brought to the baseline and ranked on its own
-  const [lead, setLead] = useState<CompKey | null>(null);
-  const part = (r: Ranked, k: CompKey) => (Number.isFinite(r.comps[k]) ? r.comps[k] * WEIGHTS[k] : 0);
+  const [lead, setLead] = useState<string | null>(null);
+  const part = (r: Ranked, k: string) => {
+    const c = byK.get(k);
+    const v = c ? c.get(r) : NaN;
+    return c && Number.isFinite(v) ? v * c.w : 0;
+  };
   const rows = useMemo(() => (lead ? [...all].sort((a, b) => part(b, lead) - part(a, lead)) : all), [all, lead]);
   const order = lead ? [...COMPONENTS.filter((c) => c.k === lead), ...COMPONENTS.filter((c) => c.k !== lead)] : COMPONENTS;
   const R = useRows(rows, onSelect);
@@ -217,14 +232,14 @@ export function MakeUp({ w, rows: all, selected, onSelect }: {
       <div className="chart-key above keys" role="group" aria-label="Rank by one part of the score">
         {COMPONENTS.map((c) => (
           <button key={c.k} type="button" aria-pressed={lead === c.k} onClick={() => setLead(lead === c.k ? null : c.k)}>
-            <i style={{ background: COMP_FILL[c.k] }} />{c.short} ×{WEIGHTS[c.k]}
+            <i style={{ background: fill.get(c.k) }} />{c.short} ×{c.w}
           </button>
         ))}
-        {lead && <button type="button" className="clear" onClick={() => setLead(null)}>Back to FES order</button>}
+        {lead && <button type="button" className="clear" onClick={() => setLead(null)}>Back to {own} order</button>}
       </div>
       <div className="plot">
         <svg width={w} height={H} {...R.svg}
-          aria-label={`The top ${rows.length} by FES, each score split into its four weighted parts. Arrow keys move down the list; Enter opens a player.`}>
+          aria-label={`The top ${rows.length} by ${own}, each score split into its weighted parts. Arrow keys move down the list; Enter opens a player.`}>
           <g className="grid" aria-hidden="true">
             {x.ticks(5).map((t: number) => <line key={t} x1={x(t)} x2={x(t)} y1={6} y2={H - 40} />)}
           </g>
@@ -242,28 +257,28 @@ export function MakeUp({ w, rows: all, selected, onSelect }: {
                 <g className="grow">
                   {order.map((c) => {
                     const wd = x(part(r, c.k)) - x(0);
-                    const seg = <rect key={c.k} className={`mseg${lead && lead !== c.k ? ' dim' : ''}`} x={from} y={-6} width={Math.max(0, wd - 2)} height={12} rx={1.5} style={{ fill: COMP_FILL[c.k] }} />;
+                    const seg = <rect key={c.k} className={`mseg${lead && lead !== c.k ? ' dim' : ''}`} x={from} y={-6} width={Math.max(0, wd - 2)} height={12} rx={1.5} style={{ fill: fill.get(c.k) }} />;
                     from += wd;
                     return seg;
                   })}
                 </g>
-                <text className="val" x={w - 2} y={4} textAnchor="end">{lead ? part(r, lead).toFixed(3) : fmt.fes(r.fes)}</text>
+                <text className="val" x={w - 2} y={4} textAnchor="end">{lead ? part(r, lead).toFixed(3) : say(r)}</text>
               </g>
             );
           })}
         </svg>
         {R.h && (
           <Tip x={x(sum(R.h))} y={14 + R.i * ROW} w={w}>
-            <p className="tip-name">{R.h.name} · FES {fmt.fes(R.h.fes)}</p>
+            <p className="tip-name">{R.h.name} · {own} {say(R.h)}</p>
             {COMPONENTS.map((c) => (
-              <p key={c.k} className="tip-nums num">{c.short}: {fmt.comp(R.h!.comps[c.k])} × {WEIGHTS[c.k]} = {part(R.h!, c.k).toFixed(3)}</p>
+              <p key={c.k} className="tip-nums num">{c.short}: {fmt.comp(c.get(R.h!))} × {c.w} = {part(R.h!, c.k).toFixed(3)}</p>
             ))}
           </Tip>
         )}
       </div>
       <p className="hint">{lead
-        ? `The top 30 by FES, re-ranked by what ${COMPONENTS.find((c) => c.k === lead)!.name.toLowerCase()} adds to each score.`
-        : 'The value at the end is FES: the weighted sum, rescaled so this view runs 0–10. Press a part to rank by it.'}</p>
+        ? `The top 30 by ${own}, re-ranked by what ${COMPONENTS.find((c) => c.k === lead)!.name.toLowerCase()} adds to each score.`
+        : own === 'FES' ? 'The value at the end is FES: the weighted sum, rescaled so this view runs 0–10. Press a part to rank by it.' : 'The value at the end is the score, where 5 is the position’s average. Press a part to rank by it.'}</p>
     </figure>
   );
 }
@@ -358,7 +373,7 @@ export function LeagueFlow({ w, board, onSelect }: { w: number; board: readonly 
           <div className="namechips">
             {(all ? ot.players : ot.players.slice(0, LIST)).map((r) => (
               <button key={r.key} type="button" className="chip" onClick={() => onSelect(r.key)}
-                onPointerEnter={() => setHot(r.key)} onPointerLeave={() => setHot(null)}>{r.name} <span className="num">{fmt.fes(r.fes)}</span></button>
+                onPointerEnter={() => setHot(r.key)} onPointerLeave={() => setHot(null)}>{r.name} <span className="num">{say(r)}</span></button>
             ))}
             {!all && ot.players.length > LIST && <button type="button" className="pill" onClick={() => setAll(true)}>All {ot.n}</button>}
           </div>

@@ -47,10 +47,10 @@ export function linesFor(ms: readonly Measure[], board: readonly Ranked[], A: Ra
     const lo = m.dom ? m.dom[0] : Math.min(0, ...vals);
     const hi = m.dom ? m.dom[1] : Math.max(...vals);
     const at = (v: number) => (hi > lo ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 0);
-    const counts = m.id !== 'min';
+    const counts = !['min', 'gt', 'at', 'dt', 'ax', 'exp', 'poss'].includes(m.id);
     // level when they read the same, whatever the unseen decimals say
-    const lead = !counts || m.f(a) === m.f(b) ? 0 : a > b ? -1 : 1;
-    out.push({ m, a, b, na: at(a), nb: at(b), ra: 1 + vals.filter((v) => v > a).length, rb: 1 + vals.filter((v) => v > b).length, n: vals.length, lead, counts });
+    const lead = !counts || m.f(a) === m.f(b) ? 0 : (m.low ? a < b : a > b) ? -1 : 1;
+    out.push({ m, a, b, na: at(a), nb: at(b), ra: 1 + vals.filter((v) => (m.low ? v < a : v > a)).length, rb: 1 + vals.filter((v) => (m.low ? v < b : v > b)).length, n: vals.length, lead, counts });
   }
   return out;
 }

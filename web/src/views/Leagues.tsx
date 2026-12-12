@@ -15,6 +15,7 @@ import { fmt, Segmented } from '../ui/primitives.tsx';
 import { Measure } from '../charts/kit.tsx';
 import { setHot } from '../charts/link.ts';
 import { MiniStrip } from '../charts/MiniStrip.tsx';
+import type { Measure as Chart } from '../charts/measures.ts';
 
 type M = { id: string; label: string; get: (r: Ranked) => number; f: (v: number) => string };
 
@@ -37,18 +38,21 @@ const median = (v: number[]) => {
   return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN;
 };
 
-export function Leagues({ board, population, metric, setMetric, onOpen, onLeague }: {
+export function Leagues({ board, population, metric, setMetric, onOpen, onLeague, own, unitNote }: {
   board: readonly Ranked[];
   population: string;
   metric: string;
   setMetric: (m: string) => void;
   onOpen: (key: string) => void;
+  /** Outfield impact: the score's own numbers, the score first. */
+  own?: Chart[];
+  unitNote?: string;
   /** The board, filtered to one league. */
   onLeague: (lg: string) => void;
 }) {
   const [depth, setDepth] = useState<'5' | '10' | '20'>('5');
   const live = board.some((r) => r.totals);
-  const metrics = live ? LIVE : BOARD;
+  const metrics: M[] = own ? own.map((q) => ({ id: q.id, label: q.short, get: q.get, f: q.f })) : live ? LIVE : BOARD;
   const m = metrics.find((x) => x.id === metric) ?? metrics[0];
   const leagues = useMemo(() => leaguesOf(board.map((r) => r.league)), [board]);
   const unit = unitOf(leagues);
@@ -121,7 +125,7 @@ export function Leagues({ board, population, metric, setMetric, onOpen, onLeague
           </section>
         ))}
       </div>
-      <p className="hint">Gold marks a top-10 finisher across every {unit}. On each {unit}'s line every tick is a player: the
+      <p className="hint">Gold marks a {unitNote ?? 'top-10 finisher'} across every {unit}. On each {unit}'s line every tick is a player: the
         tall one is the {unit}'s median, the dotted one everyone's. The tick on each bar is the {unit}'s median too. Press a name to open it.</p>
     </div>
   );

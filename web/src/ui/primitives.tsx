@@ -18,6 +18,10 @@ export const fmt = {
   rate: (v: number) => (Number.isFinite(v) ? `${(v * 100).toFixed(0)}%` : '—'),
 };
 
+/** A player's score, as it is read out: FES to two places, the new scores to one. */
+export const say = (r: { fes: number; sn?: string }) => (!Number.isFinite(r.fes) ? '—' : r.sn && r.sn !== 'FES' ? r.fes.toFixed(1) : r.fes.toFixed(2));
+export const sayName = (r: { sn?: string }) => r.sn ?? 'FES';
+
 /** 1st, 2nd, 11th, 93rd. */
 export const ord = (n: number) => {
   const t = n % 100;
@@ -44,11 +48,11 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
 }
 
 /** FES 0-10 as a hairline bar with the number beside it. */
-export function FesBar({ v, wide }: { v: number; wide?: boolean }) {
+export function FesBar({ v, wide, dp = 2 }: { v: number; wide?: boolean; dp?: number }) {
   const w = Number.isFinite(v) ? Math.max(0, Math.min(10, v)) * 10 : 0;
   return (
     <span className={`fesbar${wide ? ' wide' : ''}`}>
-      <span className="num">{fmt.fes(v)}</span>
+      <span className="num">{Number.isFinite(v) ? v.toFixed(dp) : "—"}</span>
       <span className="track" aria-hidden="true"><span style={{ width: `${w}%` }} /></span>
     </span>
   );

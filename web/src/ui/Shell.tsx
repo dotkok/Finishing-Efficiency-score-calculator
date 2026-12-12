@@ -20,24 +20,28 @@ import { applyTier, readTier, TIER_HINT, TIER_LABEL, TIER_NEXT, useTier } from '
 import type { Mode } from '../theme/theme.ts';
 import { Dagger, FooterWave, ScallopBand } from '../components/glyphs.tsx';
 import { OrnamentDraw } from '../components/OrnamentDraw.tsx';
+import { Seal } from '../components/Seal.tsx';
 import { CloseButton, Segmented, Sheet } from './primitives.tsx';
 
 export const CASE_STUDY = '/work/fes-calculator';
 const VIEWS: { id: View; label: string; tab: string }[] = [
   { id: 'overview', label: 'Overview', tab: 'Board' },
+  { id: 'finishing', label: 'Finishing', tab: 'Finish' },
   { id: 'charts', label: 'Charts', tab: 'Charts' },
   { id: 'shots', label: 'Shots', tab: 'Shots' },
   { id: 'compare', label: 'Compare', tab: 'Compare' },
   { id: 'leagues', label: 'Leagues', tab: 'Leagues' },
-  { id: 'calculator', label: 'Calculator', tab: 'Calc' },
+  { id: 'calculator', label: 'Calculator', tab: 'Mix' },
 ];
 /** A view a season can't show: 2015/16 has no totals to calculate from; an unpublished season has no data. */
 export const viewOff = (v: View, season: Filters['season'], empty = false) =>
-  (season === '2015' && v === 'calculator') || (empty && v !== 'overview');
+  v !== 'about' && ((v === 'overview' && season !== '2026') || (season === '2015' && v === 'calculator') || (empty && v !== 'finishing'));
 
-export function Header({ view, filters, go, setSeason, mode, setMode, openAbout, absent }: {
+export function Header({ view, filters, go, setSeason, mode, setMode, absent, lit, press }: {
   view: View; filters: Filters; go: (v: View) => void; setSeason: (s: Filters['season']) => void;
-  mode: Mode; setMode: (m: Mode) => void; openAbout: () => void;
+  mode: Mode; setMode: (m: Mode) => void;
+  /** The mark: how many of its layers are down, and what a press of it does. */
+  lit: number; press: () => void;
   /** The seasons found to have nothing published yet. */
   absent: Partial<Record<LiveSeason, boolean>>;
 }) {
@@ -47,9 +51,9 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout,
   return (
     <header className="top">
       <div className="wrap top-row">
-        <a className="back" href={CASE_STUDY} aria-label="Back to the FES case study on the portfolio"><Dagger /></a>
-        <a className="brand" href="#/" aria-label="Finishing efficiency: overview" onClick={(e) => { e.preventDefault(); go('overview'); }}>
-          <span>Finishing <em>efficiency</em></span>
+        <a className="back" href={CASE_STUDY} aria-label="Back to the case study on the portfolio"><Dagger /></a>
+        <a className="brand" href="#/" aria-label="Inchstone: overview" onClick={(e) => { e.preventDefault(); press(); if (view !== 'overview') go('overview'); else window.scrollTo(0, 0); }}>
+          <Seal lit={lit} /><span className="wm">Inch<em>stone</em></span>
         </a>
         <Segmented label="Season" value={filters.season} onChange={setSeason}
           options={[
@@ -67,7 +71,7 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout,
           ))}
         </nav>
         <div className="top-tools">
-          <button type="button" className="pill" onClick={openAbout} aria-label="About the score">About</button>
+          <a className="pill" href="#/about" aria-current={view === 'about' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go('about'); }}>About</a>
           <button type="button" className="pill" onClick={() => setMode(ink ? 'light' : 'dark')}
             aria-label={ink ? 'Switch to paper mode' : 'Switch to ink mode'}>
             <span className="dot" aria-hidden="true" /><span className="mode-word">{ink ? 'Ink' : 'Paper'}</span>
@@ -79,9 +83,15 @@ export function Header({ view, filters, go, setSeason, mode, setMode, openAbout,
 }
 
 export function TabBar({ view, go, season, empty }: { view: View; go: (v: View) => void; season: Filters['season']; empty: boolean }) {
+  const bar = useRef<HTMLElement>(null);
+  // a narrow phone shows seven of the eight: bring the one being read into view
+  useEffect(() => {
+    const [b, a] = [bar.current, bar.current?.querySelector<HTMLElement>('[aria-current]')];
+    if (b && a && b.scrollWidth > b.clientWidth) b.scrollTo({ left: a.offsetLeft - (b.clientWidth - a.offsetWidth) / 2 });
+  }, [view]);
   return (
-    <nav className="tabbar" aria-label="Views">
-      {VIEWS.filter((v) => !viewOff(v.id, season, empty)).map((v) => (
+    <nav className="tabbar" aria-label="Views" ref={bar}>
+      {[...VIEWS, { id: 'about' as View, label: 'About', tab: 'About' }].filter((v) => !viewOff(v.id, season, empty)).map((v) => (
         <a key={v.id} href={`#/${v.id === 'overview' ? '' : v.id}`} aria-current={view === v.id ? 'page' : undefined}
           aria-label={v.label} onClick={(e) => { e.preventDefault(); go(v.id); }}>
           <span className="tick" aria-hidden="true" />{v.tab}
@@ -91,7 +101,7 @@ export function TabBar({ view, go, season, empty }: { view: View; go: (v: View) 
   );
 }
 
-export function FilterBar({ filters, leagues, set, search, setSearch, searchLabel, found, showLeagues = true }: {
+export function FilterBar({ filters, leagues, set, search, setSearch, searchLabel, found, showLeagues = true, under, bare }: {
   filters: Filters; leagues: string[]; set: (f: Partial<Filters>) => void;
   search: string; setSearch: (s: string) => void;
   /** What the search box does in this view; none = no box. */
@@ -99,6 +109,10 @@ export function FilterBar({ filters, leagues, set, search, setSearch, searchLabe
   /** How many players the search finds (null while it is empty). */
   found?: number | null;
   showLeagues?: boolean;
+  /** A second row: which score. */
+  under?: React.ReactNode;
+  /** That row alone. */
+  bare?: boolean;
 }) {
   const sb = filters.season === '2015';
   // the bar wraps to two rows on narrower screens; whatever sticks under it
@@ -119,7 +133,7 @@ export function FilterBar({ filters, leagues, set, search, setSearch, searchLabe
   };
   return (
     <div ref={bar} className="filters" role="search" aria-label="Filters">
-      <div className="wrap filters-row">
+      {!bare && <div className="wrap filters-row">
         {showLeagues && (
           <div className="chips" role="group" aria-label={isEurope(filters.season) ? 'Competitions' : 'Leagues'}>
             <button type="button" className="chip" aria-pressed={!filters.leagues.length} onClick={() => set({ leagues: [] })}>All</button>
@@ -152,7 +166,8 @@ export function FilterBar({ filters, leagues, set, search, setSearch, searchLabe
             {found !== null && found !== undefined && <span className="found num" aria-live="polite">{found}</span>}
           </div>
         )}
-      </div>
+      </div>}
+      {under}
     </div>
   );
 }
@@ -164,7 +179,7 @@ export function FilterBar({ filters, leagues, set, search, setSearch, searchLabe
  * readable size over a fade to paper. The app adds its own lines: the data
  * credit, the case study, About, and the Motion setting the site shares.
  */
-export function Footer({ meta, sb, season, openAbout }: { meta: Meta | null; sb: SbBoards | null; season: Filters['season']; openAbout: () => void }) {
+export function Footer({ meta, sb, season, openAbout, openFes }: { meta: Meta | null; sb: SbBoards | null; season: Filters['season']; openAbout: () => void; openFes: () => void }) {
   const tier = useTier();
   return (
     <footer className="foot">
@@ -183,7 +198,8 @@ export function Footer({ meta, sb, season, openAbout }: { meta: Meta | null; sb:
           </p>
           <p className="foot-meta foot-links">
             <a href={CASE_STUDY}>The FES case study</a>
-            <button type="button" className="link" onClick={openAbout}>About the score</button>
+            <button type="button" className="link" onClick={openAbout}>About Inchstone</button>
+            <button type="button" className="link" onClick={openFes}>How FES is made</button>
             <button type="button" className="link" title={TIER_HINT[tier]} aria-label={`Motion: ${TIER_LABEL[tier]}. Change.`}
               onClick={() => applyTier(TIER_NEXT[readTier()])}>Motion: {TIER_LABEL[tier]}</button>
           </p>

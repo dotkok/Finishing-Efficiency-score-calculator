@@ -3,6 +3,7 @@
  * page draws a chart (src/charts.ts), so the board's first view skips d3.
  */
 import './styles.css';
+import './outfield.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

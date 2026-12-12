@@ -15,11 +15,11 @@
  * - from the keyboard, arrows walk to the next player that way, Enter opens.
  * On a touch screen the first tap names a player and the second opens them.
  */
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Delaunay, scaleLinear } from 'd3';
 import type { Ranked } from '../model.ts';
-import { fmt } from '../ui/primitives.tsx';
+import { say, sayName } from '../ui/primitives.tsx';
 import { Tip } from './kit.tsx';
 import type { Spot } from './link.ts';
 import { setHot, useHot, useSpot } from './link.ts';
@@ -94,7 +94,7 @@ const Points = memo(function Points({ placed, spot, still }: { placed: Placed[];
 });
 
 export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => String(v), yFmt = (v) => String(v), xVal, yVal,
-  lines = [], quads, labelKeys, selected, onSelect, tip, aria, legend, headroom = 0 }: {
+  lines = [], quads, labelKeys, selected, onSelect, tip, aria, legend, headroom = 0, curves = [] }: {
   w: number;
   h?: number;
   pts: SP[];
@@ -117,6 +117,8 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
   tip?: (d: Ranked) => ReactNode;
   aria: string;
   legend?: ReactNode;
+  /** Curves drawn behind the points: a band of luck, say. */
+  curves?: { pts: [number, number][]; cls: string; label?: string }[];
   /** Extra space above the top value, as a share of the y range (room for the corner names). */
   headroom?: number;
 }) {
@@ -124,6 +126,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
   const spot = useSpot();
   const hot = useHot();
   const svg = useRef<SVGSVGElement>(null);
+  const clipId = useId();
   const yTop = yDom[1] + (yDom[1] - yDom[0]) * headroom;
   const domKey = `${xDom[0]}|${xDom[1]}|${yDom[0]}|${yTop}`;
 
@@ -349,6 +352,12 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
             {quads.y >= v.y[0] && quads.y <= v.y[1] && <line x1={M.l} x2={w - M.r} y1={y(quads.y)} y2={y(quads.y)} />}
           </g>
         )}
+        {curves.length > 0 && (
+          <g className="curves" aria-hidden="true" clipPath={`url(#${clipId})`}>
+            <clipPath id={clipId}><rect x={M.l} y={M.t} width={Math.max(0, w - M.l - M.r)} height={H - M.t - M.b} /></clipPath>
+            {curves.map((c, i) => <path key={i} className={c.cls} d={c.pts.map(([a, b], k) => `${k ? 'L' : 'M'} ${x(a).toFixed(1)} ${y(b).toFixed(1)}`).join(' ')} />)}
+          </g>
+        )}
         <g className="refs" aria-hidden="true">
           {lines.map((l0) => clip(l0, v.x, v.y)).map((l, i) => l && (
             <g key={i}>
@@ -405,7 +414,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
         <Tip x={hover.px} y={hover.py} w={w}>
           <p className="tip-name">{hover.d.name}</p>
           <p className="tip-sub">{hover.d.squad} · {hover.d.league}</p>
-          <p className="tip-nums num">#{hover.d.rank} · FES {fmt.fes(hover.d.fes)}</p>
+          <p className="tip-nums num">#{hover.d.rank} · {sayName(hover.d)} {say(hover.d)}</p>
           {tip && <p className="tip-nums num">{tip(hover.d)}</p>}
           {touch && <p className="tip-sub">Tap again to open</p>}
         </Tip>

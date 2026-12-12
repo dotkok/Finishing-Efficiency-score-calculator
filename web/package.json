@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Static browser build of the Finishing Efficiency Score calculator.",
+  "description": "Inchstone: static browser build. Every outfield position scored out of 10, with the Finishing Efficiency Score inside.",
   "engines": {
     "node": ">=22.6"
   },

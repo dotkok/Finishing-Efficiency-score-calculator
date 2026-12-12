@@ -9,7 +9,9 @@ import { Segmented } from '../ui/primitives.tsx';
 import { ChartPlate } from './kit.tsx';
 import type { Colour, Lines } from './MeasureScatter.tsx';
 import { MeasureScatter, MeasureSelect, pairOf, togetherness } from './MeasureScatter.tsx';
-import { measure, measuresFor } from './measures.ts';
+import { measuresFor } from './measures.ts';
+import type { Lens } from '../out.ts';
+import { useMeasures } from './lens.ts';
 
 interface Ex { x: string; y: string; z: string; c: Colour; l: Lines }
 const LIVE: Ex = { x: 'sh', y: 'xgps', z: 'gls', c: 'top', l: 'med' };
@@ -27,10 +29,10 @@ const ASK: { q: string; live: boolean; ex: Ex }[] = [
 ];
 
 const pack = (e: Ex) => [e.x, e.y, e.z, e.c, e.l].join('.');
-function unpack(s: string | null, live: boolean): Ex {
-  const base = live ? LIVE : BOARD;
+function unpack(s: string | null, live: boolean, L: Lens | null): Ex {
+  const base = L ? L.base : live ? LIVE : BOARD;
   const [x, y, z, c, l] = (s ?? '').split('.');
-  const has = (id?: string) => !!id && measuresFor(live).some((m) => m.id === id);
+  const has = (id?: string) => !!id && (L ? L.measures : measuresFor(live)).some((m) => m.id === id);
   return {
     x: has(x) ? x : base.x, y: has(y) ? y : base.y, z: z === 'none' || has(z) ? z : base.z,
     c: c === 'fes' || c === 'top' ? c : base.c, l: l === 'trend' || l === 'med' || l === 'none' ? l : base.l,
@@ -42,11 +44,12 @@ export function Explore({ board, live, ex, setEx, selected, onSelect }: {
   ex: string | null; setEx: (s: string | null) => void;
   selected: string | null; onSelect: (k: string) => void;
 }) {
-  const e = useMemo(() => unpack(ex, live), [ex, live]);
+  const { L, pick } = useMeasures(live);
+  const e = useMemo(() => unpack(ex, live, L), [ex, live, L]);
   const set = (patch: Partial<Ex>) => setEx(pack({ ...e, ...patch }));
-  const x = measure(e.x, live);
-  const y = measure(e.y, live);
-  const z = e.z === 'none' ? null : measure(e.z, live);
+  const x = pick(e.x);
+  const y = pick(e.y);
+  const z = e.z === 'none' ? null : pick(e.z);
   const pair = pairOf(x, y);
   const rel = useMemo(() => togetherness(x, y, board), [x, y, board]);
   return (
@@ -55,7 +58,7 @@ export function Explore({ board, live, ex, setEx, selected, onSelect }: {
       {(w) => (
         <>
           <div className="asks" role="group" aria-label="Start from a question">
-            {ASK.filter((a) => a.live === live).map((a) => (
+            {(L ? L.asks.map((a) => ({ q: a.q, live, ex: { x: a.x, y: a.y, z: 'none', c: 'top' as Colour, l: (a.l ?? 'med') as Lines } })) : ASK.filter((a) => a.live === live)).map((a) => (
               <button key={a.q} type="button" className="chip" aria-pressed={pack(a.ex) === pack(e)} onClick={() => setEx(pack(a.ex))}>{a.q}</button>
             ))}
           </div>
@@ -65,7 +68,7 @@ export function Explore({ board, live, ex, setEx, selected, onSelect }: {
             <MeasureSelect id="ex-y" label="Up" value={y.id} live={live} onChange={(v) => set({ y: v })} />
             {live && <MeasureSelect id="ex-z" label="Size" value={e.z} live={live} totalsOnly none="All the same" onChange={(v) => set({ z: v })} />}
             <Segmented label="Colour" value={e.c} onChange={(c) => set({ c })}
-              options={[{ value: 'top', label: 'Top 10 in gold' }, { value: 'fes', label: 'Shade by FES' }]} />
+              options={[{ value: 'top', label: 'Top 10 in gold' }, { value: 'fes', label: L ? 'Shade by score' : 'Shade by FES' }]} />
             {!pair && (
               <Segmented label="Lines" value={e.l} onChange={(l) => set({ l })}
                 options={[{ value: 'med', label: 'Medians' }, { value: 'trend', label: 'Trend' }, { value: 'none', label: 'No lines' }]} />

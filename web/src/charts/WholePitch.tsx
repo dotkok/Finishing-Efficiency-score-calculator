@@ -1,0 +1,269 @@
+/**
+ * The whole pitch: a row for each score, from defending at the bottom to
+ * finishing at the top, and a dot for every player in the position. Point at
+ * anyone to follow them through every row; press a score's name to rank by
+ * it; drag along a row to keep only the players in that stretch.
+ */
+import { memo, useMemo, useRef, useState } from 'react';
+import { Delaunay, scaleLinear } from 'd3';
+import type { Ranked } from '../model.ts';
+import type { LensId } from '../out.ts';
+import { SKILLS } from '../out.ts';
+import { Tip } from './kit.tsx';
+import type { Spot } from './link.ts';
+import { setHot, useHot, useSpot } from './link.ts';
+
+export type Keep = Partial<Record<number, [number, number]>>;
+export const kept = (r: Ranked, k: Keep) => Object.entries(k).every(([i, q]) => {
+  const v = r.o?.s[Number(i)];
+  return !q || (v !== null && v !== undefined && v >= q[0] && v <= q[1]);
+});
+
+interface Dot { r: Ranked; i: number; x: number; y: number }
+
+export function dodge(xs: number[], rad: number): number[] {
+  const order = xs.map((_, i) => i).sort((a, b) => xs[a] - xs[b]);
+  const ys = xs.map(() => 0);
+  const put: number[] = [];
+  const d = rad * 2 + 0.5;
+  for (const i of order) {
+    const near = put.filter((j) => xs[i] - xs[j] < d);
+    const c = [0];
+    near.forEach((j) => {
+      const y = Math.sqrt(Math.max(0, d * d - (xs[i] - xs[j]) ** 2));
+      c.push(ys[j] + y, ys[j] - y);
+    });
+    c.sort((m, n) => Math.abs(m) - Math.abs(n));
+    ys[i] = c.find((y) => near.every((j) => (xs[i] - xs[j]) ** 2 + (y - ys[j]) ** 2 >= (d - 1e-6) ** 2)) ?? 0;
+    put.push(i);
+    if (put.length > 60) put.shift();
+  }
+  return ys;
+}
+
+const Dots = memo(function Dots({ dots, rad, out }: { dots: Dot[]; rad: number; out: (r: Ranked) => boolean }) {
+  return (
+    <g className="pts">
+      {dots.map((p) => (
+        <circle key={`${p.i}${p.r.key}`} cx={p.x} cy={p.y} r={p.r.rank <= 10 ? rad + 0.8 : rad}
+          className={`${p.r.rank <= 10 ? 'top' : ''}${out(p.r) ? ' dim' : ''}`.trim() || undefined} />
+      ))}
+    </g>
+  );
+});
+
+export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep, tall }: {
+  w: number; board: readonly Ranked[]; a: Ranked | null; b?: Ranked | null; by: LensId; setBy?: (l: LensId) => void;
+  onSelect: (k: string) => void; keep?: Keep; setKeep?: (k: Keep) => void; tall?: boolean;
+}) {
+  const narrow = w < 420;
+  const H = narrow ? 500 : tall ? 520 : 440;
+  const L = narrow ? 84 : 98;
+  const R = 38;
+  const [y0, y1] = [8, H - 28];
+  const rh = (y1 - y0) / SKILLS.length;
+  const X = useMemo(() => scaleLinear().domain([0, 10]).range([L + 8, w - R - 8]), [w, L]);
+  const Y = (i: number) => y0 + rh * (SKILLS.length - 1 - i + 0.5);
+  const rad = narrow ? 1.5 : 2;
+  const hot = useHot();
+  const spot: Spot = useSpot();
+  const svg = useRef<SVGSVGElement>(null);
+  const dots = useMemo(() => {
+    const out: Dot[] = [];
+    for (const l of SKILLS) {
+      const rs = board.filter((r) => r.o!.s[l.i] !== null && r.o!.s[l.i] !== undefined);
+      const xs = rs.map((r) => X(r.o!.s[l.i]!));
+      const ys = dodge(xs, rad);
+      const lim = rh / 2 - 5;
+      rs.forEach((r, k) => out.push({ r, i: l.i, x: xs[k], y: Y(l.i) + Math.max(-lim, Math.min(lim, ys[k])) }));
+    }
+    // the top ten last, over the crowd
+    return out.sort((p, q) => Number(p.r.rank <= 10) - Number(q.r.rank <= 10));
+  }, [board, X, rad, rh]); // eslint-disable-line react-hooks/exhaustive-deps
+  const del = useMemo(() => Delaunay.from(dots, (d: Dot) => d.x, (d: Dot) => d.y), [dots]);
+  const dim = useMemo(() => (r: Ranked) => (!!spot && !spot.has(r.key)) || (!!keep && !kept(r, keep)), [spot, keep]);
+  const [mine, setMine] = useState<Dot | null>(null);
+  const [brush, setBrush] = useState<{ i: number; a: number; b: number } | null>(null);
+  const from = useRef<{ x: number; i: number } | null>(null);
+  const dragged = useRef(false);
+  const at = (e: React.PointerEvent | React.MouseEvent): [number, number] => {
+    const q = svg.current!.getBoundingClientRect();
+    return [e.clientX - q.left, e.clientY - q.top];
+  };
+  const rowAt = (y: number) => SKILLS.length - 1 - Math.max(0, Math.min(SKILLS.length - 1, Math.floor((y - y0) / rh)));
+  const near = (e: React.PointerEvent | React.MouseEvent) => {
+    if (!dots.length) return null;
+    const [x, y] = at(e);
+    const d = dots[del.find(x, y)];
+    return d && Math.hypot(d.x - x, d.y - y) < 18 ? d : null;
+  };
+  const point = (d: Dot | null) => {
+    setMine(d);
+    setHot(d?.r.key ?? null);
+  };
+  const line = (r: Ranked) => SKILLS.filter((l) => r.o!.s[l.i] !== null && r.o!.s[l.i] !== undefined)
+    .map((l, k) => `${k ? 'L' : 'M'} ${X(r.o!.s[l.i]!).toFixed(1)} ${Y(l.i).toFixed(1)}`).join(' ');
+  const follow = hot && hot !== a?.key && hot !== b?.key ? board.find((r) => r.key === hot) : null;
+  const marks: [Ranked, string][] = [...(b ? [[b, 'b'] as [Ranked, string]] : []), ...(a ? [[a, 'a'] as [Ranked, string]] : [])];
+  const pw = w - L - R;
+  const cx = L + pw / 2;
+  const ph = y1 - y0;
+  return (
+    <div className="fchart pchart">
+      <svg ref={svg} width={w} height={H} role="img" aria-label={`Every score for ${board.length} players, from ball-winning at the bottom to finishing at the top.${a ? ` ${a.name}: ${SKILLS.map((l) => `${l.name} ${a.o!.s[l.i]?.toFixed(1) ?? 'none'}`).join(', ')}.` : ''}`}
+        onPointerDown={(e) => {
+          dragged.current = false;
+          const [x, y] = at(e);
+          if (setKeep && e.pointerType !== 'touch' && x > L) from.current = { x, i: rowAt(y) };
+        }}
+        onPointerMove={(e) => {
+          const [x] = at(e);
+          if (from.current) {
+            if (!dragged.current && Math.abs(x - from.current.x) < 7) return;
+            if (!dragged.current) svg.current?.setPointerCapture(e.pointerId);
+            dragged.current = true;
+            point(null);
+            setBrush({ i: from.current.i, a: Math.min(x, from.current.x), b: Math.max(x, from.current.x) });
+          } else point(near(e));
+        }}
+        onPointerUp={() => {
+          if (brush && setKeep) setKeep({ ...keep, [brush.i]: [Math.max(0, X.invert(brush.a)), Math.min(10, X.invert(brush.b))] });
+          from.current = null;
+          setBrush(null);
+        }}
+        onPointerLeave={() => { if (!from.current) point(null); }}
+        onClick={(e) => {
+          if (dragged.current) {
+            dragged.current = false;
+            return;
+          }
+          const d = near(e);
+          if (d) onSelect(d.r.key);
+        }}>
+        <g className="pbg" aria-hidden="true">
+          <rect x={L} y={y0} width={pw} height={ph} />
+          <path d={`M${L} ${y0 + ph / 2}H${L + pw}`} />
+          <circle cx={cx} cy={y0 + ph / 2} r={ph * 0.1} />
+          {[0, 1].map((e) => (
+            <g key={e}>
+              <rect x={cx - pw * 0.296} y={e ? y1 - ph * 0.157 : y0} width={pw * 0.592} height={ph * 0.157} />
+              <rect x={cx - pw * 0.135} y={e ? y1 - ph * 0.052 : y0} width={pw * 0.27} height={ph * 0.052} />
+              <path className="goal" d={`M${cx - pw * 0.055} ${e ? y1 : y0}h${pw * 0.11}`} />
+            </g>
+          ))}
+        </g>
+        <line className="parity" x1={X(5)} x2={X(5)} y1={y0} y2={y1} aria-hidden="true" />
+        {SKILLS.map((l) => {
+          const q = brush?.i === l.i ? [brush.a, brush.b] : keep?.[l.i] ? keep[l.i]!.map((v) => X(v)) : null;
+          return (
+            <g key={l.id}>
+              {q && <rect className="zoombox" x={q[0]} y={Y(l.i) - rh / 2 + 3} width={Math.max(1, q[1] - q[0])} height={rh - 6} />}
+              <text className={`rowname${by === l.id ? ' on' : ''}${setBy ? ' press' : ''}`} x={L - 10} y={Y(l.i) + 4} textAnchor="end" aria-hidden="true"
+                onClick={setBy ? (e) => { e.stopPropagation(); setBy(l.id); } : undefined}>{l.name}</text>
+            </g>
+          );
+        })}
+        <Dots dots={dots} rad={rad} out={dim} />
+        {follow && <path className="run hot" d={line(follow)} />}
+        {marks.map(([r, t]) => <path key={t} className={`run ${t}`} d={line(r)} />)}
+        {marks.map(([r, t], k) => SKILLS.map((l) => {
+          const v = r.o!.s[l.i];
+          if (v === null || v === undefined) return null;
+          const two = marks.length > 1;
+          return (
+            <g key={`${t}${l.i}`} aria-hidden="true">
+              <circle className={`mk ${t}`} cx={X(v)} cy={Y(l.i)} r={5.5} />
+              <text className={`v ${t}`} x={w - R + 6} y={Y(l.i) + (two ? (k ? -3 : 13) : 4)}>{v.toFixed(1)}</text>
+            </g>
+          );
+        }))}
+        {mine && <circle className="hover" cx={mine.x} cy={mine.y} r={6} />}
+        <g className="axis" aria-hidden="true">
+          <text x={X(0)} y={H - 8}>lowest</text>
+          <text x={X(5)} y={H - 8} textAnchor="middle">average</text>
+          <text x={X(10)} y={H - 8} textAnchor="end">highest</text>
+        </g>
+      </svg>
+      {mine && (
+        <Tip x={mine.x} y={mine.y} w={w}>
+          <p className="tip-name">{mine.r.name}</p>
+          <p className="tip-sub">{mine.r.squad} · {mine.r.league}</p>
+          <p className="tip-nums num">{SKILLS.find((l) => l.i === mine.i)!.name} {mine.r.o!.s[mine.i]!.toFixed(1)} · overall {mine.r.all?.toFixed(1)}</p>
+        </Tip>
+      )}
+      {setKeep && (Object.keys(keep ?? {}).length > 0 ? (
+        <div className="namechips keepchips">
+          {SKILLS.filter((l) => keep![l.i]).map((l) => (
+            <button key={l.id} type="button" className="chip" aria-pressed="true" aria-label={`${l.name} from ${keep![l.i]![0].toFixed(1)} to ${keep![l.i]![1].toFixed(1)}. Remove`}
+              onClick={() => {
+                const n = { ...keep };
+                delete n[l.i];
+                setKeep(n);
+              }}>{l.name} {keep![l.i]![0].toFixed(1)}–{keep![l.i]![1].toFixed(1)} <span aria-hidden="true">×</span></button>
+          ))}
+          <button type="button" className="chip" onClick={() => setKeep({})}>Clear</button>
+        </div>
+      ) : <p className="hint">Drag along a row to keep only the players in that stretch. Press a score’s name to rank by it.</p>)}
+    </div>
+  );
+}
+
+type Shape = { id: string; label: string; values: number[]; tone: 'gold' | 'ink' | 'median' };
+/** The scores as a shape: FES's radar, a corner for each. */
+export function Hex({ series, size = 280 }: { series: Shape[]; size?: number }) {
+  const S = 46;
+  const c = size / 2;
+  const Rr = c - 36;
+  const n = SKILLS.length;
+  const pt = (k: number, v: number) => {
+    const a = -Math.PI / 2 + (k * 2 * Math.PI) / n;
+    const r = Rr * Math.max(0, Math.min(1, (Number.isFinite(v) ? v : 0) / 10));
+    return [c + Math.cos(a) * r, c + Math.sin(a) * r] as const;
+  };
+  const [part, setPart] = useState<number | null>(null);
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const shown = series.filter((s) => !off.has(s.id));
+  const wedge = (k: number) => {
+    const a = -Math.PI / 2 + (k * 2 * Math.PI) / n;
+    const far = Rr + 34;
+    const p = [a - Math.PI / n, a + Math.PI / n].map((q) => `${c + Math.cos(q) * far} ${c + Math.sin(q) * far}`);
+    return `M ${c} ${c} L ${p[0]} L ${p[1]} Z`;
+  };
+  const num = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—');
+  return (
+    <figure className="radar">
+      <svg width={size + 2 * S} viewBox={`${-S} 0 ${size + 2 * S} ${size}`} role="img" onPointerLeave={() => setPart(null)}
+        aria-label={series.map((s) => `${s.label}: ${SKILLS.map((l) => `${l.name} ${num(s.values[l.i])}`).join(', ')}`).join('. ')}>
+        <g className="rings" aria-hidden="true">
+          {[2.5, 5, 7.5, 10].map((f) => <polygon key={f} points={SKILLS.map((_, k) => pt(k, f).join(',')).join(' ')} />)}
+          {SKILLS.map((_, k) => <line key={k} x1={c} y1={c} x2={pt(k, 10)[0]} y2={pt(k, 10)[1]} />)}
+        </g>
+        {shown.map((s, i) => <polygon key={s.id} className={`shape ${s.tone}`} points={SKILLS.map((l, k) => (Number.isFinite(s.values[l.i]) ? pt(k, s.values[l.i]).join(',') : '')).filter(Boolean).join(' ')} style={{ animationDelay: `${i * 140}ms` }} />)}
+        {shown.filter((s) => s.tone !== 'median').map((s) => SKILLS.map((l, k) => Number.isFinite(s.values[l.i]) && <circle key={`${s.id}${k}`} className={`vtx ${s.tone}`} cx={pt(k, s.values[l.i])[0]} cy={pt(k, s.values[l.i])[1]} r={part === k ? 5 : 2.6} />))}
+        <g className="axis" aria-hidden="true">
+          {SKILLS.map((l, k) => {
+            const [x, y] = pt(k, 10);
+            const side = k === 0 || k === n / 2 ? 'middle' : k < n / 2 ? 'start' : 'end';
+            return <text key={l.id} x={x + (side === 'start' ? 8 : side === 'end' ? -8 : 0)} y={k === 0 ? y - 10 : k === n / 2 ? y + 18 : y + 4} textAnchor={side} className={part === k ? 'on' : undefined}>{l.name}</text>;
+          })}
+        </g>
+        <g aria-hidden="true">{SKILLS.map((l, k) => <path key={l.id} className="wedge" d={wedge(k)} onPointerEnter={() => setPart(k)} onClick={() => setPart(k)} />)}</g>
+      </svg>
+      <p className="radar-read num" aria-live="polite">
+        {part === null ? <span className="muted">Point at a score to read it</span>
+          : <><b>{SKILLS[part].name}</b>{shown.map((s) => <span key={s.id}><i className={`k-${s.tone}`} />{num(s.values[SKILLS[part].i])}</span>)}</>}
+      </p>
+      <div className="chart-key keys" role="group" aria-label="Show or hide a shape">
+        {series.map((s) => (
+          <button key={s.id} type="button" aria-pressed={!off.has(s.id)} className={off.has(s.id) ? 'off' : undefined}
+            onClick={() => setOff((o) => {
+              const q = new Set(o);
+              if (q.has(s.id)) q.delete(s.id);
+              else if (q.size < series.length - 1) q.add(s.id);
+              return q;
+            })}><i className={`k-${s.tone}`} />{s.label}</button>
+        ))}
+      </div>
+    </figure>
+  );
+}

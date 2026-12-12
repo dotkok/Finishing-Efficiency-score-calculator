@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import { fold } from '../model.ts';
-import { fmt } from './primitives.tsx';
+import { say } from './primitives.tsx';
 
 export interface Option { key: string; name: string; sub: string; lead?: string; tail?: string }
 
@@ -126,7 +126,7 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
 }
 
 const option = (r: Ranked): Option => ({
-  key: r.key, name: r.name, sub: `${r.squad} · ${r.league}`, lead: `${r.rank}`, tail: fmt.fes(r.fes),
+  key: r.key, name: r.name, sub: `${r.squad} · ${r.league}`, lead: `${r.rank}`, tail: say(r),
 });
 
 /** The board's players, in rank order. */

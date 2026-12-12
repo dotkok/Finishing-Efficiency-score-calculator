@@ -17,6 +17,7 @@ import type { Ranked } from '../model.ts';
 import { theLeague } from '../model.ts';
 import { fmt, LeagueTag, ord, Segmented } from '../ui/primitives.tsx';
 import { ShotMap } from '../ui/ShotMap.tsx';
+import { Bust, pidOf } from '../ui/Bust.tsx';
 import { Picker } from '../ui/Picker.tsx';
 import { Radar } from '../charts/Shapes.tsx';
 import type { Line, RaceX, RaceY } from '../charts/Duel.tsx';
@@ -129,8 +130,13 @@ export function Compare({ board, population, a, b, setAB, meta }: {
           <div key={tone} className={`vs-side ${tone}`}>
             <Picker id={`cmp-${tone}`} label={label} board={board} value={r} tone={tone}
               onChange={(k) => (tone === 'a' ? setAB(k, B.key === k ? A.key : B.key) : setAB(A.key === k ? B.key : A.key, k))} />
-            <h2>{r.name}</h2>
-            <p className="sub">{r.squad} · <LeagueTag league={r.league} /></p>
+            <div className="vs-who">
+              <Bust pid={pidOf(r)} name={r.name} tone={tone} />
+              <div>
+                <h2>{r.name}</h2>
+                <p className="sub">{r.squad} · <LeagueTag league={r.league} /></p>
+              </div>
+            </div>
             <p className="vs-fes"><span className="num">{fmt.fes(r.fes)}</span><span className="kicker">FES · {ord(r.rank)} of {board.length}</span></p>
           </div>
         ))}
