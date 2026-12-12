@@ -23,7 +23,7 @@ import { OrnamentDraw } from '../components/OrnamentDraw.tsx';
 import { Seal } from '../components/Seal.tsx';
 import { CloseButton, Segmented, Sheet } from './primitives.tsx';
 
-export const CASE_STUDY = '/work/fes-calculator';
+export const CASE_STUDY = '/work/inchstone/';
 const VIEWS: { id: View; label: string; tab: string }[] = [
   { id: 'overview', label: 'Overview', tab: 'Board' },
   { id: 'finishing', label: 'Finishing', tab: 'Finish' },
@@ -197,7 +197,7 @@ export function Footer({ meta, sb, season, openAbout, openFes }: { meta: Meta | 
               : <span>{meta ? `Data: ${meta.sources.join(' + ')} · ${updatedLabel(meta.fetchedAt)}` : `Data: ${isBzzoiro(season) ? 'Bzzoiro Sports Data' : 'Understat'}`}</span>}
           </p>
           <p className="foot-meta foot-links">
-            <a href={CASE_STUDY}>The FES case study</a>
+            <a href={CASE_STUDY}>The case study</a>
             <button type="button" className="link" onClick={openAbout}>About Inchstone</button>
             <button type="button" className="link" onClick={openFes}>How FES is made</button>
             <button type="button" className="link" title={TIER_HINT[tier]} aria-label={`Motion: ${TIER_LABEL[tier]}. Change.`}
