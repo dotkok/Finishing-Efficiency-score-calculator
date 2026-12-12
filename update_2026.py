@@ -19,6 +19,8 @@ Europe (plan section 9.15) has its own cache and its own folder,
 web/public/data/2026-europe/, and runs apart from the leagues: if one of the
 two fails its checks, the other still updates.
 
+Inchstone's scores (update_outfield.py) run after this, apart from it.
+
 Then rebuild the app (cd web && npm run build) and copy web/dist into the
 portfolio's public/artifacts/fes/, as for every release.
 """

@@ -367,7 +367,10 @@ def add_rank_and_percentile(df: pd.DataFrame) -> pd.DataFrame:
 
 # ─── Component helpers (use CSS vars → theme-safe) ───────────────────────────
 
-from dash import html
+try:
+    from dash import html
+except ImportError:     # the daily pipeline scores without the Dash app installed
+    html = None
 
 
 def _card_style(extra: dict | None = None) -> dict:

@@ -1,0 +1,629 @@
+"""
+Inchstone's scores: seven for every outfield player, by position.
+=================================================================
+The next life of FES (Portfolio/docs/fes-next-plan.md, Round 1). FES scores
+the last touch; this scores the rest of the pitch too, in the same way FES
+does: inside a player's own position, 5 an average one.
+
+    python update_outfield.py          # read the match details, score, check, save
+
+What it reads (all git-ignored; plan section 9.11 and Bzzoiro's licence s.4):
+  data/bzzoiro/bzzoiro.db   the season fetch_bzzoiro.py keeps: team season
+                            tables, profiles, shotmaps, average positions
+  data/bzzoiro/matches.db   per match: what happened (`inc`) and each
+                            player's numbers (`mp`), read by update_outfield.py
+
+What it writes, beside the season's FES files in web/public/data/2026/:
+  outfield.json   the four positions, their weights, and a row a player
+  matches.json    every match a player played, scored against every match
+                  played in that position
+  goals.json      the moves behind goals, for the players most involved only
+
+How a score is made (plan section 3):
+  1. Each player gets a position: the one the feed lists (centre-back,
+     full-back, midfielder, forward), or, where it lists only "defender",
+     "midfielder" or "forward", the one where they play says.
+  2. Each measure is a percentile inside the position. Totals are per 90
+     minutes, defensive ones adjusted for how much of the ball the team had.
+  3. Each percentile is pulled toward the middle by how steady that measure
+     proved when a player's odd and even matches were scored apart
+     (outfield-steadiness.json) and by how few minutes are behind it.
+  4. Measures add up to seven scores; the position's weights add the seven up
+     to the overall. A score with nothing behind it counts as average.
+
+Only finished numbers leave this file: no raw feed rows are published.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from collections import defaultdict
+
+import numpy as np
+import pandas as pd
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CACHE = os.path.join(BASE_DIR, "data", "bzzoiro", "bzzoiro.db")
+MATCHES = os.path.join(BASE_DIR, "data", "bzzoiro", "matches.db")
+STEADY = os.path.join(BASE_DIR, "outfield-steadiness.json")
+OUT = os.path.join(BASE_DIR, "web", "public", "data", "2026")
+
+MIN_MINUTES = 450       # a season's scores start at five full matches
+MATCH_MINUTES = 20      # and one match counts from 20 minutes
+
+ROLES = ["CB", "FB", "CM", "FW"]
+ROLE_NAMES = {"CB": ("Centre-backs", "centre-backs", "A centre-back’s"),
+              "FB": ("Full-backs", "full-backs", "A full-back’s"),
+              "CM": ("Midfielders", "midfielders", "A midfielder’s"),
+              "FW": ("Forwards", "forwards", "A forward’s")}
+
+# The seven scores, and the team's xG difference with the player on, which was
+# tested as an eighth: about 85% of it is the team, so it is shown and
+# counts for nothing (TEA).
+SCORES = ["REC", "DUE", "PAS", "PRO", "DRI", "CHA", "FIN", "TEA"]
+PARTS = {
+    "REC": {"rec": .30, "tk": .25, "int": .25, "clr": .10, "blk": .10},     # ball-winning
+    "DUE": {"tack": .35, "gwin": .30, "aer": .10, "awin": .25},             # duels
+    "PAS": {"comp": .35, "opp": .20, "longv": .20, "crossv": .10, "oppv": .15},
+    "PRO": {"pca": .35, "kp": .25, "xa": .25, "a": .15},                    # creating
+    "DRI": {"DW": .40, "DE": .20, "DA": .15, "BR": .25},                    # dribbling
+    "CHA": {"npx": .60, "nsh": .20, "big": .20},                            # chances, penalties left out
+    "FIN": {"fes": 1.0},                                                    # FES itself
+    "TEA": {"xgd": 1.0},
+}
+MEASURES = [p for v in PARTS.values() for p in v]
+
+# The weights. Centre-backs, full-backs and midfielders keep the user's CIS
+# presets (2026-12-10: "I would retain these original presets for now"),
+# shared with dribbling and finishing as below. Forwards were set by the user
+# the same day: finishing counts most, then the chances they get.
+_CIS = {"CB": {"PAS": .20, "PRO": .15, "DUE": .30, "REC": .25, "TEA": .10},
+        "FB": {"PAS": .20, "PRO": .15, "DUE": .30, "REC": .25, "TEA": .10},
+        "CM": {"PAS": .25, "PRO": .25, "DUE": .15, "REC": .20, "TEA": .15}}
+_MIX = {"CB": (1, 0, 0), "FB": (.85, .15, 0), "CM": (.85, .10, .05)}     # (CIS, dribbling, finishing)
+WEIGHTS = {r: {**{k: v * _MIX[r][0] for k, v in _CIS[r].items()}, "DRI": _MIX[r][1], "FIN": _MIX[r][2]}
+           for r in _CIS}
+WEIGHTS["FW"] = {"REC": .03, "DUE": .04, "PAS": .05, "PRO": .10, "DRI": .18, "CHA": .25, "FIN": .35, "TEA": 0}
+
+# The few the feed lists wrongly, put right by hand (2026-12-10).
+BY_HAND = {("Raphinha", "FC Barcelona"): "FW", ("L. Rioja", "Valencia"): "FW",
+           ("F. Dimarco", "Inter"): "FB", ("E. Lulli", "AS Roma"): "FB", ("J. Beste", "SC Freiburg"): "FB",
+           ("R. Obermair", "SC Paderborn 07"): "FB", ("D. Svensson", "Borussia Dortmund"): "FB",
+           ("P. Foden", "Manchester City"): "CM", ("A. Diouf", "Inter"): "CM"}
+GENERIC = {"DEF", "MID", "FWD", None}
+
+
+# ── reading the caches ─────────────────────────────────────────────────────
+
+def _ro(path: str) -> sqlite3.Connection:
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"{path} is missing: run fetch_bzzoiro.py and update_outfield.py first")
+    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+
+
+class Season:
+    """Everything the scores are made from, read once."""
+
+    def __init__(self, cache: str = CACHE, matches: str = MATCHES):
+        m = _ro(cache)
+        self.known = {}
+        for (b,) in m.execute("select body from bz_raw where kind in ('squad','player')"):
+            d = json.loads(b)
+            for r in (d if isinstance(d, list) else [d]):
+                self.known.setdefault(r["id"], r)
+        self.teams, self.events = {}, {}
+        for k, b in m.execute("select key,body from bz_raw where kind='events'"):
+            for e in json.loads(b):
+                self.events[e["id"]] = (k, e)
+                self.teams[e["home_team_id"]] = e["home_team"]
+                self.teams[e["away_team_id"]] = e["away_team"]
+        self.stats = {int(k): json.loads(b) for k, b in m.execute("select key,body from bz_raw where kind='stats'")}
+        self.team_stats = [(k, json.loads(b)) for k, b in m.execute("select key,body from bz_raw where kind='team_stats'")]
+        self.board = pd.read_sql("select * from players", m)       # the FES season table
+        m.close()
+        c = _ro(matches)
+        self.inc = {int(k): json.loads(b)["incidents"] for k, b in c.execute("select key,body from bz_raw where kind='inc'")}
+        self.mp = {int(k): json.loads(b) for k, b in c.execute("select key,body from bz_raw where kind='mp'")}
+        c.close()
+
+    def missing(self) -> list:
+        """League matches whose details have not been read yet."""
+        return sorted(i for i in self.events if i not in self.inc or i not in self.mp)
+
+
+def season_table(s: Season) -> pd.DataFrame:
+    """A row a player-team-league: the feed's season totals, with position, possession and where they play."""
+    poss, spots = defaultdict(list), defaultdict(list)
+    for k, d in s.stats.items():
+        e = s.events.get(k)
+        if not e:
+            continue
+        for side in ("home", "away"):
+            p = ((d.get("stats") or {}).get(side) or {}).get("ball_possession")
+            if p:
+                poss[e[1][side + "_team_id"]].append(p)
+            for a in ((d.get("average_positions") or {}).get(side) or []):
+                spots[a["player_id"]].append((a["n"], a["x"], a["y"]))
+    rows = []
+    for k, body in s.team_stats:
+        lg, tid = k.split(":")
+        tid = int(tid)
+        for r in body:
+            r = dict(r)
+            p = r.pop("player")
+            kn = s.known.get(p["id"], {})
+            r.update(pid=p["id"], name=p["short_name"] or p["name"], full=p["name"], team=s.teams.get(tid, str(tid)),
+                     tid=tid, lg=lg, pos=kn.get("position"), spec=kn.get("specific_position"),
+                     poss=np.mean(poss[tid]) if poss[tid] else np.nan)
+            a = spots.get(p["id"])
+            if a:
+                w = np.array(a, float)
+                r["ax"] = np.average(w[:, 1], weights=w[:, 0])
+                r["ay"] = np.average(w[:, 2], weights=w[:, 0])
+                r["wide"] = np.average(abs(w[:, 2] - 50), weights=w[:, 0])
+            rows.append(r)
+    return pd.DataFrame(rows)
+
+
+# ── positions ─────────────────────────────────────────────────────────────
+
+def listed(r) -> str | None:
+    """The position the feed's own listing settles, or None where only where they play can."""
+    if (r.name, r.team) in BY_HAND:
+        return BY_HAND[(r.name, r.team)]
+    s, det, far = r.spec, r.det, r.wide >= 23 and r.ax >= 58
+    if s == "CB":
+        return None if r.wide >= 30 else "CB"
+    if s in ("LB", "RB"):
+        return "FB"
+    if s in ("LM", "RM"):
+        if r.pos == "D" or any(x in det for x in ("LB", "RB", "CB")):
+            return "FB"
+        if any(x in det for x in ("LW", "RW")):
+            return "CM" if r.wide < 20 and r.ax < 62 else "FW" if r.ax >= 54 else None
+        return None
+    if s in ("CM", "DM"):
+        return None if r.wide >= 28 or (r.ax >= 63 and r.wide >= 22) else "CM"
+    if s == "AM":
+        return "CM" if "CM" in det and r.pos == "F" else "FW" if r.pos == "F" else None if far else "CM"
+    if s in ("LW", "RW", "ST", "FWD"):
+        return "FW"
+    return None
+
+
+def positions(df: pd.DataFrame, known: dict, minutes: int = MIN_MINUTES) -> pd.DataFrame:
+    """Everyone with enough minutes, each with one position. Where the listing
+    does not settle it, a forest of decision trees trained on the players it
+    does settle reads it from where they play and what they do; a listed
+    defender stays a defender and a listed forward a forward."""
+    from sklearn.ensemble import RandomForestClassifier
+    d = df[(df.minutes >= minutes) & df.ax.notna() & df.pos.isin(list("DMF"))].copy()
+    d["det"] = [known.get(p, {}).get("positions_detailed") or [] for p in d.pid]
+    d["role"] = [listed(r) for r in d.itertuples()]
+    d["guess"] = d.role.isna()
+    n = d.minutes / 90
+    X = pd.DataFrame(dict(ax=d.ax, wide=d.wide, sh=d.total_shots / n, clr=d.total_clearance / n, crs=d.total_cross / n,
+                          D=d.pos.eq("D"), F=d.pos.eq("F"))).values
+    k = (~d.guess & d.spec.isin(["CB", "LB", "RB", "CM", "DM", "AM", "LW", "RW", "ST"])).values
+    rf = RandomForestClassifier(400, min_samples_leaf=3, random_state=0).fit(X[k], d.role[k].astype(str))
+    P = pd.DataFrame(rf.predict_proba(X), columns=rf.classes_, index=d.index)
+    ok = {"D": ["CB", "FB"], "M": ["FB", "CM", "FW"], "F": ["FW"]}
+    d["role"] = [r.role if not r.guess else P.loc[r.Index, ok[r.pos]].idxmax() for r in d.itertuples()]
+    d["sure"] = [1 if not r.guess else P.loc[r.Index, ok[r.pos]].max() for r in d.itertuples()]
+    return d.sort_values("minutes").drop_duplicates("pid", keep="last").reset_index(drop=True)
+
+
+# ── match by match ────────────────────────────────────────────────────────
+
+def _red(x: dict) -> bool:
+    return x["type"] == "card" and "red" in str(x.get("card_type") or x.get("card") or x.get("color") or "").lower()
+
+
+def match_rows(s: Season) -> pd.DataFrame:
+    """A row a player-match: their counters, and the xG and goals for and against while they were on."""
+    rows = []
+    for i in s.mp:
+        if i not in s.inc or i not in s.events:
+            continue
+        e = s.events[i][1]
+        on, off = {}, {}
+        for x in s.inc[i]:
+            mn = x.get("minute") or 0
+            if x["type"] == "substitution":
+                on[x.get("player_in_id")] = mn
+                off[x.get("player_out_id")] = mn
+            if _red(x) and x.get("player_id"):
+                off.setdefault(x["player_id"], mn)
+        st = s.stats.get(i) or {}
+        sh = st.get("shotmap") or []
+        side = {h: ((st.get("stats") or {}).get(h) or {}).get("ball_possession") for h in ("home", "away")}
+        for r in s.mp[i]:
+            home = r["team_id"] == e["home_team_id"]
+            a, b = on.get(r["player_id"], 0), off.get(r["player_id"], 200)
+            f = ag = gf = ga = F = A = 0
+            for x in sh:
+                if x.get("sit") == "shootout":
+                    continue
+                t, xg, mine = x["min"], x.get("xg") or 0, x["home"] == home
+                if mine:
+                    F += xg
+                else:
+                    A += xg
+                if (a < t <= b) if a else t <= b:
+                    if mine:
+                        f += xg
+                    else:
+                        ag += xg
+            for x in s.inc[i]:
+                if x["type"] == "goal" and ((a < x["minute"] <= b) if a else x["minute"] <= b):
+                    if x["is_home"] == home:
+                        gf += 1
+                    else:
+                        ga += 1
+            rows.append(dict(r, ev=i, when=e["event_date"], f=f, ag=ag, F=F, A=A, gf=gf, ga=ga,
+                             p=side["home" if home else "away"] or 50))
+    M = pd.DataFrame(rows).fillna(0).sort_values("when")
+    M["n"] = M.groupby("player_id").cumcount()
+    return M
+
+
+def chances(s: Season) -> pd.DataFrame:
+    """Each player's shots in each match, penalties and shoot-outs left out:
+    what they were worth, how many, and how many clear ones (xG 0.35 or more)."""
+    rows = [dict(ev=e, player_id=x["player_id"], npx=x.get("xg") or 0, nsh=1, big=int((x.get("xg") or 0) >= .35))
+            for e, st in s.stats.items() for x in (st.get("shotmap") or [])
+            if x.get("sit") not in ("shootout", "penalty") and x.get("player_id")]
+    return pd.DataFrame(rows, columns=["ev", "player_id", "npx", "nsh", "big"]).groupby(["ev", "player_id"])[["npx", "nsh", "big"]].sum()
+
+
+def fes_scores(board: pd.DataFrame, floor: int = 10) -> pd.Series:
+    """FES itself, as the FES board scores it: outfield players with more than ten shots."""
+    import fes_engine
+    d = board[(board.Sh > floor) & board.Pos.str.contains("F|M|D")].copy()
+    d["uid"] = d["_us_id"]
+    return fes_engine.calculate_efficiency(d).set_index("uid")["Finishing Efficiency"]
+
+
+# ── the scores ────────────────────────────────────────────────────────────
+
+def pct(s: pd.Series, R: pd.Series) -> pd.Series:
+    """Percentile inside the position, 0 to 1, the middle of a tie."""
+    return s.groupby(R).rank(pct=True) - 0.5 / s.groupby(R).transform("count")
+
+
+def shrunk_rate(num, den, R, k):
+    """A success rate with k tries at the position's own rate added: a few tries cannot reach the ends."""
+    base = R.map(num.groupby(R).sum() / den.groupby(R).sum())
+    return (num + k * base) / (den + k)
+
+
+def measures(d: pd.DataFrame, IM=None, FES=None) -> pd.DataFrame:
+    """Each measure, raw, a row a player."""
+    R, n = d.role, d.minutes / 90
+    o = pd.DataFrame(index=d.index)
+    adj = 50 / (100 - d.poss.fillna(50))     # a team that has the ball less has more of it to win back
+    for k, c in (("rec", "ball_recovery"), ("tk", "total_tackle"), ("int", "interception"),
+                 ("clr", "total_clearance"), ("blk", "outfielder_block")):
+        o[k] = d[c] * adj / n
+    o["tack"] = shrunk_rate(d.total_tackle, d.total_tackle + d.challenge_lost, R, 10)
+    o["gwin"] = (d.total_tackle - d.challenge_lost) * adj / n
+    o["aer"] = shrunk_rate(d.aerial_won, d.aerial_won + d.aerial_lost, R, 12)
+    o["awin"] = d.aerial_won / n
+    # completion above what the player's mix of passes and the team's possession predict
+    tp = d.total_pass.clip(lower=1)
+    X = np.column_stack([np.ones(len(d)), d.total_opposition_half_passes / tp, d.total_long_balls / tp,
+                         d.poss.fillna(50) / 50])
+    y, ex = d.accurate_pass / tp, pd.Series(0.0, index=d.index)
+    for r in ROLES:
+        k = (R == r).values
+        if k.sum() > 10:
+            b, *_ = np.linalg.lstsq(X[k] * np.sqrt(tp.values[k])[:, None], y.values[k] * np.sqrt(tp.values[k]), rcond=None)
+            ex[k] = X[k] @ b
+    o["comp"] = y - ex
+    o["opp"] = shrunk_rate(d.accurate_opposition_half_passes, d.total_opposition_half_passes, R, 40)
+    o["longv"], o["crossv"], o["oppv"] = d.accurate_long_balls / n, d.accurate_cross / n, d.accurate_opposition_half_passes / n
+    o["pca"], o["kp"], o["xa"], o["a"] = (d.progressive_ball_carries_count / n, d.key_pass / n,
+                                          d.expected_assists / n, d.goal_assist / n)
+    o["DW"] = d.won_contest / n
+    o["DE"] = shrunk_rate(d.won_contest, d.total_contest, R, 15)
+    o["DA"] = d.total_contest / n
+    o["BR"] = -(d.dispossessed + d.unsuccessful_touch) / d.touches.clip(lower=1)
+    for c in ("npx", "nsh", "big"):
+        o[c] = d[c] / n if c in d else np.nan
+    o["fes"] = FES if FES is not None else np.nan
+    o["xgd"] = IM if IM is not None else np.nan
+    return o
+
+
+def score(d: pd.DataFrame, IM=None, FES=None, K: dict | None = None):
+    """(scores and percentiles, raw measures). A score runs 0 to 1, 0.5 average."""
+    K = K if K is not None else steadiness()
+    w = measures(d, IM, FES)
+    P = pd.DataFrame({c: pct(w[c], d.role) for c in MEASURES})
+    o = P.copy()
+    S = pd.DataFrame({c: .5 + (P[c] - .5) * (d.minutes / (d.minutes + K.get(c, 0))) for c in MEASURES})
+    for a, ps in PARTS.items():
+        o[a] = sum(S[p] * q for p, q in ps.items())
+    W = pd.DataFrame([{**WEIGHTS[r], "TEA": 0} for r in d.role], index=d.index).reindex(columns=SCORES).fillna(0)
+    o["ALL"] = (o[SCORES].fillna(.5) * W).sum(axis=1) / W.sum(axis=1)     # a score not yet known counts as average
+    return o, w
+
+
+def steadiness(path: str = STEADY) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ── the files the app reads ───────────────────────────────────────────────
+
+def _num(x, k=2):
+    if x is None or pd.isna(x):
+        return None
+    return int(x) if float(x).is_integer() else round(float(x), k)
+
+
+def _goals(s: Season):
+    """Every regular goal's move, coordinates turned so both teams attack to the right."""
+    moved, out = defaultdict(lambda: [0, 0, 0]), []
+    for i, x in s.inc.items():
+        if i not in s.events:
+            continue
+        e = s.events[i][1]
+        for q in x:
+            if q["type"] != "goal" or q.get("goal_type") != "regular":
+                continue
+            seq = [z for z in (q.get("sequence") or []) if z.get("pos")]
+            if not any(z["event"] == "goal" for z in seq):
+                continue
+            flip = not q["is_home"]
+            c = lambda v: round(100 - v if flip else v, 1)   # noqa: E731
+            ass = q.get("assist_id") or q.get("assist_player_id") or next((z["pid"] for z in seq if z.get("assist")), None)
+            sc = q.get("player_id")
+            for p in {z["pid"] for z in seq}:
+                moved[p][2 if p == sc else 1 if p == ass else 0] += 1
+            steps = [[z["pid"], (z.get("player") or "").split(". ", 1)[-1], c(z["pos"]["x"]), c(z["pos"]["y"]), z["event"],
+                      *([c(z["end"]["x"]), c(z["end"]["y"])] if z.get("end") else [])] for z in seq]
+            out.append(dict(d=e["event_date"][:10], t=e["home_team"] if q["is_home"] else e["away_team"],
+                            o=e["away_team"] if q["is_home"] else e["home_team"], m=q["minute"], s=sc, a=ass, e=steps))
+    return moved, out
+
+
+def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log=print) -> dict:
+    s = Season(cache, matches)
+    gap = s.missing()
+    if gap:
+        raise RuntimeError(f"{len(gap)} of {len(s.events)} matches have no details yet; the scores wait for all of them")
+    d = positions(season_table(s), s.known)
+    names = {u: (p, q, lg) for u, p, q, lg in s.board[["_us_id", "Player", "Squad", "League"]].itertuples(index=False)}
+    d["uid"] = [f"bz{p}-{lg}" for p, lg in zip(d.pid, d.lg)]
+    d = d[d.uid.isin(names)].reset_index(drop=True)
+    d["fes"] = pd.to_numeric(d.uid.map(fes_scores(s.board)))
+    ch = chances(s)
+    for c in ("npx", "nsh", "big"):
+        d[c] = d.pid.map(ch.groupby("player_id")[c].sum()).fillna(0)
+    M = match_rows(s).join(ch, on=["ev", "player_id"])
+    M[["npx", "nsh", "big"]] = M[["npx", "nsh", "big"]].fillna(0)
+    g = M.groupby("player_id")[["f", "ag", "minutes_played"]].sum()
+    im = d.pid.map((g.f - g.ag) / (g.minutes_played / 90))
+    o, w = score(d, IM=im, FES=d.fes, K=K)
+    d["ALL"] = o.ALL
+
+    # the numbers each page shows beside the scores
+    n = d.minutes / 90
+    adj = 50 / (100 - d.poss.fillna(50))
+    tp = d.total_pass.clip(lower=1)
+    y = d.accurate_pass / tp
+    gt, at = d.total_tackle + d.challenge_lost, d.aerial_won + d.aerial_lost
+    moved, goals = _goals(s)
+    C = dict(rec=d.ball_recovery / n, tkl=d.total_tackle / n, int=d.interception / n, clr=d.total_clearance / n,
+             blk=d.outfielder_block / n, poss=d.poss,
+             ff=(d.total_tackle + d.interception) / n, ll=(d.total_clearance + d.outfielder_block) / n,
+             ffa=(d.total_tackle + d.interception) / n * adj, lla=(d.total_clearance + d.outfielder_block) / n * adj,
+             gt=gt, gw=d.total_tackle / gt.where(gt > 0), at=at, aw=d.aerial_won / at.where(at > 0),
+             net=(d.total_tackle - d.challenge_lost) / n, aw90=d.aerial_won / n,
+             pp=d.total_pass / n, cmp=y, exp=y - w.comp, pax=w.comp * d.total_pass / n,
+             opph=d.accurate_opposition_half_passes / n,
+             oppp=d.accurate_opposition_half_passes / d.total_opposition_half_passes.where(d.total_opposition_half_passes > 0),
+             lng=d.accurate_long_balls / n, crs=d.accurate_cross / n,
+             cd=d.total_progressive_ball_carries_distance / n, pc=d.progressive_ball_carries_count / n, kp=d.key_pass / n,
+             xa=d.expected_assists, a=d.goal_assist, xa90=d.expected_assists / n,
+             dt=d.total_contest, dw=d.won_contest / d.total_contest.where(d.total_contest > 0), dt90=d.total_contest / n,
+             dw90=d.won_contest / n, lost=100 * (d.dispossessed + d.unsuccessful_touch) / d.touches.clip(lower=1),
+             gls=d.goals, xg=d.expected_goals, sh=d.total_shots, gmx=d.goals - d.expected_goals, npx=d.npx,
+             npx90=d.npx / n, nsh=d.nsh, nsh90=d.nsh / n, big=d.big, xps=d.npx / d.nsh.where(d.nsh > 0), fes=d.fes,
+             ax=d.ax, ay=d.ay, min=d.minutes, xgd=im)
+    for k, ix in (("gm", 0), ("ga", 1), ("gs", 2)):
+        C[k] = d.pid.map(lambda p: moved[p][ix] if p in moved else 0)
+    cols = list(C)
+    C = pd.DataFrame(C)
+    parts = [list(PARTS[a]) for a in SCORES]
+    roles = []
+    for r in ROLES:
+        ww = {**{a: WEIGHTS[r].get(a, 0) for a in SCORES}, "TEA": 0}
+        sm = sum(ww.values())
+        roles.append(dict(id=r, name=ROLE_NAMES[r][0], many=ROLE_NAMES[r][1], one=ROLE_NAMES[r][2],
+                          w=[round(ww[a] / sm, 3) for a in SCORES]))
+    rows = []
+    for j in d.index:
+        t = d.loc[j]
+        rows.append(dict(k="|".join(names[t.uid]), i=int(t.pid), r=ROLES.index(t.role),
+                         tag="" if t.spec in GENERIC else t.spec, also=[x for x in t.det if x != t.spec],
+                         g=int(bool(t.guess)),
+                         s=[_num(np.clip(5 + 17 * (o.at[j, q] - .5), .2, 9.8)) for q in SCORES],
+                         p=[[None if pd.isna(o.at[j, x]) else int(round(100 * o.at[j, x])) for x in ps] for ps in parts],
+                         c=[_num(C.at[j, k], 3) for k in cols]))
+    through = max(e["event_date"] for _, e in s.events.values())[:10]
+    head = dict(roles=roles, cols=cols, parts=parts, through=through, players=len(rows))
+
+    # match by match: each match against every match played in that position
+    roleof = dict(zip(d.pid, d.role))
+    m = M[M.player_id.isin(roleof) & (M.minutes_played >= MATCH_MINUTES)].copy()
+    m["role"] = m.player_id.map(roleof)
+    R, k = m.role, 90 / m.minutes_played
+    pa = 50 / (100 - m.p.clip(20, 80))
+    sh = lambda a, b, q: (a + q * (a.sum() / max(1, b.sum()))) / (b + q)    # noqa: E731
+    raw = dict(rec=m.ball_recovery * k * pa, tk=m.total_tackle * k * pa, int=m.interception * k * pa,
+               clr=m.total_clearance * k * pa, blk=m.outfielder_block * k * pa,
+               tack=sh(m.total_tackle, m.total_tackle + m.challenge_lost, 3),
+               gwin=(m.total_tackle - m.challenge_lost) * k * pa, aer=sh(m.aerial_won, m.aerial_won + m.aerial_lost, 3),
+               awin=m.aerial_won * k, comp=sh(m.accurate_pass, m.total_pass, 15),
+               opp=sh(m.accurate_opposition_half_passes, m.total_opposition_half_passes, 10),
+               longv=m.accurate_long_balls * k, crossv=m.accurate_cross * k, oppv=m.accurate_opposition_half_passes * k,
+               pca=m.progressive_ball_carries_count * k, kp=m.key_pass * k, xa=m.expected_assists * k, a=m.goal_assist * k,
+               npx=m.npx * k, nsh=m.nsh * k, big=m.big * k,
+               DW=m.won_contest * k, DE=sh(m.won_contest, m.total_contest, 3), DA=m.total_contest * k,
+               BR=-(m.dispossessed + m.unsuccessful_touch) / m.touches.clip(lower=1))
+    q = {x: pct(v, R) for x, v in raw.items()}
+    mm = pd.DataFrame(index=m.index)
+    six = SCORES[:6]    # finishing is left out: one match says too little about it
+    for a in six:
+        mm[a] = pct(sum(q[x] * wt for x, wt in PARTS[a].items()), R)
+    wr = pd.DataFrame([{a: WEIGHTS[r].get(a, 0) for a in six} for r in R], index=m.index)
+    mm["ALL"] = pct((mm[six] * wr).sum(axis=1) / wr.sum(axis=1), R)
+    spot = {}
+    for kk, st in s.stats.items():
+        for side in ("home", "away"):
+            for z in ((st.get("average_positions") or {}).get(side) or []):
+                spot[(kk, z["player_id"])] = (round(z["x"]), round(z["y"]))
+    opps = sorted(set(s.teams.values()))
+    oi = {t: i for i, t in enumerate(opps)}
+    m = m.join(mm)
+    recs = [dict(opps=opps)]
+    for pid, gp in m.sort_values("when").groupby("player_id"):
+        games = []
+        for x in gp.itertuples():
+            e = s.events[x.ev][1]
+            home = x.team_id == e["home_team_id"]
+            games.append([x.when[5:10], oi[e["away_team"] if home else e["home_team"]], int(home), int(x.minutes_played),
+                          *(spot.get((x.ev, pid)) or (None, None)),
+                          *[int(round(100 * getattr(x, a))) for a in ["ALL"] + six], int(x.goals), int(x.goal_assist)])
+        recs.append(dict(i=int(pid), m=games))
+
+    # whole moves, only for the players most involved in each position
+    lead = set()
+    for r in ROLES:
+        kx = d[d.role == r]
+        lead |= set(kx.sort_values("ALL", ascending=False).pid.head(8))
+        lead |= set(kx.assign(q=[sum(moved[p]) for p in kx.pid]).sort_values("q", ascending=False).pid.head(8))
+    keep = [x for x in goals if len(x["e"]) >= 3 and any(z[0] in lead for z in x["e"])]
+    log(f"{len(rows)} players ({', '.join(f'{r} {(d.role == r).sum()}' for r in ROLES)}; "
+        f"{int(d.guess.sum())} placed by where they play), {len(recs) - 1} with matches, "
+        f"{len(goals)} goals, {len(keep)} moves kept, through {through}")
+    return {"outfield": [head] + rows, "matches": recs,
+            "goals": [dict(lead=sorted(int(x) for x in lead), total=len(goals))] + sorted(keep, key=lambda x: x["d"]),
+            "season": s, "table": d, "M": M}
+
+
+# ── the check before anything is saved ────────────────────────────────────
+
+MIN_PLAYERS = 400           # four positions of a full season: about 1,200
+MIN_PER_ROLE = 60
+MAX_DROP = 0.10             # against the last scores that were saved
+
+
+def check(new: dict, previous: list | None = None) -> list:
+    """What is wrong with a candidate, in words. Empty means it may be saved."""
+    bad = []
+    head, rows = new["outfield"][0], new["outfield"][1:]
+    if len(rows) < MIN_PLAYERS:
+        bad.append(f"only {len(rows)} players have {MIN_MINUTES} minutes (at least {MIN_PLAYERS} expected)")
+    for i, r in enumerate(ROLES):
+        k = sum(x["r"] == i for x in rows)
+        if k < MIN_PER_ROLE:
+            bad.append(f"only {k} {ROLE_NAMES[r][1]}")
+    keys = [x["k"] for x in rows]
+    if len(set(keys)) != len(keys):
+        bad.append(f"{len(keys) - len(set(keys))} players are listed twice")
+    for x in rows:
+        if len(x["s"]) != len(SCORES) or len(x["c"]) != len(head["cols"]):
+            bad.append(f"{x['k']}: a row of the wrong length")
+            break
+        out = [v for v in x["s"][:7] if v is not None and not (.2 <= v <= 9.8)]
+        if out:
+            bad.append(f"{x['k']}: a score outside 0.2 to 9.8 ({out[0]})")
+            break
+        if x["s"][7] is None or all(v is None for v in x["s"][:6]):
+            bad.append(f"{x['k']}: no scores")
+            break
+    have = {x["i"] for x in rows}
+    extra = [g["i"] for g in new["matches"][1:] if g["i"] not in have]
+    if extra:
+        bad.append(f"{len(extra)} players have matches but no row")
+    if previous:
+        was = len(previous) - 1
+        if was and len(rows) < was * (1 - MAX_DROP):
+            bad.append(f"{was} players last time, {len(rows)} now: more than {int(MAX_DROP * 100)}% gone")
+        if previous[0].get("through", "") > head["through"]:
+            bad.append(f"older than the scores already saved (through {previous[0]['through']})")
+    return bad
+
+
+def write(new: dict, folder: str = OUT) -> None:
+    """Each file whole or not at all; outfield.json last, as the app reads it first."""
+    os.makedirs(folder, exist_ok=True)
+    J = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))   # noqa: E731
+    for name in ("matches", "goals", "outfield"):
+        text = "[\n" + ",\n".join(J(x) for x in new[name]) + "\n]"
+        tmp = os.path.join(folder, f".{name}.json.new")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, os.path.join(folder, f"{name}.json"))
+
+
+# ── how steady each measure is (by hand, on newer matches) ────────────────
+
+def measure_steadiness(new: dict, log=print) -> dict:
+    """Score each player's odd and even matches apart and see how far the two agree.
+    A measure that agrees well is pulled toward the middle a little; one that
+    agrees badly, a lot. Returns {measure: minutes of average added}."""
+    import fes_engine
+    s, d, M = new["season"], new["table"], new["M"]
+    cols = [k for k in d.columns if k in M.columns and k not in ("pid", "team_id", "poss", "avg_rating")
+            and pd.api.types.is_numeric_dtype(d[k])]
+    base = d[["pid", "name", "team", "tid", "role", "lg"]].set_index("pid")
+
+    def agg(sub):
+        g = sub.groupby("player_id")
+        t = g[list(dict.fromkeys(cols + ["f", "ag", "npx", "nsh", "big"]))].sum()
+        t["minutes"], t["poss"] = g.minutes_played.sum(), g.p.mean()
+        t = base.join(t, how="inner")
+        t["minutes"] = t.minutes.clip(lower=1)
+        t.index.name = "pid"
+        return t.reset_index()
+
+    def fes_half(half):
+        rows = []
+        for p, e in zip(half.player_id, half.ev):
+            for x in (s.stats.get(e) or {}).get("shotmap") or []:
+                if x.get("player_id") == p and x.get("sit") != "shootout":
+                    rows.append(dict(pid=p, ev=e, xG=x.get("xg") or 0, g=x["type"] == "goal", sot=x["type"] in ("goal", "save")))
+        q = pd.DataFrame(rows)
+        q["big"] = q.xG >= .35
+        t = q.groupby("pid").agg(Sh=("g", "size"), Gls=("g", "sum"), xG=("xG", "sum"), SoT=("sot", "sum"), Games=("ev", "nunique"))
+        t["BC"] = q[q.big].groupby("pid").size()
+        t["BC_Goals"] = q[q.big].groupby("pid").g.sum()
+        t = t.fillna(0)
+        t["BCM"] = t.BC - t.BC_Goals
+        t = t[t.Sh >= 8].reset_index()
+        t["League"], t["np:G-xG"] = "x", t.Gls - t.xG
+        return fes_engine.calculate_efficiency(t).set_index("pid")["Finishing Efficiency"]
+
+    halves = [M[M.n % 2 == k] for k in (0, 1)]
+    h = [agg(x) for x in halves]
+    both = sorted(set(h[0].pid) & set(h[1].pid))
+    h = [x[x.pid.isin(both)].sort_values("pid").reset_index(drop=True) for x in h]
+    ok = (h[0].minutes >= 200) & (h[1].minutes >= 200)
+    h = [x[ok].reset_index(drop=True) for x in h]
+    F = [fes_half(x) for x in halves]
+    w = [measures(x, IM=(x.f - x.ag) / (x.minutes / 90), FES=x.pid.map(F[i])) for i, x in enumerate(h)]
+    R = h[0].role
+    mb = (h[0].minutes.mean() + h[1].minutes.mean()) / 2
+    K = {}
+    for c in MEASURES:
+        r = pct(w[0][c], R).corr(pct(w[1][c], R), method="spearman")
+        r = .03 if pd.isna(r) else max(r, .03)
+        K[c] = float(mb * (1 - r) / r)
+    log(f"{len(h[0])} players in both halves, {round(mb)} minutes a half on average")
+    return K

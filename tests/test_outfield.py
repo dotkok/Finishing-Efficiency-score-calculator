@@ -1,0 +1,237 @@
+"""
+Inchstone's scores: the daily step's reading, scoring rules and gate.
+=====================================================================
+    python tests/test_outfield.py    # or: pytest
+
+Runs anywhere, with no token, no network and no real data: a FAKE API and
+SYNTHETIC matches (Bzzoiro's licence s.4 keeps real data out of the repo).
+
+The whole season was checked by hand against the working picture's numbers
+on 2026-12-12: all 1,188 players, every match and every goal move, identical.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import pandas as pd  # noqa: E402
+
+import outfield  # noqa: E402
+import update_outfield as up  # noqa: E402
+from sources import bzzoiro as bz  # noqa: E402
+
+NOW = datetime(2026, 12, 12, 6, 0, tzinfo=timezone.utc)
+
+
+def _iso(t: datetime) -> str:
+    return t.isoformat()
+
+
+class FakeAPI:
+    """Serves incidents and player rows for any match; counts what it was asked."""
+
+    def __init__(self):
+        self.asked = []
+
+    def __call__(self, url, params, headers):
+        path = url.replace(bz.BASE, "")
+        self.asked.append(path)
+        eid = int(path.split("/")[1])
+        if path.endswith("incidents/"):
+            return 200, {}, {"incidents": [{"type": "goal", "minute": 10, "is_home": True, "player_id": 1}], "id": eid}
+        return 200, {}, {"results": [
+            {"player_id": 1, "team_id": 10, "minutes_played": 90, "goals": 1, "saves": 0, "extra": {"x": 1}},
+            {"player_id": 2, "team_id": 20, "minutes_played": 0, "goals": 0}]}
+
+
+def _caches(tmp, kickoffs):
+    main = bz.open_cache(os.path.join(tmp, "bzzoiro.db"))
+    events = [{"id": i, "event_date": _iso(k), "stage": "regular-season"} for i, k in kickoffs.items()]
+    events.append({"id": 99, "event_date": _iso(NOW - timedelta(days=9)), "stage": "relegation-playoff"})
+    events.append({"id": 98, "event_date": _iso(NOW - timedelta(days=9)), "replaced_by": 97})
+    bz.put_raw(main, "events", "premier_league", events, _iso(NOW))
+    return main, bz.open_cache(os.path.join(tmp, "matches.db"))
+
+
+def test_trim():
+    rows = up.trim([{"player_id": 1, "team_id": 2, "minutes_played": 12, "goals": 0, "xg": None, "d": {}, "tackles": 3},
+                    {"player_id": 3, "team_id": 2, "minutes_played": 0, "tackles": 1}])
+    assert rows == [{"player_id": 1, "team_id": 2, "minutes_played": 12, "tackles": 3}], rows
+
+
+def test_fetch_reads_settles_and_stops_at_the_limit():
+    tmp = tempfile.mkdtemp(prefix="oi-test-")
+    try:
+        old, fresh, new1, new2 = NOW - timedelta(days=9), NOW - timedelta(hours=20), NOW - timedelta(days=3), NOW - timedelta(days=4)
+        main, con = _caches(tmp, {1: old, 2: fresh, 3: new1, 4: new2})
+        # match 1 read long after kick-off: settled. Match 2 read too soon: read again.
+        for kind in ("inc", "mp"):
+            bz.put_raw(con, kind, 1, [], _iso(old + timedelta(days=3)))
+            bz.put_raw(con, kind, 2, [], _iso(fresh + timedelta(hours=1)))
+        api = FakeAPI()
+        client = bz.Client("t", main, transport=api, sleep=lambda s: None, min_interval=0)
+        r = up.fetch(client, main, con, limit=2, log=lambda *a: None, now=lambda: NOW)
+        assert r["settled"] == 1 and r["read"] == 2 and r["left"] == 1, r
+        assert len(api.asked) == 4 and all("/99/" not in a and "/98/" not in a for a in api.asked), api.asked
+        got = bz.get_raw(con, "mp", 2)[1]
+        assert got == [{"player_id": 1, "team_id": 10, "minutes_played": 90, "goals": 1}], got
+        # the budget is the season cache's, shared with update_2026.py
+        assert main.execute("SELECT used FROM bz_budget").fetchone()[0] == 4
+        # the next run finishes the last one, and reads match 2 again: still under 48 hours old
+        r = up.fetch(client, main, con, limit=2, log=lambda *a: None, now=lambda: NOW)
+        assert r["settled"] == 2 and r["read"] == 2 and r["left"] == 0, r
+        # a spent budget stops the run and keeps what was read
+        client.budget = 0
+        for kind in ("inc", "mp"):
+            con.execute("DELETE FROM bz_raw WHERE kind=? AND key='4'", (kind,))
+        con.commit()
+        r = up.fetch(client, main, con, limit=5, log=lambda *a: None, now=lambda: NOW)
+        assert "stopped" in r and r["read"] == 0 and r["left"] == 2, r
+        main.close()
+        con.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _row(**kw):
+    base = dict(name="X", team="T", spec=None, det=[], wide=10.0, ax=50.0, pos="M")
+    return SimpleNamespace(**{**base, **kw})
+
+
+def test_positions_the_listing_settles():
+    L = outfield.listed
+    assert L(_row(spec="LB")) == "FB"
+    assert L(_row(spec="CB")) == "CB" and L(_row(spec="CB", wide=31)) is None
+    assert L(_row(spec="RM", pos="D")) == "FB"
+    assert L(_row(spec="LM", det=["LW"], wide=25, ax=60)) == "FW"
+    assert L(_row(spec="DM")) == "CM" and L(_row(spec="CM", wide=29)) is None
+    assert L(_row(spec="AM", pos="F")) == "FW" and L(_row(spec="AM", pos="F", det=["CM"])) == "CM"
+    assert L(_row(spec="ST")) == "FW" and L(_row(spec="MID")) is None
+    assert L(_row(name="Raphinha", team="FC Barcelona", spec="RW")) == "FW"
+
+
+def test_percentiles_stay_inside_the_position():
+    R = pd.Series(["CB", "CB", "FW", "FW", "FW"])
+    p = outfield.pct(pd.Series([1.0, 2.0, 1.0, 5.0, 9.0]), R)
+    assert list(p.round(3)) == [0.25, 0.75, 0.167, 0.5, 0.833], list(p)
+    # three tries at 100% is not 100%: the position's own rate is added
+    r = outfield.shrunk_rate(pd.Series([3.0, 10.0]), pd.Series([3.0, 20.0]), pd.Series(["a", "a"]), 10)
+    assert 0.6 < r[0] < 0.7 and r[0] > r[1], r
+
+
+def _season(inc, mp, shots, home=10, away=20):
+    s = outfield.Season.__new__(outfield.Season)
+    s.events = {1: ("premier_league", {"id": 1, "event_date": "2026-11-01T15:00:00+00:00", "home_team_id": home,
+                                       "away_team_id": away, "home_team": "Home", "away_team": "Away"})}
+    s.inc, s.mp = {1: inc}, {1: mp}
+    s.stats = {1: {"shotmap": shots, "stats": {"home": {"ball_possession": 60}, "away": {"ball_possession": 40}}}}
+    return s
+
+
+def test_what_happened_while_a_player_was_on():
+    inc = [{"type": "substitution", "minute": 60, "player_in_id": 3, "player_out_id": 1},
+           {"type": "card", "card_type": "red", "minute": 80, "player_id": 2},
+           {"type": "goal", "minute": 30, "is_home": True, "player_id": 1},
+           {"type": "goal", "minute": 85, "is_home": False, "player_id": 9}]
+    mp = [{"player_id": 1, "team_id": 10, "minutes_played": 60}, {"player_id": 2, "team_id": 10, "minutes_played": 80},
+          {"player_id": 3, "team_id": 10, "minutes_played": 30}]
+    shots = [{"min": 30, "home": True, "xg": 0.5}, {"min": 70, "home": True, "xg": 0.2},
+             {"min": 85, "home": False, "xg": 0.3}, {"min": 121, "home": True, "xg": 0.9, "sit": "shootout"}]
+    M = outfield.match_rows(_season(inc, mp, shots)).set_index("player_id")
+    assert (M.at[1, "f"], M.at[1, "ag"], M.at[1, "gf"], M.at[1, "ga"]) == (0.5, 0, 1, 0)
+    assert (round(M.at[2, "f"], 3), M.at[2, "ag"], M.at[2, "gf"], M.at[2, "ga"]) == (0.7, 0, 1, 0)   # sent off at 80
+    assert (round(M.at[3, "f"], 3), M.at[3, "ag"], M.at[3, "ga"]) == (0.2, 0.3, 1)
+    assert M.at[1, "F"] == 0.7 and M.at[1, "p"] == 60
+
+
+def test_goal_moves_attack_to_the_right():
+    seq = [{"pid": 5, "player": "A. Pass", "event": "pass", "assist": True, "pos": {"x": 70, "y": 20}, "end": {"x": 90, "y": 50}},
+           {"pid": 6, "player": "B. Shot", "event": "goal", "pos": {"x": 90, "y": 50}}]
+    inc = [{"type": "goal", "goal_type": "regular", "minute": 50, "is_home": False, "player_id": 6, "sequence": seq},
+           {"type": "goal", "goal_type": "penalty", "minute": 60, "is_home": True, "player_id": 7, "sequence": seq}]
+    moved, goals = outfield._goals(_season(inc, [], []))
+    assert len(goals) == 1, goals
+    g = goals[0]
+    assert (g["t"], g["o"], g["s"], g["a"]) == ("Away", "Home", 6, 5)
+    assert g["e"][0] == [5, "Pass", 30, 80, "pass", 10, 50], g["e"][0]
+    assert moved[6] == [0, 0, 1] and moved[5] == [0, 1, 0]
+
+
+def _candidate(n=480, through="2026-12-07"):
+    head = dict(roles=[], cols=["a", "b"], parts=[], through=through, players=n)
+    rows = [dict(k=f"P{i}|T|L", i=i, r=i % 4, s=[5.0] * 8, c=[1, 2]) for i in range(n)]
+    return {"outfield": [head] + rows, "matches": [{}] + [dict(i=i, m=[]) for i in range(n)], "goals": [{}]}
+
+
+def test_the_gate():
+    good = _candidate()
+    assert outfield.check(good) == []
+    assert any("only 100 players" in b for b in outfield.check(_candidate(100)))
+    bad = _candidate()
+    bad["outfield"][3]["s"][2] = 10.4
+    assert any("outside" in b for b in outfield.check(bad))
+    bad = _candidate()
+    bad["outfield"][5]["k"] = bad["outfield"][6]["k"]
+    assert any("twice" in b for b in outfield.check(bad))
+    bad = _candidate()
+    bad["matches"].append(dict(i=10_000, m=[]))
+    assert any("no row" in b for b in outfield.check(bad))
+    prev = _candidate(600)["outfield"]
+    assert any("gone" in b for b in outfield.check(good, prev))
+    newer = _candidate(through="2026-12-09")["outfield"]
+    assert any("older" in b for b in outfield.check(good, newer))
+
+
+def test_write_is_whole():
+    tmp = tempfile.mkdtemp(prefix="oi-out-")
+    try:
+        c = _candidate()
+        outfield.write(c, tmp)
+        assert sorted(os.listdir(tmp)) == ["goals.json", "matches.json", "outfield.json"]
+        with open(os.path.join(tmp, "outfield.json"), encoding="utf-8") as f:
+            assert len(json.load(f)) == len(c["outfield"])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_weights():
+    for r, w in outfield.WEIGHTS.items():
+        assert set(w) <= set(outfield.SCORES), r
+    fw = outfield.WEIGHTS["FW"]
+    assert (fw["FIN"], fw["CHA"], fw["DRI"]) == (.35, .25, .18) and abs(sum(fw.values()) - 1) < 1e-9
+    assert outfield.WEIGHTS["CB"]["DUE"] == .30 and outfield.WEIGHTS["CB"].get("CHA", 0) == 0
+    with open(outfield.STEADY, encoding="utf-8") as f:
+        assert set(json.load(f)) == set(outfield.MEASURES)
+
+
+TESTS = [test_trim, test_fetch_reads_settles_and_stops_at_the_limit, test_positions_the_listing_settles,
+         test_percentiles_stay_inside_the_position, test_what_happened_while_a_player_was_on,
+         test_goal_moves_attack_to_the_right, test_the_gate, test_write_is_whole, test_weights]
+
+
+def main() -> int:
+    bad = 0
+    for t in TESTS:
+        try:
+            t()
+            print(f"  ok    {t.__name__}")
+        except Exception as e:      # noqa: BLE001
+            bad += 1
+            print(f"  FAIL  {t.__name__}: {type(e).__name__} {e}")
+    print("Inchstone scores")
+    print("PASS" if not bad else f"{bad} FAILED")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

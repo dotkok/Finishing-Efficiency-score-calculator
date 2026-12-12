@@ -1,6 +1,8 @@
-# What update_2026.py needs (the daily job installs only this; the Dash app's
+# What update_2026.py and update_outfield.py need (the daily job installs only this; the Dash app's
 # requirements.txt is far larger). Checked on Python 3.8 and 3.13.
 pandas>=2.0,<2.4
 numpy>=1.24
 requests>=2.31
 python-dotenv>=1.0
+# update_outfield.py (Inchstone): places players whose listing gives no position
+scikit-learn>=1.3
