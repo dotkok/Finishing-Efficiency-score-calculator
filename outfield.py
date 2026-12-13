@@ -515,6 +515,7 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
         f"{len(goals)} goals, {len(keep)} moves kept, through {through}")
     return {"outfield": [head] + rows, "matches": recs,
             "goals": [dict(lead=sorted(int(x) for x in lead), total=len(goals))] + sorted(keep, key=lambda x: x["d"]),
+            "moved": {int(p): list(v) for p, v in moved.items()},
             "season": s, "table": d, "M": M}
 
 
@@ -549,6 +550,15 @@ def check(new: dict, previous: list | None = None) -> list:
         if x["s"][7] is None or all(v is None for v in x["s"][:6]):
             bad.append(f"{x['k']}: no scores")
             break
+    # a leading player's goals must all be there: the app counts them from these
+    if "moved" in new and new["goals"][:1] and new["goals"][0].get("lead"):
+        kept = defaultdict(int)
+        for g in new["goals"][1:]:
+            for p in {t[0] for t in g["e"]}:
+                kept[p] += 1
+        short = [p for p in new["goals"][0]["lead"] if kept[p] != sum(new["moved"].get(p, (0, 0, 0)))]
+        if short:
+            bad.append(f"{len(short)} leading players are missing goal moves (first: {short[0]})")
     have = {x["i"] for x in rows}
     extra = [g["i"] for g in new["matches"][1:] if g["i"] not in have]
     if extra:
