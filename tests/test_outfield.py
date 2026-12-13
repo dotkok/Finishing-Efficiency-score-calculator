@@ -190,6 +190,14 @@ def test_the_gate():
     assert any("gone" in b for b in outfield.check(good, prev))
     newer = _candidate(through="2026-12-09")["outfield"]
     assert any("older" in b for b in outfield.check(good, newer))
+    # every goal a leading player was in must be kept, however short the move
+    move = lambda *ps: dict(d="2026-11-01", e=[[p, "", 50, 50, "pass"] for p in ps])   # noqa: E731
+    ok = _candidate()
+    ok["goals"] = [dict(lead=[1], total=2), move(1, 2), move(3, 1, 4)]
+    ok["moved"] = {1: [1, 0, 1], 2: [0, 1, 0], 3: [1, 0, 0], 4: [0, 0, 1]}
+    assert outfield.check(ok) == []
+    ok["goals"].pop()
+    assert any("missing goal moves" in b for b in outfield.check(ok))
 
 
 def test_write_is_whole():
