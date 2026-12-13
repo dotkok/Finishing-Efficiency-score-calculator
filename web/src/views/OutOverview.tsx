@@ -36,9 +36,9 @@ const ends = (r: Ranked) => {
   return Math.min(m([0, 1]), m([2, 3, 4]));
 };
 
-export function OutOverview({ out, board, role, by, setBy, selected, onSelect, onPick, onCompare, onFinishing, search, spot, elsewhere, word, population }: {
+export function OutOverview({ out, board, role, by, setBy, selected, onSelect, onPick, onProfile, onCompare, onFinishing, search, spot, elsewhere, word, population }: {
   out: OutData; board: readonly Ranked[]; role: number; by: LensId; setBy: (l: LensId) => void;
-  selected: string | null; onSelect: (key: string | null) => void; onPick: (pid: number) => void;
+  selected: string | null; onSelect: (key: string | null) => void; onPick: (pid: number) => void; onProfile: (pid: number) => void;
   onCompare: (key: string) => void; onFinishing: (key: string) => void;
   search: string; spot: ReadonlySet<string> | null; elsewhere: { key: string; name: string; where: string; go: () => void }[]; word?: string; population: string;
 }) {
@@ -100,7 +100,7 @@ export function OutOverview({ out, board, role, by, setBy, selected, onSelect, o
         <div className="ov-goals">
           <ChartPlate id="goals" wide title={<>The goals behind the <em>goals</em></>} minH={520}
             guide="Every touch of the move that ended in a goal, attacking to the right. Gold is the player chosen. Play it, drag through it, or press a team-mate to follow theirs.">
-            {() => <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={(k) => onSelect(k)} onPick={onPick} />}
+            {() => <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={(k) => onSelect(k)} onPick={onPick} onProfile={onProfile} />}
           </ChartPlate>
         </div>
         {p && narrow && <Sheet label={`${p.name}, player profile`} onClose={() => onSelect(null)}>{panel}</Sheet>}

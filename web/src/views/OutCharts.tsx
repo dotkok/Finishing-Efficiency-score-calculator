@@ -216,9 +216,9 @@ function TwoEnds({ board, selected, onSelect }: Props) {
 }
 const SIG: Record<Exclude<LensId, 'fin'>, (p: Props) => ReactNode> = { all: TwoEnds, ball: FrontFoot, duel: Skill, pass: Better, crea: Owed, drib: Risk, chan: ManyOrGood };
 
-export function OutCharts({ out, board, role, by, population, selected, onSelect, onPick, renderPanel, search, setSearch, spot, ex, setEx }: {
+export function OutCharts({ out, board, role, by, population, selected, onSelect, onPick, onProfile, renderPanel, search, setSearch, spot, ex, setEx }: {
   out: OutData; board: readonly Ranked[]; role: number; by: Exclude<LensId, 'fin'>; population: string;
-  selected: string | null; onSelect: (key: string | null) => void; onPick: (pid: number) => void; renderPanel: (p: Ranked) => ReactNode;
+  selected: string | null; onSelect: (key: string | null) => void; onPick: (pid: number) => void; onProfile: (pid: number) => void; renderPanel: (p: Ranked) => ReactNode;
   search: string; setSearch: (s: string) => void; spot: ReadonlySet<string> | null; ex: string | null; setEx: (s: string | null) => void;
 }) {
   const sel = (k: string) => onSelect(k);
@@ -316,7 +316,7 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
             <h2 id="ch-goals-h" className="csec-h">The goals behind the <em>goals</em></h2>
             <div className="cgrid">
               <ChartPlate id="c-goals" wide title="Every touch of the move" guide="Gold is the player chosen. Play it, drag through it, or press a team-mate to follow theirs." minH={520}>
-                {() => <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={sel} onPick={onPick} />}
+                {() => <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={sel} onPick={onPick} onProfile={onProfile} />}
               </ChartPlate>
             </div>
           </section>

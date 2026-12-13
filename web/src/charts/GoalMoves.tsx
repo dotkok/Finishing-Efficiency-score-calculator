@@ -64,10 +64,12 @@ function read(t: Touch): string {
 }
 const dayText = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-export function GoalMoves({ out, role, board, selected, onSelect, onPick }: {
+export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProfile = onPick }: {
   out: OutData; role: number; board: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void;
   /** Follow anyone, whatever their position. */
   onPick: (pid: number) => void;
+  /** Open the profile of someone whose moves are not kept: their goals are counted, not drawn, so following them would show nothing new. */
+  onProfile?: (pid: number) => void;
 }) {
   const [data, setData] = useState<{ lead: Set<number>; total: number; goals: Goal[] } | null>(null);
   useEffect(() => {
@@ -117,7 +119,7 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick }: {
       {spot > 0 && <p className="hint">{p.name} also scored {spot === 1 ? 'a penalty' : `${spot} penalties`}, which {spot === 1 ? 'has' : 'have'} no move to show.</p>}
       <div className="gm-grid">
         <div>
-          {mode === 'one' && g ? <OneGoal key={`${pid}${g.d}${g.m}${g.s}`} g={g} pid={pid} out={out} onPick={onPick} />
+          {mode === 'one' && g ? <OneGoal key={`${pid}${g.d}${g.m}${g.s}`} g={g} pid={pid} out={out} lead={data.lead} onPick={onPick} onProfile={onProfile} />
             : <AllGoals goals={list} pid={pid} zone={zone} setZone={(z) => { setZone(z); setAt(0); }} onOpen={open} />}
         </div>
         <div className="gm-list" role="group" aria-label="Their goals" tabIndex={0}>
@@ -139,7 +141,11 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick }: {
   );
 }
 
-function OneGoal({ g, pid, out, onPick }: { g: Goal; pid: number; out: OutData; onPick: (pid: number) => void }) {
+function OneGoal({ g, pid, out, lead, onPick, onProfile }: {
+  g: Goal; pid: number; out: OutData; lead: Set<number>; onPick: (pid: number) => void; onProfile: (pid: number) => void;
+}) {
+  // a team-mate can be followed only if their own moves are kept; anyone else scored here opens their profile
+  const press = (who: number) => (who === pid || !out.byPid.has(who) ? null : lead.has(who) ? 'follow' : 'profile');
   const W = useMemo(() => ways(g.e), [g]);
   const S = useMemo(() => segs(g.e, W), [g, W]);
   const id = useId().replace(/:/g, '');
@@ -224,14 +230,15 @@ function OneGoal({ g, pid, out, onPick }: { g: Goal; pid: number; out: OutData; 
               {names.map((m) => <text key={m.k} className={g.e[m.k][0] === pid ? 'me' : undefined} x={m.x + (m.end ? -10 : 10)} y={m.y - 8} textAnchor={m.end ? 'end' : 'start'} aria-hidden="true">{g.e[m.k][1]}</text>)}
               {g.e.map((q, j) => (
                 <circle key={`h${j}`} className="hit" cx={px(q[2], w)} cy={py(q[3], w)} r={16}
-                  onPointerEnter={() => setHover(j)} onPointerDown={() => setHover(j)} onClick={() => { if (q[0] !== pid && out.byPid.has(q[0])) onPick(q[0]); }} />
+                  onPointerEnter={() => setHover(j)} onPointerDown={() => setHover(j)} onClick={() => { const how = press(q[0]); if (how === 'follow') onPick(q[0]); else if (how === 'profile') onProfile(q[0]); }} />
               ))}
             </svg>
             {hover !== null && (
               <Tip x={px(g.e[hover][2], w)} y={py(g.e[hover][3], w)} w={w}>
                 <p className="tip-name">{g.e[hover][1]}</p>
                 <p className="tip-nums num">{hover + 1} of {g.e.length} · {read(g.e[hover])}</p>
-                {g.e[hover][0] !== pid && out.byPid.has(g.e[hover][0]) && <p className="tip-sub">Press to follow their goals</p>}
+                {press(g.e[hover][0]) === 'follow' && <p className="tip-sub">Press to follow their goals</p>}
+                {press(g.e[hover][0]) === 'profile' && <p className="tip-sub">Their goals are counted, not drawn. Press to open their profile</p>}
               </Tip>
             )}
           </div>

@@ -10,9 +10,9 @@ import type { OutData } from '../out.ts';
 import { GoalMoves } from '../charts/GoalMoves.tsx';
 import { loadGoals } from '../out.ts';
 
-export function GoalsPage({ out, board, role, selected, onSelect, onPick, onCompare }: {
+export function GoalsPage({ out, board, role, selected, onSelect, onPick, onProfile, onCompare }: {
   out: OutData; board: readonly Ranked[]; role: number; selected: string | null;
-  onSelect: (k: string) => void; onPick: (pid: number) => void;
+  onSelect: (k: string) => void; onPick: (pid: number) => void; onProfile: (pid: number) => void;
   /** Open Compare with this player as A. */
   onCompare: (k: string) => void;
 }) {
@@ -40,7 +40,7 @@ export function GoalsPage({ out, board, role, selected, onSelect, onPick, onComp
       </section>
 
       <section className="plate pad gp-main" aria-label="The moves">
-        <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={onSelect} onPick={onPick} />
+        <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={onSelect} onPick={onPick} onProfile={onProfile} />
         {p && <p className="hint gp-more">Set {p.name} beside someone else: <button type="button" className="link" onClick={() => onCompare(p.key)}>open them in Compare</button>, where their goals sit side by side.</p>}
       </section>
       <p className="hint gp-foot">Penalties and own goals have no move, so they are left out. The feed keeps the last few touches of each move, so the longest moves are cut short at the start. Whole moves are drawn for the leading players in each position; everyone is counted in the numbers and in “Who builds them”.</p>

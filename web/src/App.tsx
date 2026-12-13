@@ -200,6 +200,13 @@ export function App() {
     const r = out?.byPid.get(pid);
     if (r) update({ p: r.key, filters: { role: r.role, ...(r.c.min < f.mins ? { mins: 450 } : {}) } });
   }, [out, update, f.mins]);
+  /** A player's profile: the Overview, with them open, from wherever they were pressed. */
+  const profilePid = useCallback((pid: number) => {
+    const r = out?.byPid.get(pid);
+    if (!r) return;
+    update({ view: 'overview', p: r.key, filters: { role: r.role, ...(r.c.min < f.mins ? { mins: 450 } : {}) } }, true);
+    window.scrollTo(0, 0);
+  }, [out, update, f.mins]);
   const elsewhere = useMemo(() => (q && out && outMode && q.length > 2 ? out.rows.filter((r) => r.role !== f.role && findsPlayer(q)({ name: r.name, squad: '', league: '' })).slice(0, 6)
     .map((r) => ({ key: r.key, name: r.name, where: out.roles[r.role].name, go: () => { setSearch(''); pickPid(r.pid); } })) : []), [q, out, outMode, f.role, pickPid]);
   // on a phone the board is below the fold and the keyboard covers it, so the
@@ -272,15 +279,15 @@ export function App() {
         {!isAbout && none && <NoSeason season={f.season} setSeason={(season) => update({ filters: { season }, p: null })} />}
         {!isAbout && !none && !error && !shownBoard && (outMode || (view !== 'calculator' && !shotsLeague)) && <p className="empty">Loading the season…</p>}
         {outMode && out && oboard && view === 'overview' && (
-          <OutOverview out={out} board={oboard} role={f.role} by={f.by} setBy={setBy} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid}
+          <OutOverview out={out} board={oboard} role={f.role} by={f.by} setBy={setBy} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid}
             onCompare={toCompare} onFinishing={toFinishing} search={search} spot={spot} elsewhere={elsewhere} word={word} population={opop} />
         )}
         {outMode && out && oboard && view === 'charts' && f.by !== 'fin' && (
-          <OutCharts out={out} board={oboard} role={f.role} by={f.by} population={opop} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid}
+          <OutCharts out={out} board={oboard} role={f.role} by={f.by} population={opop} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid}
             renderPanel={renderOut} search={search} setSearch={setSearch} spot={spot} ex={s.ex} setEx={(ex) => update({ ex })} />
         )}
         {outMode && out && oboard && view === 'goals' && (
-          <GoalsPage out={out} board={oboard} role={f.role} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onCompare={toCompare} />
+          <GoalsPage out={out} board={oboard} role={f.role} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid} onCompare={toCompare} />
         )}
         {view === 'goals' && f.season !== '2026' && (
           <section className="plate pad noseason">
