@@ -32,9 +32,13 @@ export function ScoreSwitch({ by, set, only }: { by: LensId; set: (l: LensId) =>
   );
 }
 
-export function OutBar({ filters, leagues, roles, set, search, setSearch, searchLabel, found, showLeagues = true, showScore = true, only }: {
+export interface Hit { key: string; name: string; where: string; go: () => void }
+
+export function OutBar({ filters, leagues, roles, set, search, setSearch, searchLabel, found, hits, showLeagues = true, showScore = true, only }: {
   filters: Filters; leagues: string[]; roles: readonly Role[]; set: (f: Partial<Filters>) => void;
   search: string; setSearch: (s: string) => void; searchLabel?: string; found?: number | null; showLeagues?: boolean; showScore?: boolean; only?: LensId[];
+  /** What the search finds, listed under the bar on a phone (the board itself is out of sight there). */
+  hits?: { list: Hit[]; more: number } | null;
 }) {
   const bar = useBarHeight();
   const toggle = (lg: string) => {
@@ -68,6 +72,18 @@ export function OutBar({ filters, leagues, roles, set, search, setSearch, search
           </div>
         )}
       </div>
+      {hits && (
+        <div className="wrap hits">
+          {hits.list.length ? (
+            <ul aria-label="Players found">
+              {hits.list.map((h) => (
+                <li key={h.key}><button type="button" onClick={h.go}><span>{h.name}</span><span className="why">{h.where}</span></button></li>
+              ))}
+            </ul>
+          ) : <p className="hint">Nobody called that, in any position.</p>}
+          {hits.more > 0 && <p className="hint">And {hits.more} more on the board below.</p>}
+        </div>
+      )}
       {showScore && <ScoreSwitch by={filters.by} set={(by) => set({ by })} only={only} />}
     </div>
   );

@@ -4,7 +4,7 @@
  * or lay a player's goals over each other and drag a box to keep the ones that
  * passed through it.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { Goal, OutData, Touch } from '../out.ts';
 import { loadGoals } from '../out.ts';
@@ -33,6 +33,27 @@ function ways(e: readonly Touch[]): Way[] {
   });
   return out;
 }
+type Sort = 'pass' | 'carry' | 'shot';
+interface Pt { x: number; y: number }
+/** One stretch of the ball's way: a pass bends a little, always to the same side, so it reads as a ball moving. */
+interface Seg { a: Way; b: Way; sort: Sort; c: Pt | null; k: number }
+const BEND = 0.13;
+// the bend is square to the pass on the pitch itself, whose sides are 105 m and 68 m
+const ctrl = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2 + (b.y - a.y) * (68 / 105) * BEND, y: (a.y + b.y) / 2 - (b.x - a.x) * (105 / 68) * BEND });
+const along = (s: Seg, f: number): Pt => (s.c
+  ? { x: (1 - f) ** 2 * s.a.x + 2 * (1 - f) * f * s.c.x + f * f * s.b.x, y: (1 - f) ** 2 * s.a.y + 2 * (1 - f) * f * s.c.y + f * f * s.b.y }
+  : { x: s.a.x + (s.b.x - s.a.x) * f, y: s.a.y + (s.b.y - s.a.y) * f });
+function segs(e: readonly Touch[], W: Way[] = ways(e)): Seg[] {
+  return W.slice(0, -1).map((q, j) => {
+    const z = W[j + 1];
+    const t = e[q.k];
+    const own = q.k === z.k;
+    const sort: Sort = own ? (t[4] === 'ball-movement' ? 'carry' : t[4] === 'goal' ? 'shot' : 'pass') : t[5] === undefined ? 'pass' : 'carry';
+    return { a: q, b: z, sort, c: sort === 'pass' && Math.hypot(z.x - q.x, z.y - q.y) > 2 ? ctrl(q, z) : null, k: q.k };
+  });
+}
+const dOf = (s: Seg, w: number, first = true) => `${first ? `M${px(s.a.x, w)} ${py(s.a.y, w)}` : ''}${s.c
+  ? ` Q${px(s.c.x, w)} ${py(s.c.y, w)} ${px(s.b.x, w)} ${py(s.b.y, w)}` : ` L${px(s.b.x, w)} ${py(s.b.y, w)}`}`;
 const metres = (x0: number, y0: number, x1: number, y1: number) => Math.hypot((x1 - x0) * 1.05, (y1 - y0) * 0.68);
 function read(t: Touch): string {
   const w = WORD[t[4]] ?? 'Touch';
@@ -74,6 +95,8 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick }: {
   if (!data) return <p className="hint">Loading the goals…</p>;
   if (!p) return <p className="hint">Nobody in this view has a move on record.</p>;
   const n = (k: Exclude<Kind, 'all'>) => mine.filter((x) => kindOf(x, pid) === k).length;
+  // every goal from open play has its move; what is left of their goals came from the spot
+  const spot = Math.max(0, Math.round(p.o?.c.gls ?? 0) - n('goal'));
   const open = (i: number) => {
     setAt(i);
     setMode('one');
@@ -91,6 +114,7 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick }: {
         <Segmented label="Show" value={mode} onChange={setMode} options={[{ value: 'one', label: 'One goal' }, { value: 'all', label: 'All together' }]} />
       </div>
       {asked && asked.key !== p.key && <p className="hint">Inchstone keeps whole moves for the leading players only, so here is {p.name}. Everyone is counted below.</p>}
+      {spot > 0 && <p className="hint">{p.name} also scored {spot === 1 ? 'a penalty' : `${spot} penalties`}, which {spot === 1 ? 'has' : 'have'} no move to show.</p>}
       <div className="gm-grid">
         <div>
           {mode === 'one' && g ? <OneGoal key={`${pid}${g.d}${g.m}${g.s}`} g={g} pid={pid} out={out} onPick={onPick} />
@@ -117,6 +141,8 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick }: {
 
 function OneGoal({ g, pid, out, onPick }: { g: Goal; pid: number; out: OutData; onPick: (pid: number) => void }) {
   const W = useMemo(() => ways(g.e), [g]);
+  const S = useMemo(() => segs(g.e, W), [g, W]);
+  const id = useId().replace(/:/g, '');
   const last = W.length - 1;
   const [t, setT] = useState(last);
   const [playing, setPlaying] = useState(false);
@@ -140,7 +166,8 @@ function OneGoal({ g, pid, out, onPick }: { g: Goal; pid: number; out: OutData; 
   }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
   const i = Math.min(last, Math.floor(t));
   const f = t - i;
-  const ball = i < last ? { x: W[i].x + (W[i + 1].x - W[i].x) * f, y: W[i].y + (W[i + 1].y - W[i].y) * f } : W[last];
+  const ball = i < last ? along(S[i], f) : W[last];
+  const scored = S[last - 1]?.sort === 'shot' && t >= last - 1e-6;
   const step = (d: number) => {
     setPlaying(false);
     setT((v) => Math.max(0, Math.min(last, d > 0 ? Math.floor(v + 1e-6) + 1 : Math.ceil(v - 1e-6) - 1)));
@@ -162,23 +189,34 @@ function OneGoal({ g, pid, out, onPick }: { g: Goal; pid: number; out: OutData; 
           <div className="fchart move">
             <svg width={w} height={fieldH(w)} role="img" aria-label={`${g.t} against ${g.o}, ${g.m} minutes: ${g.e.map((q) => `${q[1]}, ${read(q)}`).join('; ')}.`} onPointerLeave={() => setHover(null)}>
               <Field w={w} />
-              {W.slice(0, -1).map((q, j) => {
-                const z = W[j + 1];
-                const [x0, y0] = P(q);
-                const [x1, y1] = P(z);
-                const e = g.e[q.k];
-                const own = q.k === z.k;
-                const sort = own ? (e[4] === 'ball-movement' ? 'carry' : e[4] === 'goal' ? 'shot' : 'pass') : e[5] === undefined ? 'pass' : 'carry';
-                const cls = `${sort}${e[0] === pid ? ' me' : ''}`;
+              <defs>
+                {(['me', 'pass', 'shot'] as const).map((m) => (
+                  <marker key={m} id={`${id}${m}`} viewBox="0 0 10 10" refX={m === 'shot' ? 9 : 19} refY={5} markerWidth={m === 'pass' ? 8 : 10} markerHeight={m === 'pass' ? 8 : 10}
+                    markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 L3 5 Z" className={`arrow ${m}`} /></marker>
+                ))}
+              </defs>
+              {S.map((s, j) => {
+                const e = g.e[s.k];
+                const me = e[0] === pid;
+                const cls = `${s.sort}${me ? ' me' : ''}`;
                 const done = t >= j + 1;
                 const part = !done && t > j;
+                const d = dOf(s, w);
+                const [x0, y0] = P(s.a);
                 return (
                   <g key={j}>
-                    <line className={`${cls} next`} x1={x0} y1={y0} x2={x1} y2={y1} />
-                    {(done || part) && <line className={cls} x1={x0} y1={y0} x2={done ? x1 : px(ball.x, w)} y2={done ? y1 : py(ball.y, w)} />}
+                    <path className={`${cls} next`} d={d} />
+                    {done && <path className={cls} d={d} markerEnd={s.sort === 'carry' ? undefined : `url(#${id}${s.sort === 'shot' ? 'shot' : me ? 'me' : 'pass'})`} />}
+                    {part && (s.sort === 'carry' ? <line className={cls} x1={x0} y1={y0} x2={px(ball.x, w)} y2={py(ball.y, w)} />
+                      : <path className={cls} d={d} pathLength={1} strokeDasharray={`${t - j} 1`} />)}
                   </g>
                 );
               })}
+              {scored && (
+                <g className="burst" key={`${g.d}${g.m}${g.s}`} transform={`translate(${px(W[last].x, w)} ${py(W[last].y, w)})`} aria-hidden="true">
+                  <circle r={9} /><circle r={9} />
+                </g>
+              )}
               {g.e.map((q, j) => (
                 <circle key={j} className={`touch${q[0] === pid ? ' me' : ''}${W[i].k < j ? ' next' : ''}${hover === j ? ' on' : ''}`} cx={px(q[2], w)} cy={py(q[3], w)} r={hover === j ? 8 : 6} />
               ))}
@@ -210,15 +248,23 @@ function OneGoal({ g, pid, out, onPick }: { g: Goal; pid: number; out: OutData; 
   );
 }
 
-function AllGoals(p: { goals: readonly Goal[]; pid: number; zone: Zone | null; setZone: (z: Zone | null) => void; onOpen: (i: number) => void }) {
+type AllProps = { goals: readonly Goal[]; pid: number; zone: Zone | null; setZone: (z: Zone | null) => void; onOpen: (i: number) => void; tone?: 'a' | 'b'; open?: string };
+function AllGoals(p: AllProps) {
   return <Measure>{(w) => <AllPitch w={w} {...p} />}</Measure>;
 }
-function AllPitch({ w, goals, pid, zone, setZone, onOpen }: { w: number; goals: readonly Goal[]; pid: number; zone: Zone | null; setZone: (z: Zone | null) => void; onOpen: (i: number) => void }) {
+function AllPitch({ w, goals, pid, zone, setZone, onOpen, tone = 'a', open = 'watch it' }: AllProps & { w: number }) {
   const h = fieldH(w);
   const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const B = useBox(svg, (b) => setZone([(b[0] / w) * 100, (b[2] / w) * 100, 100 - (b[3] / h) * 100, 100 - (b[1] / h) * 100]));
-  const paths = useMemo(() => goals.map((g) => ways(g.e).map((q) => [px(q.x, w), py(q.y, w)] as const)), [goals, w]);
+  const id = useId().replace(/:/g, '');
+  // each goal's way, bent like the passes in one goal, and sampled along the bends for pointing at
+  const lines = useMemo(() => goals.map((g) => {
+    const S = segs(g.e);
+    const pts = S.flatMap((s, j) => [0, 0.25, 0.5, 0.75, ...(j === S.length - 1 ? [1] : [])].map((f) => along(s, f))).map((q) => [px(q.x, w), py(q.y, w)] as const);
+    return { d: S.map((s, j) => dOf(s, w, j === 0)).join(''), pts };
+  }), [goals, w]);
+  const paths = lines.map((l) => l.pts);
   const near = (e: React.PointerEvent | React.MouseEvent): number | null => {
     const [x, y] = B.at(e);
     let best = -1;
@@ -251,8 +297,15 @@ function AllPitch({ w, goals, pid, zone, setZone, onOpen }: { w: number; goals: 
           else if (zone) setZone(null);
         }}>
         <Field w={w} />
-        {paths.map((ps, i) => <polyline key={i} className={hover === i ? 'on' : hover !== null ? 'dim' : undefined} points={ps.map((p) => p.join(',')).join(' ')} />)}
-        {goals.map((x, i) => x.e.filter((t) => t[0] === pid).map((t, k) => <circle key={`${i}-${k}`} className={`touch me${hover !== null && hover !== i ? ' next' : ''}`} cx={px(t[2], w)} cy={py(t[3], w)} r={4} />))}
+        <defs>
+          {lines.map((l, i) => {
+            const [a, b] = [l.pts[0], l.pts[l.pts.length - 1]];
+            return <linearGradient key={i} id={`${id}g${i}`} gradientUnits="userSpaceOnUse" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]}><stop offset="0" className="gs0" /><stop offset="1" className="gs1" /></linearGradient>;
+          })}
+        </defs>
+        {lines.map((l, i) => <path key={i} className={hover === i ? 'way on' : hover !== null ? 'way dim' : 'way'} d={l.d} stroke={`url(#${id}g${i})`} />)}
+        {lines.map((l, i) => { const e = l.pts[l.pts.length - 1]; return <circle key={`e${i}`} className={`end${hover === i ? ' on' : hover !== null ? ' dim' : ''}`} cx={e[0]} cy={e[1]} r={2.5} />; })}
+        {goals.map((x, i) => x.e.filter((t) => t[0] === pid).map((t, k) => <circle key={`${i}-${k}`} className={`touch me${tone === 'b' ? ' tb' : ''}${hover !== null && hover !== i ? ' next' : ''}`} cx={px(t[2], w)} cy={py(t[3], w)} r={4} />))}
         {zone && !B.box && <rect className="zoombox" x={px(zone[0], w)} y={py(zone[3], w)} width={px(zone[1] - zone[0], w)} height={py(zone[2], w) - py(zone[3], w)} />}
         {B.box && <rect className="zoombox" x={B.box[0]} y={B.box[1]} width={B.box[2] - B.box[0]} height={B.box[3] - B.box[1]} />}
       </svg>
@@ -260,10 +313,43 @@ function AllPitch({ w, goals, pid, zone, setZone, onOpen }: { w: number; goals: 
         <Tip x={paths[hover!][0][0]} y={paths[hover!][0][1]} w={w}>
           <p className="tip-name">Against {g.o}, {g.m}′</p>
           <p className="tip-nums num">{KIND[kindOf(g, pid)]} · {g.e.length} touches</p>
-          <p className="tip-sub">Press to watch it</p>
+          <p className="tip-sub">Press to {open}</p>
         </Tip>
       )}
-      <p className="hint">{zone ? <>{goals.length} of their goals passed through there. <button type="button" className="link" onClick={() => setZone(null)}>Show them all</button></> : 'Gold dots are their own touches. Point at a line to pick out one goal; drag a box to keep the ones that passed through it.'}</p>
+      <p className="hint">{zone ? <>{goals.length} of their goals passed through there. <button type="button" className="link" onClick={() => setZone(null)}>Show them all</button></> : `${tone === 'b' ? 'The dots' : 'Gold dots'} are their own touches. Point at a line to pick out one goal; drag a box to keep the ones that passed through it.`}</p>
+    </div>
+  );
+}
+
+/**
+ * One player's goals laid over each other, for Compare: what they had a hand
+ * in, counted for everyone, drawn where the moves are kept.
+ */
+export function GoalsSide({ r, tone, onOpen }: { r: Ranked; tone: 'a' | 'b'; onOpen: () => void }) {
+  const [data, setData] = useState<{ lead: Set<number>; goals: Goal[] } | null>(null);
+  useEffect(() => {
+    loadGoals().then(setData, () => setData({ lead: new Set(), goals: [] }));
+  }, []);
+  const pid = r.o!.pid;
+  const c = r.o!.c;
+  const [zone, setZone] = useState<Zone | null>(null);
+  const mine = useMemo(() => (data?.goals ?? []).filter((g) => g.e.some((t) => t[0] === pid)), [data, pid]);
+  const list = useMemo(() => (zone ? mine.filter((g) => ways(g.e).some((w) => inZone(zone, w.x, w.y))) : mine), [mine, zone]);
+  useEffect(() => setZone(null), [pid]);
+  const total = c.gm + c.ga + c.gs;
+  return (
+    <div className="gm-side">
+      <p className="cmp-who"><i className={`k-${tone}`} />{r.name}</p>
+      <dl className="gm-side-n">
+        {ROWS.map((q) => <div key={q.k}><dt>{q.name}</dt><dd className="num">{c[q.k]}</dd></div>)}
+      </dl>
+      <span className="stack gm-side-bar" role="img" aria-label={`${total} goals with a hand in them: ${c.gm} in the move, ${c.ga} assisted, ${c.gs} scored`}>
+        {ROWS.map((q) => <i key={q.k} style={{ width: `${(c[q.k] / Math.max(1, total)) * 100}%`, background: q.fill }} />)}
+      </span>
+      {!data ? <p className="hint">Loading the goals…</p>
+        : data.lead.has(pid) && mine.length ? <AllGoals goals={list} pid={pid} zone={zone} setZone={setZone} onOpen={onOpen} tone={tone} open="watch their goals" />
+        : <p className="hint gm-side-none">Whole moves are drawn for the leading players in each position, so {r.name}’s are counted above and not drawn.</p>}
+      <button type="button" className="pill" onClick={onOpen}>Watch {r.name}’s goals</button>
     </div>
   );
 }

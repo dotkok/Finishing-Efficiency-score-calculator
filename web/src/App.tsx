@@ -42,6 +42,7 @@ import { OutPanel } from './ui/OutPanel.tsx';
 import { OutOverview } from './views/OutOverview.tsx';
 import { OutCharts } from './views/OutCharts.tsx';
 import { OutCompare } from './views/OutCompare.tsx';
+import { GoalsPage } from './views/GoalsPage.tsx';
 import { Mix } from './views/Mix.tsx';
 import { AboutPage } from './views/AboutPage.tsx';
 import { Stamp, useCountInches, usePresses, WORDS } from './eggs.tsx';
@@ -55,7 +56,7 @@ const Charts = lazy(() => import('./views/Charts.tsx').then((m) => ({ default: m
 const Shots = lazy(() => import('./views/Shots.tsx').then((m) => ({ default: m.Shots })));
 
 const TITLES: Record<View, string> = {
-  overview: 'Overview', finishing: 'Finishing', charts: 'Charts', shots: 'Shots', compare: 'Compare', leagues: 'Leagues', calculator: 'Calculator', about: 'About',
+  overview: 'Overview', finishing: 'Finishing', charts: 'Charts', shots: 'Shots', goals: 'Goals', compare: 'Compare', leagues: 'Leagues', calculator: 'Calculator', about: 'About',
 };
 
 /** The calculator mixes the overall score, or works FES out. */
@@ -83,7 +84,7 @@ export function App() {
   const isAbout = view === 'about';
   const mark = usePresses();
   useCountInches();
-  const outMode = !isAbout && f.season === '2026' && view !== 'finishing' && view !== 'shots' && (view === 'overview' || f.by !== 'fin');
+  const outMode = !isAbout && f.season === '2026' && view !== 'finishing' && view !== 'shots' && (view === 'overview' || view === 'goals' || f.by !== 'fin');
   const [out, setOut] = useState<OutData | null>(null);
   useEffect(() => {
     if ((f.season === '2026' || isAbout) && !out) loadOut().then((d) => startTransition(() => setOut(d)), (e: unknown) => setError(String(e)));
@@ -201,8 +202,28 @@ export function App() {
   }, [out, update, f.mins]);
   const elsewhere = useMemo(() => (q && out && outMode && q.length > 2 ? out.rows.filter((r) => r.role !== f.role && findsPlayer(q)({ name: r.name, squad: '', league: '' })).slice(0, 6)
     .map((r) => ({ key: r.key, name: r.name, where: out.roles[r.role].name, go: () => { setSearch(''); pickPid(r.pid); } })) : []), [q, out, outMode, f.role, pickPid]);
+  // on a phone the board is below the fold and the keyboard covers it, so the
+  // bar lists the matches itself, from every position (ui/OutBar.tsx)
+  const hits = useMemo(() => {
+    if (!q || q.length < 2 || !outMode || !oboard || !out) return null;
+    const close = () => { setSearch(''); (document.activeElement as HTMLElement | null)?.blur(); };
+    const here = oboard.filter(findsPlayer(q));
+    const list = [
+      ...here.slice(0, 6).map((r) => ({ key: r.key, name: r.name, where: r.squad, go: () => { close(); update({ p: r.key }); } })),
+      ...elsewhere.map((e) => ({ key: e.key, name: e.name, where: e.where, go: () => { close(); e.go(); } })),
+    ].slice(0, 8);
+    return { list, more: Math.max(0, here.length - 6) };
+  }, [q, outMode, oboard, out, elsewhere, update]);
   const toShots = useCallback((k: string) => update({ view: 'shots', p: k, k: 'player' }, true), [update]);
   const toCompare = useCallback((k: string) => update({ view: 'compare', a: k, b: null }, true), [update]);
+  /** About's "Open …": the page, with the players and the position that were on show there. */
+  const openWith = useCallback((v: View, w: { a: string; b: string; role: number }) => {
+    const r = out?.byKey.get(w.a);
+    if (v === 'finishing') update({ view: v, p: w.a, filters: { season: '2026', pos: 'FMD', floor: 0 } }, true);
+    else update({ view: v, p: w.a, ...(v === 'compare' ? { a: w.a, b: w.b } : {}),
+      filters: { season: '2026', role: w.role, by: 'all', ...(r && r.c.min < f.mins ? { mins: 450 } : {}) } }, true);
+    window.scrollTo(0, 0);
+  }, [out, update, f.mins]);
   const renderPanel = (p: Ranked): ReactNode => board && (
     <PlayerPanel p={p} board={board} population={populationLabel(f)} meta={live ? meta : null}
       mover={movers.has(p.key)} onSelect={(k) => update({ p: k })} onClose={() => update({ p: null })}
@@ -232,7 +253,7 @@ export function App() {
         mode={mode} setMode={setMode} absent={absent} lit={mark.lit} press={mark.press} />
       {showFilters && outMode && out && (
         <OutBar filters={f} leagues={oleagues} roles={out.roles} set={setFilters} search={search} setSearch={setSearch}
-          searchLabel={searchLabel} found={spot ? spot.size : null} showLeagues={view !== 'leagues'} only={view === 'calculator' ? CALC : undefined} />
+          searchLabel={searchLabel} found={spot ? spot.size : null} hits={hits} showLeagues={view !== 'leagues'} showScore={view !== 'goals'} only={view === 'calculator' ? CALC : undefined} />
       )}
       {showFilters && !outMode && (view !== 'calculator' || scoreSwitch) && (
         <FilterBar under={scoreSwitch ? <ScoreSwitch by={f.by} set={setBy} only={view === 'calculator' ? CALC : undefined} /> : null} bare={view === 'calculator'} filters={f} leagues={leagues} set={setFilters} search={search} setSearch={setSearch}
@@ -245,8 +266,8 @@ export function App() {
         <Suspense fallback={<p className="empty">Loading…</p>}>
         <h1 className="sr">Inchstone: {TITLES[view]}</h1>
         {error && <p className="empty">Could not load the data: {error}</p>}
-        {isAbout && out && <AboutPage out={out} role={f.role} go={(v) => go(v)} onFes={() => setAbout(true)}
-          onGoals={() => { update({ view: 'overview', filters: { season: '2026' } }, true); setTimeout(() => document.getElementById('goals')?.scrollIntoView({ block: 'start' }), 500); }} />}
+        {isAbout && out && <AboutPage out={out} role={f.role} go={(v) => go(v)} open={openWith} onFes={() => setAbout(true)}
+          onGoals={() => { update({ view: 'goals', filters: { season: '2026' } }, true); window.scrollTo(0, 0); }} />}
         {isAbout && !out && !error && <p className="empty">Loading…</p>}
         {!isAbout && none && <NoSeason season={f.season} setSeason={(season) => update({ filters: { season }, p: null })} />}
         {!isAbout && !none && !error && !shownBoard && (outMode || (view !== 'calculator' && !shotsLeague)) && <p className="empty">Loading the season…</p>}
@@ -258,8 +279,19 @@ export function App() {
           <OutCharts out={out} board={oboard} role={f.role} by={f.by} population={opop} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid}
             renderPanel={renderOut} search={search} setSearch={setSearch} spot={spot} ex={s.ex} setEx={(ex) => update({ ex })} />
         )}
+        {outMode && out && oboard && view === 'goals' && (
+          <GoalsPage out={out} board={oboard} role={f.role} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onCompare={toCompare} />
+        )}
+        {view === 'goals' && f.season !== '2026' && (
+          <section className="plate pad noseason">
+            <h2>The goals behind the goals are drawn for <em>2026/27</em></h2>
+            <p>Only this season’s feed keeps the moves before each goal.</p>
+            <button type="button" className="pill solid" onClick={() => update({ filters: { season: '2026' } })}>Open 2026/27</button>
+          </section>
+        )}
         {outMode && out && oboard && view === 'compare' && (
-          <OutCompare out={out} board={oboard} role={f.role} by={f.by} population={opop} a={s.a} b={s.b} setAB={(a, b) => update({ a, b })} />
+          <OutCompare out={out} board={oboard} role={f.role} by={f.by} population={opop} a={s.a} b={s.b} setAB={(a, b) => update({ a, b })}
+            toGoals={(k) => { update({ view: 'goals', p: k }, true); window.scrollTo(0, 0); }} />
         )}
         {outMode && out && oall && view === 'leagues' && (
           <Leagues board={oall} population={`${out.roles[f.role].name}, at least ${f.mins} minutes`} metric={s.m} setMetric={(m) => update({ m })}

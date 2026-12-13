@@ -12,6 +12,7 @@ import type { Game, LensId, OutData } from '../out.ts';
 import { lensOf, outMeasure, SKILLS } from '../out.ts';
 import type { Line } from '../charts/Duel.tsx';
 import { DuelBars, DuelTable, FieldStrips, linesFor } from '../charts/Duel.tsx';
+import { GoalsSide } from '../charts/GoalMoves.tsx';
 import { Measure, median } from '../charts/kit.tsx';
 import { setHot } from '../charts/link.ts';
 import { MatchSpots } from '../charts/field.tsx';
@@ -52,9 +53,11 @@ function rivals(board: readonly Ranked[], A: Ranked, B: Ranked): { r: Ranked; wh
   return out.slice(0, 5);
 }
 
-export function OutCompare({ out, board, role, by, population, a, b, setAB }: {
+export function OutCompare({ out, board, role, by, population, a, b, setAB, toGoals }: {
   out: OutData; board: readonly Ranked[]; role: number; by: LensId; population: string;
   a: string | null; b: string | null; setAB: (a: string | null, b: string | null) => void;
+  /** The Goals page, with this player's moves. */
+  toGoals: (k: string) => void;
 }) {
   const A = board.find((r) => r.key === a) ?? board[0] ?? null;
   const B = board.find((r) => r.key === b && r.key !== A?.key) ?? board.find((r) => r.key !== A?.key) ?? null;
@@ -199,6 +202,18 @@ export function OutCompare({ out, board, role, by, population, a, b, setAB }: {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="plate pad" aria-labelledby="cmp-g">
+        <header className="cplate-head">
+          <div className="cplate-text">
+            <h3 id="cmp-g" className="ctitle">The goals behind <em>their goals</em></h3>
+            <p className="cguide">Every goal each had a hand in, attacking to the right: in the move, the assist, or the goal itself. Point at a line to read it, or drag a box to keep the ones that passed through it.</p>
+          </div>
+        </header>
+        <div className="cmp-maps gm-sides">
+          {([[A, 'a'], [B, 'b']] as const).map(([r, tone]) => <GoalsSide key={tone} r={r} tone={tone} onOpen={() => toGoals(r.key)} />)}
+        </div>
       </section>
     </div>
   );

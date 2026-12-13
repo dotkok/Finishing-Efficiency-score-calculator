@@ -17,8 +17,8 @@ import type { Filters, PosKey, SeasonId } from './model.ts';
 import { DEFAULT_FLOOR, FLOORS, isEurope, isEuropean, isLive, MINUTES } from './model.ts';
 import type { LensId } from './out.ts';
 
-export type View = 'overview' | 'finishing' | 'charts' | 'shots' | 'compare' | 'leagues' | 'calculator' | 'about';
-export const VIEWS: View[] = ['overview', 'finishing', 'charts', 'shots', 'compare', 'leagues', 'calculator', 'about'];
+export type View = 'overview' | 'finishing' | 'charts' | 'shots' | 'goals' | 'compare' | 'leagues' | 'calculator' | 'about';
+export const VIEWS: View[] = ['overview', 'finishing', 'charts', 'shots', 'goals', 'compare', 'leagues', 'calculator', 'about'];
 export type ShotsMode = 'player' | 'league';
 
 export interface AppState {
@@ -88,7 +88,7 @@ export function serialize(s: AppState): string {
     if (f.by !== DEFAULTS.by) q.set('by', f.by);
     if (f.mins !== DEFAULTS.mins) q.set('om', String(f.mins));
   }
-  if ((s.view === 'overview' || s.view === 'finishing' || s.view === 'charts' || s.view === 'shots') && s.p) q.set('p', s.p);
+  if ((s.view === 'overview' || s.view === 'finishing' || s.view === 'charts' || s.view === 'shots' || s.view === 'goals') && s.p) q.set('p', s.p);
   if (s.view === 'shots' && s.k === 'league') q.set('k', 'league');
   if (s.view === 'charts' && s.ex) q.set('ex', s.ex);
   if (s.view === 'compare') {

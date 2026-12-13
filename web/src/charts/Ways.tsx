@@ -189,7 +189,10 @@ function Figure({ w, board, way, a, b, games, label, onSelect }: {
   );
 }
 
-export function Ways({ out, go }: { out: OutData; go: (v: View) => void }) {
+/** Where "Open …" takes you, with the players and the position on show. */
+export type OpenWith = (v: View, who: { a: string; b: string; role: number }) => void;
+
+export function Ways({ out, go }: { out: OutData; go: OpenWith }) {
   const [role, setRole] = useState(3);
   const [way, setWay] = useState<Way>('job');
   const [who, setWho] = useState<string | null>(null);
@@ -243,7 +246,7 @@ export function Ways({ out, go }: { out: OutData; go: (v: View) => void }) {
         <Measure>{(w) => <Figure w={w} board={board} way={way} a={a} b={b} games={games} label={say} onSelect={setWho} />}</Measure>
         <div className="ways-foot">
           <p className="stone-say" aria-live="polite">{say}</p>
-          <button type="button" className="pill" onClick={() => go(W.go)}>Open {W.open}</button>
+          <button type="button" className="pill" onClick={() => go(W.go, { a: a.key, b: b.key, role })}>Open {W.open}</button>
         </div>
       </div>
     </div>

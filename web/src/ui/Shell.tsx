@@ -29,13 +29,14 @@ const VIEWS: { id: View; label: string; tab: string }[] = [
   { id: 'finishing', label: 'Finishing', tab: 'Finish' },
   { id: 'charts', label: 'Charts', tab: 'Charts' },
   { id: 'shots', label: 'Shots', tab: 'Shots' },
+  { id: 'goals', label: 'Goals', tab: 'Goals' },
   { id: 'compare', label: 'Compare', tab: 'Compare' },
   { id: 'leagues', label: 'Leagues', tab: 'Leagues' },
   { id: 'calculator', label: 'Calculator', tab: 'Mix' },
 ];
 /** A view a season can't show: 2015/16 has no totals to calculate from; an unpublished season has no data. */
 export const viewOff = (v: View, season: Filters['season'], empty = false) =>
-  v !== 'about' && ((v === 'overview' && season !== '2026') || (season === '2015' && v === 'calculator') || (empty && v !== 'finishing'));
+  v !== 'about' && (((v === 'overview' || v === 'goals') && season !== '2026') || (season === '2015' && v === 'calculator') || (empty && v !== 'finishing'));
 
 export function Header({ view, filters, go, setSeason, mode, setMode, absent, lit, press }: {
   view: View; filters: Filters; go: (v: View) => void; setSeason: (s: Filters['season']) => void;
@@ -51,7 +52,7 @@ export function Header({ view, filters, go, setSeason, mode, setMode, absent, li
   return (
     <header className="top">
       <div className="wrap top-row">
-        <a className="back" href={CASE_STUDY} aria-label="Back to the case study on the portfolio"><Dagger /></a>
+        <a className="back" href={CASE_STUDY} aria-label="Back to the case study on the portfolio" title="Back to the case study"><Dagger /></a>
         <a className="brand" href="#/" aria-label="Inchstone: overview" onClick={(e) => { e.preventDefault(); press(); if (view !== 'overview') go('overview'); else window.scrollTo(0, 0); }}>
           <Seal lit={lit} /><span className="wm">Inch<em>stone</em></span>
         </a>
@@ -82,8 +83,52 @@ export function Header({ view, filters, go, setSeason, mode, setMode, absent, li
   );
 }
 
+/**
+ * A phone's browser moves its own toolbars about as you scroll, and on some
+ * (Safari's floating bar) a bar fixed to the bottom of the page ends up under
+ * them or off the screen. This keeps ours on the bottom edge of what can
+ * actually be seen, and out of the way while the keyboard is up.
+ */
+function useVisibleBottom(bar: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = bar.current;
+    if (!vv || !el) return;
+    let frame = 0;
+    let settle = 0;
+    const place = () => {
+      frame = 0;
+      if (vv.scale > 1.05) return; // pinch-zoomed: leave it where the page put it
+      const gap = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      el.style.setProperty('--vv-gap', `${Math.round(gap)}px`);
+      el.toggleAttribute('data-keyboard', gap > 140);
+    };
+    // and once more when things have settled: mid-resize the two heights can
+    // disagree for a frame, and a bar placed then would stay there
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(place);
+      clearTimeout(settle);
+      settle = window.setTimeout(place, 300);
+    };
+    place();
+    vv.addEventListener('resize', soon);
+    vv.addEventListener('scroll', soon);
+    window.addEventListener('scroll', soon, { passive: true });
+    window.addEventListener('resize', soon);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(settle);
+      vv.removeEventListener('resize', soon);
+      vv.removeEventListener('scroll', soon);
+      window.removeEventListener('scroll', soon);
+      window.removeEventListener('resize', soon);
+    };
+  }, [bar]);
+}
+
 export function TabBar({ view, go, season, empty }: { view: View; go: (v: View) => void; season: Filters['season']; empty: boolean }) {
   const bar = useRef<HTMLElement>(null);
+  useVisibleBottom(bar);
   // a narrow phone shows seven of the eight: bring the one being read into view
   useEffect(() => {
     const [b, a] = [bar.current, bar.current?.querySelector<HTMLElement>('[aria-current]')];

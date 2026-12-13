@@ -6,9 +6,13 @@
 import { useMemo, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { LensId, OutData } from '../out.ts';
-import { PART_NAMES, PART_W, rankOut, SKILLS } from '../out.ts';
+import { rankOut, SKILLS } from '../out.ts';
+import { Recipe } from './Recipe.tsx';
+import type { Entry, Where } from './Written.tsx';
+import { light, usePublished, Written } from './Written.tsx';
 import { Seal } from '../components/Seal.tsx';
 import { SeasonStone } from '../charts/Stone.tsx';
+import type { OpenWith } from '../charts/Ways.tsx';
 import { Ways } from '../charts/Ways.tsx';
 import { Everyone, TwoNames } from '../charts/Names.tsx';
 import type { View } from '../state.ts';
@@ -27,9 +31,19 @@ const SHOWS: [string, number[]][] = [
 ];
 
 /** What a position's overall is made of, drawn as the stone: a layer for each score, as deep as it counts. */
-function Made({ out, role, setRole, onFes }: { out: OutData; role: number; setRole: (r: number) => void; onFes: () => void }) {
+function Made({ out, role, setRole, onFes, open, setOpen, live }: {
+  out: OutData; role: number; setRole: (r: number) => void; onFes: () => void;
+  /** the score being worked through: the one that counts most for the position, until another is pressed */
+  open: LensId | null; setOpen: (l: LensId) => void; live: Entry[];
+}) {
   const [on, setOn] = useState<LensId | null>(null);
   const R = out.roles[role];
+  const top = SKILLS.reduce((a, b) => (R.w[b.i] > R.w[a.i] ? b : a));
+  const shown = SKILLS.find((l) => l.id === open) ?? top;
+  const pick = (id: LensId) => {
+    setOpen(id);
+    requestAnimationFrame(() => document.getElementById('recipe')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' }));
+  };
   const rows = [...SKILLS].reverse();
   const H = 340;
   let y = H;
@@ -46,7 +60,7 @@ function Made({ out, role, setRole, onFes }: { out: OutData; role: number; setRo
           {layers.map(({ l, y: top, h }, k) => {
             const e = (n: number) => (((k * 5 + n * 3) % 7) - 3) * 1.3;
             return (
-              <g key={l.id} className={`layer${on === l.id ? ' on' : ''}`} style={{ '--k': k } as React.CSSProperties} onPointerEnter={() => setOn(l.id)} onPointerLeave={() => setOn(null)}>
+              <g key={l.id} className={`layer${on === l.id || shown.id === l.id ? ' on' : ''}`} style={{ '--k': k } as React.CSSProperties} onPointerEnter={() => setOn(l.id)} onPointerLeave={() => setOn(null)} onClick={() => pick(l.id)}>
                 <path d={`M${e(1)} ${top + 1} L${240 + e(2)} ${top + 1} L${240 + e(3)} ${top + h - 1} L${e(4)} ${top + h - 1} Z`} />
                 {h > 22 && <text x={120} y={top + h / 2 + 5} textAnchor="middle">{l.name}</text>}
               </g>
@@ -55,13 +69,19 @@ function Made({ out, role, setRole, onFes }: { out: OutData; role: number; setRo
         </svg>
         <dl className="made-list">
           {rows.map((l) => (
-            <div key={l.id} className={on === l.id ? 'on' : undefined} onPointerEnter={() => setOn(l.id)} onPointerLeave={() => setOn(null)}>
-              <dt>{l.name}<span className="num">{R.w[l.i] ? `${Math.round(R.w[l.i] * 100)}%` : 'shown, not counted'}</span></dt>
-              <dd>{l.id === 'fin' ? <>The Finishing Efficiency Score, as it has always been. <button type="button" className="link" onClick={onFes}>How it is made</button></>
-                : <>{l.what[0].toUpperCase() + l.what.slice(1)}: {PART_NAMES[l.i].map((p, k) => `${p.toLowerCase()} ×${PART_W[l.i][k]}`).join(', ')}.</>}</dd>
+            <div key={l.id} className={[on === l.id ? 'on' : '', shown.id === l.id ? 'open' : ''].join(' ').trim() || undefined} onPointerEnter={() => setOn(l.id)} onPointerLeave={() => setOn(null)}>
+              <dt><button type="button" aria-pressed={shown.id === l.id} aria-controls="recipe" onClick={() => pick(l.id)}>{l.name}<span className="made-how" aria-hidden="true">{shown.id === l.id ? 'below ↓' : 'see how'}</span></button>
+                <span className="num">{R.w[l.i] ? `${Math.round(R.w[l.i] * 100)}%` : 'shown, not counted'}</span></dt>
+              <dd>{l.what[0].toUpperCase() + l.what.slice(1)}.</dd>
             </div>
           ))}
         </dl>
+      </div>
+      <div id="recipe" className="recipe-wrap">
+        <Recipe key={`${role}-${shown.id}`} out={out} role={role} l={shown} weight={R.w[shown.i]} onFes={onFes} />
+        {live.filter((e) => e.where.at === 'made' && e.where.role === role && e.where.lens === shown.id).map((e) => (
+          <p key={e.slug} className="hint written-why">Why it is weighed this way, in the journal: <a href={`/journal/${e.slug}/`}>{e.title}</a></p>
+        ))}
       </div>
     </>
   );
@@ -91,8 +111,20 @@ const HOLDS: [string, string][] = [
   ['It says what it cannot see.', 'There is no record here of runs off the ball, of pressing, or of where a tackle was made. A player built on those is better than their score.'],
 ];
 
-export function AboutPage({ out, role, go, onFes, onGoals }: { out: OutData; role: number; go: (v: View) => void; onFes: () => void; onGoals: () => void }) {
+export function AboutPage({ out, role, go, open, onFes, onGoals }: { out: OutData; role: number; go: (v: View) => void; open: OpenWith; onFes: () => void; onGoals: () => void }) {
   const [r, setR] = useState(role);
+  const [lens, setLens] = useState<LensId | null>(null);
+  const live = usePublished();
+  const show = (w: Where) => {
+    if (w.at === 'made') {
+      setR(w.role);
+      setLens(w.lens);
+      requestAnimationFrame(() => requestAnimationFrame(() => light(document.getElementById('recipe'))));
+    } else if (w.at === 'hold') light(document.querySelectorAll('.holds > li')[w.i] ?? null);
+    else if (w.at === 'began') light(document.getElementById('ab-began')?.parentElement ?? null);
+    else if (w.at === 'names') light(document.querySelector('.abt-names'));
+    else light(document.querySelector('.abt-mark'));
+  };
   const fes = useMemo(() => rankOut(out, { role: 3, by: 'fin', leagues: [], mins: 450 }).slice(0, 5), [out]);
   const guess = out.rows.filter((x) => x.guess).length;
   return (
@@ -138,20 +170,23 @@ export function AboutPage({ out, role, go, onFes, onGoals }: { out: OutData; rol
           <h2 id="ab-ways">Five ways to <em>compare</em></h2>
           <p>A number on its own says nothing. Every page here sets a player beside something, and these are the five things it sets them beside. Every dot is a player.</p>
         </div>
-        <Ways out={out} go={go} />
+        <Ways out={out} go={open} />
       </section>
 
       <section aria-labelledby="ab-holds">
         <h2 id="ab-holds">What it <em>holds to</em></h2>
-        <ol className="holds">{HOLDS.map(([a, b]) => <li key={a}><h3>{a}</h3><p>{b}</p></li>)}</ol>
+        <ol className="holds">{HOLDS.map(([a, b], i) => {
+          const e = live.find((x) => x.where.at === 'hold' && x.where.i === i);
+          return <li key={a}><h3>{a}</h3><p>{b}</p>{e && <p className="written-why">Written up: <a href={`/journal/${e.slug}/`}>{e.title}</a></p>}</li>;
+        })}</ol>
       </section>
 
       <section aria-labelledby="ab-made">
         <div className="abt-head">
           <h2 id="ab-made">What a score is <em>made of</em></h2>
-          <p>Seven scores, from a player’s own goal to the other one. Each runs from 0 to 10. The overall is those seven laid on top of each other, each as deep as it counts for the position.</p>
+          <p>Seven scores, from a player’s own goal to the other one. Each runs from 0 to 10. The overall is those seven laid on top of each other, each as deep as it counts for the position. Press a score to see what it is made from, worked through on a real player.</p>
         </div>
-        <Made out={out} role={r} setRole={setR} onFes={onFes} />
+        <Made out={out} role={r} setRole={(x) => { setR(x); setLens(null); }} onFes={onFes} open={lens} setOpen={setLens} live={live} />
         <p className="hint">A player with too few shots to judge has their finishing counted as average. The weights are a starting point, not a law. <button type="button" className="link" onClick={() => go('calculator')}>Set your own</button></p>
       </section>
 
@@ -189,6 +224,8 @@ export function AboutPage({ out, role, go, onFes, onGoals }: { out: OutData; rol
           <p className="hint">2025/26 stops at 15 March 2026. StatsBomb’s licence lets this show 2015/16’s scores and not each player’s shots. Player photographs are linked from Bzzoiro’s picture service.</p>
         </div>
       </section>
+
+      <Written live={live} show={show} />
 
       <section className="abt-mark" aria-labelledby="ab-mark">
         <Seal />

@@ -6,11 +6,17 @@
  * mark a state, never wallpaper; the scallop band at most twice a page.
  */
 
+/**
+ * Inchstone's dagger: the punk version, after the user's reference (a gothic
+ * cross with horns and thorns). Horned guard, two thorns curling off it, a
+ * barb on the blade. ⚠ It departs from the site's DAGGER (lib/glyphPaths.ts)
+ * on purpose; whether the site follows is decided on its /dev/components.
+ */
+export const THORN_DAGGER = 'M16 1 L14.7 14 Q8.5 15.2 2.2 9.8 Q7.6 18.8 13.8 19.6 Q10.4 22.6 6.4 30.5 Q11.2 25.4 14.1 24.2 L14.3 40.5 L11.8 43.8 L14.6 43.2 L16 63 L17.4 43.2 L20.2 43.8 L17.7 40.5 L17.9 24.2 Q20.8 25.4 25.6 30.5 Q21.6 22.6 18.2 19.6 Q24.4 18.8 29.8 9.8 Q23.5 15.2 17.3 14 Z';
 export function Dagger({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 48" fill="none" aria-hidden="true" className={className}>
-      <path d="M12 2 L17 9 L13.2 13 L15 32 L12 46 L9 32 L10.8 13 L7 9 Z" stroke="currentColor" strokeWidth={1.5}
-        strokeLinejoin="round" />
+    <svg viewBox="0 0 32 64" aria-hidden="true" className={className}>
+      <path d={THORN_DAGGER} fill="currentColor" />
     </svg>
   );
 }
