@@ -507,7 +507,9 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
         kx = d[d.role == r]
         lead |= set(kx.sort_values("ALL", ascending=False).pid.head(8))
         lead |= set(kx.assign(q=[sum(moved[p]) for p in kx.pid]).sort_values("q", ascending=False).pid.head(8))
-    keep = [x for x in goals if len(x["e"]) >= 3 and any(z[0] in lead for z in x["e"])]
+    # every length: a cross and a header is a move too, and leaving the short
+    # ones out made a leader's "Scored" disagree with the goals they scored
+    keep = [x for x in goals if any(z[0] in lead for z in x["e"])]
     log(f"{len(rows)} players ({', '.join(f'{r} {(d.role == r).sum()}' for r in ROLES)}; "
         f"{int(d.guess.sum())} placed by where they play), {len(recs) - 1} with matches, "
         f"{len(goals)} goals, {len(keep)} moves kept, through {through}")
