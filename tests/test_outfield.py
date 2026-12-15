@@ -167,6 +167,22 @@ def test_goal_moves_attack_to_the_right():
     assert moved[6] == [0, 0, 1] and moved[5] == [0, 1, 0]
 
 
+def test_goal_moves_take_the_feed_with_care():
+    # a carry's end is the next pass's end, so it is not passed on; an assist
+    # named but not flagged is the tackle that fell to the scorer
+    seq = [{"pid": 4, "player": "C. Run", "event": "ball-movement", "pos": {"x": 40, "y": 50}, "end": {"x": 80, "y": 10}},
+           {"pid": 4, "player": "C. Run", "event": "pass", "pos": {"x": 60, "y": 50}, "end": {"x": 80, "y": 10}},
+           {"pid": 5, "player": "A. Pass", "event": "tackle", "pos": {"x": 81, "y": 12}},
+           {"pid": 6, "player": "B. Shot", "event": "goal", "pos": {"x": 90, "y": 50}}]
+    goal = {"type": "goal", "goal_type": "regular", "minute": 50, "is_home": True, "player_id": 6, "assist": "A. Pass", "sequence": seq}
+    moved, (g,) = outfield._goals(_season([goal], [], []))
+    assert g["e"][0] == [4, "Run", 40, 50, "ball-movement"] and g["e"][1][5:] == [80, 10], g["e"]
+    assert g["a"] == 5 and moved[5] == [0, 1, 0] and moved[4] == [1, 0, 0]
+    # named, but with no touch in the move: nobody here is given the assist
+    _, (g,) = outfield._goals(_season([{**goal, "assist": "D. Else"}], [], []))
+    assert g["a"] is None
+
+
 def _candidate(n=480, through="2026-12-07"):
     head = dict(roles=[], cols=["a", "b"], parts=[], through=through, players=n)
     rows = [dict(k=f"P{i}|T|L", i=i, r=i % 4, s=[5.0] * 8, c=[1, 2]) for i in range(n)]
@@ -224,7 +240,7 @@ def test_weights():
 
 TESTS = [test_trim, test_fetch_reads_settles_and_stops_at_the_limit, test_positions_the_listing_settles,
          test_percentiles_stay_inside_the_position, test_what_happened_while_a_player_was_on,
-         test_goal_moves_attack_to_the_right, test_the_gate, test_write_is_whole, test_weights]
+         test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_the_gate, test_write_is_whole, test_weights]
 
 
 def main() -> int:
