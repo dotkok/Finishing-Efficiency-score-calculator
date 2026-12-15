@@ -17,7 +17,8 @@ What it writes, beside the season's FES files in web/public/data/2026/:
   outfield.json   the four positions, their weights, and a row a player
   matches.json    every match a player played, scored against every match
                   played in that position
-  goals.json      the moves behind goals, for the players most involved only
+  goals.json      how many goals, who has a file of moves, and the few moves About plays
+  goals/<id>.json every move to a goal that player touched the ball in
   few.json        the season of everyone under 450 minutes, scored against the
                   players above and never among them (see `few`)
 
@@ -451,6 +452,29 @@ def _goals(s: Season):
     return moved, out
 
 
+def moves_by_player(goals: list) -> dict:
+    """Every goal's move under each player who touched the ball in it, oldest first.
+
+    One small file a player, fetched when that player is chosen, as the shot
+    files are: the app shows anyone's goals, and no single file holds them all."""
+    each = defaultdict(list)
+    for g in sorted(goals, key=lambda g: (g["d"], g["m"])):
+        for p in {t[0] for t in g["e"]}:
+            each[int(p)].append(g)
+    return dict(each)
+
+
+def about_moves(goals: list, n: int = 24) -> list:
+    """The moves About plays: those with most people left off the score sheet, one to a team."""
+    left = lambda g: len({t[0] for t in g["e"]} - {g["s"], g["a"]})   # noqa: E731
+    teams, out = set(), []
+    for g in sorted(goals, key=lambda g: (-left(g), -len(g["e"]), g["d"], g["m"])):
+        if g["a"] and len(g["e"]) >= 5 and left(g) >= 3 and g["t"] not in teams:
+            teams.add(g["t"])
+            out.append(g)
+    return sorted(out[:n], key=lambda g: g["d"])
+
+
 def _figures(d: pd.DataFrame, w: pd.DataFrame, im: pd.Series, moved: dict) -> pd.DataFrame:
     """The numbers each page shows beside the scores."""
     n = d.minutes / 90
@@ -599,20 +623,16 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
                           *[int(round(100 * getattr(x, a))) for a in ["ALL"] + six], int(x.goals), int(x.goal_assist)])
         recs.append(dict(i=int(pid), m=games))
 
-    # whole moves, only for the players most involved in each position
-    lead = set()
-    for r in ROLES:
-        kx = d[d.role == r]
-        lead |= set(kx.sort_values("ALL", ascending=False).pid.head(8))
-        lead |= set(kx.assign(q=[sum(moved[p]) for p in kx.pid]).sort_values("q", ascending=False).pid.head(8))
-    # every length: a cross and a header is a move too, and leaving the short
-    # ones out made a leader's "Scored" disagree with the goals they scored
-    keep = [x for x in goals if any(z[0] in lead for z in x["e"])]
+    # whole moves, of every length and for everyone in them: until 2026-12-15
+    # they were kept for the leading players alone, and anyone else's goals
+    # were counted but could not be drawn
+    each = moves_by_player(goals)
     log(f"{len(rows)} players ({', '.join(f'{r} {(d.role == r).sum()}' for r in ROLES)}; "
         f"{int(d.guess.sum())} placed by where they play), {len(recs) - 1} with matches, "
-        f"{len(goals)} goals, {len(keep)} moves kept, {len(under)} more players under {MIN_MINUTES} minutes, through {through}")
+        f"{len(goals)} goals, with a file of moves for {len(each)} players, "
+        f"{len(under)} more players under {MIN_MINUTES} minutes, through {through}")
     return {"outfield": [head] + rows, "matches": recs,
-            "goals": [dict(lead=sorted(int(x) for x in lead), total=len(goals))] + sorted(keep, key=lambda x: x["d"]),
+            "goals": [dict(total=len(goals), who=sorted(each))] + about_moves(goals), "moves": each,
             "few": [dict(cols=cols, through=through, players=len(under), under=MIN_MINUTES)] + under,
             "moved": {int(p): list(v) for p, v in moved.items()},
             "season": s, "table": d, "M": M}
@@ -649,15 +669,14 @@ def check(new: dict, previous: list | None = None) -> list:
         if x["s"][7] is None or all(v is None for v in x["s"][:6]):
             bad.append(f"{x['k']}: no scores")
             break
-    # a leading player's goals must all be there: the app counts them from these
-    if "moved" in new and new["goals"][:1] and new["goals"][0].get("lead"):
-        kept = defaultdict(int)
-        for g in new["goals"][1:]:
-            for p in {t[0] for t in g["e"]}:
-                kept[p] += 1
-        short = [p for p in new["goals"][0]["lead"] if kept[p] != sum(new["moved"].get(p, (0, 0, 0)))]
+    # everyone's goals must all be there: the app sets what it draws beside what it counts
+    if "moves" in new:
+        moves, moved = new["moves"], new.get("moved", {})
+        short = [p for p in sorted(set(moved) | set(moves)) if len(moves.get(p, ())) != sum(moved.get(p, (0,)))]
         if short:
-            bad.append(f"{len(short)} leading players are missing goal moves (first: {short[0]})")
+            bad.append(f"{len(short)} players are missing goal moves (first: {short[0]})")
+        if sorted(moves) != new["goals"][0].get("who"):
+            bad.append("goals.json does not list the players who have a file of moves")
     have = {x["i"] for x in rows}
     # whoever has too few minutes is beside the scored, never among them
     under = new.get("few", [{}])[1:]
@@ -684,14 +703,26 @@ def write(new: dict, folder: str = OUT) -> None:
     """Each file whole or not at all; outfield.json last, as the app reads it first."""
     os.makedirs(folder, exist_ok=True)
     J = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))   # noqa: E731
-    for name in ("few", "matches", "goals", "outfield"):
-        if name not in new:
-            continue
-        text = "[\n" + ",\n".join(J(x) for x in new[name]) + "\n]"
-        tmp = os.path.join(folder, f".{name}.json.new")
+
+    def put(where: str, name: str, records: list) -> None:
+        text = "[\n" + ",\n".join(J(x) for x in records) + "\n]"
+        tmp = os.path.join(where, f".{name}.json.new")
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
-        os.replace(tmp, os.path.join(folder, f"{name}.json"))
+        os.replace(tmp, os.path.join(where, f"{name}.json"))
+
+    if "moves" in new:
+        # the files before the list of them, and only then the ones nobody needs now
+        own = os.path.join(folder, "goals")
+        os.makedirs(own, exist_ok=True)
+        for p, moves in new["moves"].items():
+            put(own, str(p), moves)
+    for name in ("few", "matches", "goals", "outfield"):
+        if name in new:
+            put(folder, name, new[name])
+    if "moves" in new:
+        for f in set(os.listdir(own)) - {f"{p}.json" for p in new["moves"]}:
+            os.remove(os.path.join(own, f))
 
 
 # ── how steady each measure is (by hand, on newer matches) ────────────────
