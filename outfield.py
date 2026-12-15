@@ -365,7 +365,15 @@ def _num(x, k=2):
 
 
 def _goals(s: Season):
-    """Every regular goal's move, coordinates turned so both teams attack to the right."""
+    """Every regular goal's move, coordinates turned so both teams attack to the right.
+
+    Two things the feed says that cannot be taken as they come (checked on
+    1,789 goals, 2026-12-15). A carry's `end` is the end of the pass after it,
+    in all 299 carries that have one, so it is left out: the carry ends where
+    the same player touches the ball next. And 74 goals name an assister whose
+    touch is not flagged; in 13 of them that player is in the move (a tackle or
+    an interception that fell to the scorer), so they are found by name.
+    """
     moved, out = defaultdict(lambda: [0, 0, 0]), []
     for i, x in s.inc.items():
         if i not in s.events:
@@ -379,12 +387,13 @@ def _goals(s: Season):
                 continue
             flip = not q["is_home"]
             c = lambda v: round(100 - v if flip else v, 1)   # noqa: E731
-            ass = q.get("assist_id") or q.get("assist_player_id") or next((z["pid"] for z in seq if z.get("assist")), None)
             sc = q.get("player_id")
+            ass = (q.get("assist_id") or q.get("assist_player_id") or next((z["pid"] for z in seq if z.get("assist")), None)
+                   or next((z["pid"] for z in reversed(seq) if q.get("assist") and z.get("player") == q["assist"] and z["pid"] != sc), None))
             for p in {z["pid"] for z in seq}:
                 moved[p][2 if p == sc else 1 if p == ass else 0] += 1
             steps = [[z["pid"], (z.get("player") or "").split(". ", 1)[-1], c(z["pos"]["x"]), c(z["pos"]["y"]), z["event"],
-                      *([c(z["end"]["x"]), c(z["end"]["y"])] if z.get("end") else [])] for z in seq]
+                      *([c(z["end"]["x"]), c(z["end"]["y"])] if z.get("end") and z["event"] != "ball-movement" else [])] for z in seq]
             out.append(dict(d=e["event_date"][:10], t=e["home_team"] if q["is_home"] else e["away_team"],
                             o=e["away_team"] if q["is_home"] else e["home_team"], m=q["minute"], s=sc, a=ass, e=steps))
     return moved, out
