@@ -41,7 +41,7 @@ export function GoalsPage({ out, board, role, selected, onSelect, onPick, onProf
       <section className="plate pad gp-main" aria-label="The moves">
         <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={onSelect} onPick={onPick} onProfile={onProfile} onCompare={onCompare} finder />
       </section>
-      <p className="hint gp-foot">The feed keeps the last few touches of each move, so the longest are cut short at the start. It records a run with the ball only from about 15 metres, and not how a loose ball travelled: those stretches are the thin dashes. Nor does it say where in the goal a shot went, so each goal is drawn to the middle and each miss just wide. Whole moves are kept for the leading players in each position; anyone else’s own goals are drawn from the shot, and everyone is counted in the numbers and in “Who builds them”. Own goals are left out.</p>
+      <p className="hint gp-foot">The feed keeps the last few touches of each move, so the longest are cut short at the start. It records a run with the ball only from about 15 metres, and not how a loose ball travelled: those stretches are the thin dashes. Nor does it say where in the goal a shot went, so each goal is drawn to the middle and each miss just wide. Everyone who touched the ball in a move can be followed, ranked or not; “Who builds them” ranks the players in view. Own goals are left out.</p>
     </div>
   );
 }

@@ -113,16 +113,42 @@ export function loadGames(): Promise<Map<number, Game[]>> {
 export type Touch = [number, string, number, number, string, number?, number?];
 export interface Goal {
   d: string; t: string; o: string; m: number; s: number; a: number | null; e: Touch[];
-  /** Only the last touch is here: a goal whose move is not published, or a penalty. */
+  /** Only the last touch is here: a goal whose move is not in today's copy, or a penalty. */
   only?: 'shot' | 'pen';
 }
-export interface Goals { lead: Set<number>; total: number; goals: Goal[] }
+export interface Goals {
+  total: number;
+  /** Everyone with a file of moves; null in a copy from before 2026-12-15, when the leading players' moves came in one file. */
+  who: Set<number> | null;
+  /** The moves About plays (in that older copy, the leading players'). */
+  some: Goal[];
+}
 let goalsP: Promise<Goals> | null = null;
 export function loadGoals(): Promise<Goals> {
-  goalsP ??= get<any[]>('goals.json').then(([h, ...goals]) => ({ lead: new Set<number>(h.lead), total: h.total, goals: goals as Goal[] }));
+  goalsP ??= get<any[]>('goals.json').then(([h, ...some]) => ({ total: h.total, who: h.who ? new Set<number>(h.who) : null, some: some as Goal[] }));
   // a failure is not kept: one slow reply used to leave the page without goals until it was reloaded
   goalsP.catch(() => { goalsP = null; });
   return goalsP;
+}
+const movesP = new Map<number, Promise<Goal[]>>();
+/**
+ * Every move to a goal that this player touched the ball in, oldest first: a
+ * file of their own, fetched when they are chosen, as their shots are.
+ */
+export function loadMoves(pid: number): Promise<Goal[]> {
+  let p = movesP.get(pid);
+  if (!p) {
+    p = loadGoals().then(async (d) => {
+      const some = d.some.filter((g) => g.e.some((t) => t[0] === pid));
+      if (d.who && !d.who.has(pid)) return some;
+      // an older copy has no such files, but the one built into the app does: the two together miss least
+      const own = await get<Goal[]>(`goals/${pid}.json`).catch((e) => { if (d.who) throw e; return [] as Goal[]; });
+      return [...own, ...some.filter((g) => !own.some((o) => sameGoal(o, g)))];
+    });
+    movesP.set(pid, p);
+    p.catch(() => { movesP.delete(pid); });   // let a later look try again
+  }
+  return p;
 }
 
 /** Anyone whose goals can be asked for: the players Inchstone scores, and everyone else in the five leagues. */
@@ -156,8 +182,8 @@ export function loadOthers(out: OutData): Promise<Person[]> {
 
 /**
  * A player's own goals, from their shot file: where each was struck, with
- * nothing of the move before it. It is what is drawn for a goal whose move is
- * not published, and for a penalty, which has none.
+ * nothing of the move before it. It is what is drawn for a penalty, which has
+ * no move, and for a goal whose move is not in today's copy.
  */
 export async function loadStruck(p: Person): Promise<Goal[]> {
   // someone who has never had a shot has no file, and that is not a failure

@@ -52,7 +52,7 @@ export function TwoNames({ out }: { out: OutData }) {
       // the moves with most people left off the score sheet, one to a team
       const left = (g: Goal) => new Set(g.e.map((e) => e[0]).filter((p) => p !== g.s && p !== g.a)).size;
       const teams = new Set<string>();
-      setGoals(d.goals.filter((g) => g.a && g.e.length >= 5 && left(g) >= 3).sort((a, b) => left(b) - left(a) || b.e.length - a.e.length)
+      setGoals(d.some.filter((g) => g.a && g.e.length >= 5 && left(g) >= 3).sort((a, b) => left(b) - left(a) || b.e.length - a.e.length)
         .filter((g) => !teams.has(g.t) && teams.add(g.t)).slice(0, 24));
     }, () => {});
   }, []);

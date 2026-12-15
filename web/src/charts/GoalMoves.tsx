@@ -7,14 +7,15 @@
  * 2026-12-15, after real use. Whoever is chosen is who is shown: a position,
  * league or minutes filter moves the list of who builds goals, never the
  * player on the map, and the page says so. Anyone in the five leagues can be
- * found, with a score or without. Every goal a player scored is here, from
- * its whole move where that is published and from the shot alone where it is
- * not; whatever is counted and not drawn is said in as many words.
+ * found, with a score or without, and since the same day every move they were
+ * in is here, not the leading players' alone: a file a player, fetched when
+ * they are chosen. A penalty is drawn from the shot, as it has no move, and
+ * whatever is counted and not drawn is said in as many words.
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
-import type { Goal, Goals, OutData, OutRow, Person } from '../out.ts';
-import { loadGoals, loadOthers, loadStruck, personOf, sameGoal } from '../out.ts';
+import type { Goal, OutData, OutRow, Person } from '../out.ts';
+import { loadMoves, loadOthers, loadStruck, personOf, sameGoal } from '../out.ts';
 import { readTier } from '../theme/quality.ts';
 import type { Option } from '../ui/Picker.tsx';
 import { Combo } from '../ui/Picker.tsx';
@@ -47,35 +48,40 @@ const num = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? 
 /** Goals they had a hand in, penalties included. */
 const handIn = (r: OutRow) => r.c.gm + r.c.ga + Math.max(r.c.gs, num(r.c.gls));
 
-/** The moves, once; with a way to ask again when the season's copy did not answer. */
-function useGoals() {
-  const [data, setData] = useState<Goals | null>(null);
-  const [failed, setFailed] = useState(false);
+interface Got { pid: number; goals: Goal[]; failed: boolean }
+/**
+ * One player's goals, newest first: every move they touched the ball in, then
+ * any goal of theirs that has none, from the shot. What did not load is named,
+ * with a way to ask again.
+ */
+function useMine(who: Person) {
+  const [moves, setMoves] = useState<Got | null>(null);
+  const [struck, setStruck] = useState<Got | null>(null);
   const [turn, setTurn] = useState(0);
-  useEffect(() => {
-    let on = true;
-    setFailed(false);
-    loadGoals().then((d) => { if (on) setData(d); }, () => { if (on) setFailed(true); });
-    return () => { on = false; };
-  }, [turn]);
-  return { data, failed, again: () => setTurn((k) => k + 1) };
-}
-/** One player's goals, newest first: the published moves they touched, then their other goals from the shot alone. */
-function useMine(who: Person, data: Goals | null) {
-  const [struck, setStruck] = useState<{ pid: number; goals: Goal[]; failed: boolean } | null>(null);
   const { pid } = who;
   useEffect(() => {
     let on = true;
-    loadStruck(who).then((goals) => { if (on) setStruck({ pid, goals, failed: false }); }, () => { if (on) setStruck({ pid, goals: [], failed: true }); });
+    const take = (p: Promise<Goal[]>, set: (v: Got) => void) => {
+      p.then((goals) => { if (on) set({ pid, goals, failed: false }); }, () => { if (on) set({ pid, goals: [], failed: true }); });
+    };
+    take(loadMoves(pid), setMoves);
+    take(loadStruck(who), setStruck);
     return () => { on = false; };
-  }, [pid]); // eslint-disable-line react-hooks/exhaustive-deps
-  const got = struck?.pid === pid ? struck : null;
+  }, [pid, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const whole = moves?.pid === pid ? moves : null;
+  const shots = struck?.pid === pid ? struck : null;
   const goals = useMemo(() => {
-    const whole = (data?.goals ?? []).filter((g) => g.e.some((t) => t[0] === pid));
-    const left = (got?.goals ?? []).filter((g) => !whole.some((w) => sameGoal(w, g)));
-    return [...whole, ...left].sort((x, y) => y.d.localeCompare(x.d) || y.m - x.m);
-  }, [data, pid, got]);
-  return { goals, ready: !!got, failed: !!got?.failed };
+    // the moves first: a goal shown from its shot would change under the reader when its move came
+    if (!whole) return [];
+    const left = (shots?.goals ?? []).filter((g) => !whole.goals.some((w) => sameGoal(w, g)));
+    return [...whole.goals, ...left].sort((x, y) => y.d.localeCompare(x.d) || y.m - x.m);
+  }, [whole, shots]);
+  const again = () => {
+    setMoves(null);
+    setStruck(null);
+    setTurn((k) => k + 1);
+  };
+  return { goals, ready: !!whole && !!shots, lost: whole?.failed ? 'moves' as const : shots?.failed ? 'shots' as const : null, again };
 }
 
 export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProfile, onCompare, finder }: {
@@ -92,7 +98,6 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProf
   /** This is the page's own search. */
   finder?: boolean;
 }) {
-  const { data, failed, again } = useGoals();
   const [mode, setMode] = useState<'one' | 'all'>('one');
   const [lens, setLens] = useState<Lens>('auto');
   /** The goal on show when someone in it was followed: it stays on show for them. */
@@ -109,12 +114,11 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProf
   useEffect(() => { if (lost) look(); }, [lost]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen: Person | null = useMemo(() => (scored ? personOf(scored) : lost && Array.isArray(others) ? others.find((p) => p.key === selected) ?? null : null), [scored, lost, others, selected]);
   const waiting = lost && !chosen && (others === null || others === 'asked');
-  // with nobody chosen, whoever in view built most, from those whose moves are kept
+  // with nobody chosen, whoever in view built most
   const first: Person | null = useMemo(() => {
-    const by = [...board].sort((x, y) => y.o!.c.gm - x.o!.c.gm);
-    const r = by.find((x) => data?.lead.has(x.o!.pid)) ?? by[0];
+    const r = [...board].sort((x, y) => y.o!.c.gm - x.o!.c.gm)[0];
     return r ? personOf(r.o!) : null;
-  }, [board, data]);
+  }, [board]);
   const who = chosen ?? (waiting ? null : first);
 
   const options: Option[] = useMemo(() => {
@@ -143,10 +147,6 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProf
     }, () => setOthers('failed'));
   };
 
-  if (!data) {
-    return failed ? <p className="hint">The goals did not load. <button type="button" className="link" onClick={again}>Try again</button></p>
-      : <p className="hint">Loading the goals…</p>;
-  }
   const many = out.roles[role].many;
   const own = chosen?.row ? out.roles[chosen.row.role].many : '';
   const away = !!chosen?.row && !board.some((r) => r.key === chosen.key);
@@ -171,7 +171,7 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProf
           </p>
         )}
       </div>
-      {who ? <Player key={who.pid} who={who} out={out} data={data} mode={mode} setMode={setMode} lens={lens} setLens={setLens} from={from} onFollow={follow} onProfile={onProfile} onCompare={onCompare} />
+      {who ? <Player key={who.pid} who={who} out={out} mode={mode} setMode={setMode} lens={lens} setLens={setLens} from={from} onFollow={follow} onProfile={onProfile} onCompare={onCompare} />
         : !waiting && <p className="hint">Nobody fits these filters. Type a name above, or widen them.</p>}
       {board.length > 0 && (
         <>
@@ -184,12 +184,12 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProf
 }
 
 /** Everything about one player's goals. Mounted afresh for each, so nothing chosen for the last one lingers. */
-function Player({ who, out, data, mode, setMode, lens, setLens, from, onFollow, onProfile, onCompare }: {
-  who: Person; out: OutData; data: Goals; mode: 'one' | 'all'; setMode: (m: 'one' | 'all') => void; lens: Lens; setLens: (l: Lens) => void;
+function Player({ who, out, mode, setMode, lens, setLens, from, onFollow, onProfile, onCompare }: {
+  who: Person; out: OutData; mode: 'one' | 'all'; setMode: (m: 'one' | 'all') => void; lens: Lens; setLens: (l: Lens) => void;
   from: Goal | null; onFollow: (pid: number, g: Goal) => void; onProfile?: (pid: number) => void; onCompare?: (pid: number) => void;
 }) {
   const { pid, name, row } = who;
-  const { goals: mine, ready, failed } = useMine(who, data);
+  const { goals: mine, ready, lost, again } = useMine(who);
   const [kind, setKind] = useState<Kind>('all');
   const [zone, setZone] = useState<Zone | null>(null);
   const [cur, setCur] = useState<Goal | null>(from);
@@ -221,9 +221,9 @@ function Player({ who, out, data, mode, setMode, lens, setLens, from, onFollow, 
 
   const alone = mine.filter((x) => x.only === 'shot').length;
   const pens = mine.filter((x) => x.only === 'pen').length;
-  const gone = PARTS.map((k) => [k, n[k] - drawn(k)] as const).filter(([k, v]) => v > 0 && (k !== 'goal' || ready));
+  const gone = PARTS.map((k) => [k, n[k] - drawn(k)] as const).filter(([, v]) => v > 0 && ready);
   const unseen = Math.max(0, num(row?.c.a) - num(row?.c.ga));
-  const shared = drawn('move') + drawn('assist') > 0;
+  const unkept = gone.reduce((t, [, v]) => t + v, 0);
   return (
     <>
       <div className="cctl gm-ctl gm-part">
@@ -237,19 +237,19 @@ function Player({ who, out, data, mode, setMode, lens, setLens, from, onFollow, 
         )}
       </div>
       <div className="gm-notes">
-        {gone.length > 0 && <p className="hint"><b>Counted, not drawn:</b> {listed(gone.map(([k, v]) => `${count(v, 'goal')} they ${SAID[k]}`))}. Inchstone keeps whole moves for {data.lead.size} leading players so far{data.lead.has(pid) ? ', and a few of theirs are missing from today’s copy.' : shared ? `; ${name} is not one of them, and the moves here are ones they shared with someone who is.` : `, and ${name} is not one of them.`}</p>}
-        {alone > 0 && <p className="hint">{alone === 1 ? 'One goal they scored is' : `${alone} goals they scored are`} drawn from the shot alone: the move before {alone === 1 ? 'it' : 'them'} is not kept.</p>}
+        {gone.length > 0 && <p className="hint"><b>Counted, not drawn:</b> {listed(gone.map(([k, v]) => `${count(v, 'goal')} they ${SAID[k]}`))}.{lost !== 'moves' && ` ${unkept === 1 ? 'Its move is' : 'Their moves are'} not in today’s copy.`}</p>}
+        {lost && <p className="hint">{lost === 'moves' ? `${name}’s moves did not load${mine.length ? ', so what is here is drawn from their shots' : ''}.` : 'Their own shots did not load, so a penalty may be missing here.'} <button type="button" className="link" onClick={again}>Try again</button></p>}
+        {alone > 0 && lost !== 'moves' && <p className="hint">{alone === 1 ? 'One goal they scored is' : `${alone} goals they scored are`} drawn from the shot alone: the move before {alone === 1 ? 'it is' : 'them is'} not in today’s copy.</p>}
         {pens > 0 && <p className="hint">{pens === 1 ? 'One was a penalty, which has' : `${pens} were penalties, which have`} no move before the kick.</p>}
         {unseen > 0 && <p className="hint">{unseen === 1 ? 'One more assist of theirs has' : `${unseen} more assists of theirs have`} no touch in the feed’s record of the move, so {unseen === 1 ? 'it is' : 'they are'} not in these counts.</p>}
-        {!row && <p className="hint">{who.keeper ? 'Inchstone scores outfield players only' : 'Inchstone scores players from 450 minutes'}, so {name}’s part in other people’s goals is not counted here.{mine.length > 0 && ' What can be drawn is below.'}</p>}
-        {failed && <p className="hint">Their own shots did not load, so some goals may be missing here.</p>}
+        {!row && <p className="hint">{name} {who.keeper ? 'is a goalkeeper, and Inchstone ranks outfield players only' : 'has played under 450 minutes, too few to be ranked'}.{mine.length > 0 && !lost && ' The goals they had a part in are here all the same.'}</p>}
         {zone && <p className="hint gm-zone" aria-live="polite"><b>{shown.length} of {kindly.length}</b> passed through the box you drew. <button type="button" className="link" onClick={() => setZone(null)}>Show them all</button></p>}
       </div>
       {!mine.length ? (
         <div className="gm-none">
           {!ready ? <p className="hint">Loading their goals…</p> : total ? (
             <>
-              <p className="gm-none-n"><span className="num">{total}</span> {total === 1 ? `goal with ${name} in it. Its move is not kept.` : `goals with ${name} in them. None of the moves is kept.`}</p>
+              <p className="gm-none-n"><span className="num">{total}</span> {total === 1 ? `goal with ${name} in it, and its move is not here.` : `goals with ${name} in them, and none of the moves is here.`}</p>
               <span className="stack gm-side-bar" aria-hidden="true">{ROWS.map((q) => <i key={q.k} style={{ width: `${(n[q.part] / total) * 100}%`, background: q.fill }} />)}</span>
               <p className="hint">{listed(PARTS.filter((k) => n[k]).map((k) => `${n[k]} ${SAID[k]}`))}. They count in “Who builds them”.</p>
             </>
@@ -272,7 +272,7 @@ function Player({ who, out, data, mode, setMode, lens, setLens, from, onFollow, 
           <div className="gm-map">
             {mode === 'all' ? <AllGoals goals={shown} pid={pid} zone={zone} setZone={setZone} onOpen={open} />
               : g ? <OneGoal key={goalKey(g)} g={g} who={who} out={out} lens={lens} setLens={setLens} onFollow={onFollow} />
-                : <p className="gm-none hint">{zone ? 'Nothing passed through that box.' : 'These are counted above, and their moves are not kept, so there is nothing to draw.'}</p>}
+                : <p className="gm-none hint">{zone ? 'Nothing passed through that box.' : 'These are counted above, and their moves are not here to be drawn.'}</p>}
           </div>
         </div>
       )}
@@ -472,10 +472,9 @@ function AllPitch({ w, goals, pid, zone, setZone, onOpen, tone = 'a', open = 'wa
  * in, counted for everyone, drawn where there is something to draw.
  */
 export function GoalsSide({ r, tone, onOpen }: { r: Ranked; tone: 'a' | 'b'; onOpen: () => void }) {
-  const { data, failed, again } = useGoals();
   const who = useMemo(() => personOf(r.o!), [r.o]);
   const { pid } = who;
-  const { goals: mine, ready } = useMine(who, data);
+  const { goals: mine, ready, lost, again } = useMine(who);
   const c = r.o!.c;
   const [zone, setZone] = useState<Zone | null>(null);
   const shown = useMemo(() => (zone ? mine.filter((g) => throughZone(g.e, zone)) : mine), [mine, zone]);
@@ -495,15 +494,15 @@ export function GoalsSide({ r, tone, onOpen }: { r: Ranked; tone: 'a' | 'b'; onO
       <span className="stack gm-side-bar" role="img" aria-label={`${total} goals with a hand in them: ${n.gm} in the move, ${n.ga} assisted, ${n.gs} scored`}>
         {ROWS.map((q) => <i key={q.k} style={{ width: `${(n[q.k] / Math.max(1, total)) * 100}%`, background: q.fill }} />)}
       </span>
-      {failed && !data ? <p className="hint">The goals did not load. <button type="button" className="link" onClick={again}>Try again</button></p>
-        : !data || (!mine.length && !ready) ? <p className="hint">Loading the goals…</p>
+      {lost && <p className="hint">{lost === 'moves' ? 'The moves did not load.' : 'Their own shots did not load, so a penalty may be missing.'} <button type="button" className="link" onClick={again}>Try again</button></p>}
+      {!mine.length && !ready ? <p className="hint">Loading the goals…</p>
           : mine.length ? (
             <>
               <AllGoals goals={shown} pid={pid} zone={zone} setZone={setZone} onOpen={onOpen} tone={tone} open="watch their goals" />
               {zone && <p className="hint">{shown.length} of {mine.length} passed through there. <button type="button" className="link" onClick={() => setZone(null)}>Show them all</button></p>}
-              {ready && whole < total && <p className="hint">Of the {total}, {listed([`${whole || 'none'} ${whole > 1 ? 'are' : 'is'} drawn whole`, ...(alone ? [`${alone} from the shot alone`] : []), ...(left ? [`${left} only counted, as ${left === 1 ? 'its move is' : 'their moves are'} not kept`] : [])])}.</p>}
+              {ready && whole < total && <p className="hint">Of the {total}, {listed([`${whole || 'none'} ${whole > 1 ? 'are' : 'is'} drawn whole`, ...(alone ? [`${alone} from the shot alone`] : []), ...(left ? [`${left} only counted, as ${left === 1 ? 'its move is' : 'their moves are'} not here`] : [])])}.</p>}
             </>
-          ) : <p className="hint gm-side-none">{total ? `Inchstone keeps whole moves for ${data.lead.size} leading players so far, so ${r.name}’s are counted above and not drawn.` : `${r.name} has not touched the ball in a move to a goal this season.`}</p>}
+          ) : <p className="hint gm-side-none">{total ? `${r.name}’s are counted above, and their moves are not here to be drawn.` : `${r.name} has not touched the ball in a move to a goal this season.`}</p>}
       <button type="button" className="pill" onClick={onOpen}>Watch {r.name}’s goals</button>
     </div>
   );
