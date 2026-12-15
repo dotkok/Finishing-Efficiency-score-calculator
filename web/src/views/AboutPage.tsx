@@ -3,10 +3,10 @@
  * 积微成著: small things, piled up, become plain to see. A goal is the thing
  * everyone sees; this counts what it was piled up from.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Ranked } from '../model.ts';
-import type { LensId, OutData } from '../out.ts';
-import { rankOut, SKILLS } from '../out.ts';
+import type { Goals, LensId, OutData } from '../out.ts';
+import { loadGoals, rankOut, SKILLS } from '../out.ts';
 import { Recipe } from './Recipe.tsx';
 import type { Entry, Where } from './Written.tsx';
 import { light, usePublished, Written } from './Written.tsx';
@@ -29,6 +29,30 @@ const SHOWS: [string, number[]][] = [
   ['Every match, scored', [1, 0, 0, 0]],
   ['The moves before goals', [1, 0, 0, 0]],
 ];
+
+const whole = (n: number) => n.toLocaleString('en-GB');
+
+/** The season's goals and the hands in them, as of the last match read: they were typed in once, and fell behind. */
+function Hands() {
+  const [g, setG] = useState<Goals | null>(null);
+  useEffect(() => {
+    let on = true;
+    loadGoals().then((d) => { if (on) setG(d); }, () => undefined);
+    return () => { on = false; };
+  }, []);
+  // a copy of the data from before the hands were counted has the goals alone
+  const counted = !g || (g.hands && g.unseen !== undefined);
+  return (
+    <>
+      <dl className="abt-nums">
+        <div><dt>goals so far this season, penalties and own goals aside</dt><dd className="num">{g ? whole(g.total) : '…'}</dd></div>
+        {counted && <div><dt>players in the average move that made one</dt><dd className="num">{g ? (g.hands! / g.total).toFixed(1) : '…'}</dd></div>}
+        {counted && <div><dt>of those players got neither the goal nor the assist</dt><dd className="num">{g ? `${Math.round((100 * g.unseen!) / g.hands!)}%` : '…'}</dd></div>}
+      </dl>
+      <p>{g && counted && <>That is {whole(g.unseen!)} times a player helped to make a goal and went home with nothing beside their name. Even this is an undercount, because the data keeps only the last few touches.</>}</p>
+    </>
+  );
+}
 
 /** What a position's overall is made of, drawn as the stone: a layer for each score, as deep as it counts. */
 function Made({ out, role, setRole, onFes, open, setOpen, live }: {
@@ -146,12 +170,7 @@ export function AboutPage({ out, role, go, open, onFes, onGoals }: { out: OutDat
       <section className="abt-two abt-names" aria-labelledby="ab-names">
         <div>
         <h2 id="ab-names">The score sheet keeps <em>two names</em></h2>
-        <dl className="abt-nums">
-          <div><dt>goals so far this season, penalties and own goals aside</dt><dd className="num">1,789</dd></div>
-          <div><dt>players in the average move that made one</dt><dd className="num">3.1</dd></div>
-          <div><dt>of those players got neither the goal nor the assist</dt><dd className="num">45%</dd></div>
-        </dl>
-        <p>That is 2,507 times a player helped to make a goal and went home with nothing beside their name. Even this is an undercount, because the data keeps only the last few touches.</p>
+        <Hands />
         <button type="button" className="pill" onClick={onGoals}>Watch more of them</button>
         </div>
         <TwoNames out={out} />

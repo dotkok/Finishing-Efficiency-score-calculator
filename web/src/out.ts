@@ -118,6 +118,9 @@ export interface Goal {
 }
 export interface Goals {
   total: number;
+  /** Over every goal: players with a part in one (once a goal), and those who got neither the goal nor the assist. A copy from before 2026-12-15 has neither count. */
+  hands?: number;
+  unseen?: number;
   /** Everyone with a file of moves; null in a copy from before 2026-12-15, when the leading players' moves came in one file. */
   who: Set<number> | null;
   /** The moves About plays (in that older copy, the leading players'). */
@@ -125,7 +128,7 @@ export interface Goals {
 }
 let goalsP: Promise<Goals> | null = null;
 export function loadGoals(): Promise<Goals> {
-  goalsP ??= get<any[]>('goals.json').then(([h, ...some]) => ({ total: h.total, who: h.who ? new Set<number>(h.who) : null, some: some as Goal[] }));
+  goalsP ??= get<any[]>('goals.json').then(([h, ...some]) => ({ total: h.total, hands: h.hands, unseen: h.unseen, who: h.who ? new Set<number>(h.who) : null, some: some as Goal[] }));
   // a failure is not kept: one slow reply used to leave the page without goals until it was reloaded
   goalsP.catch(() => { goalsP = null; });
   return goalsP;
