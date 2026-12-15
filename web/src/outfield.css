@@ -196,38 +196,106 @@
 .gm-list .num.gold { color: var(--gold); }
 .gm-list button[aria-pressed="true"] .num { color: var(--ink); }
 .gm-list .hint { padding: 0 12px 10px; }
+.gm-grid > .gm-list { grid-column: 2; grid-row: 1; }
+.gm-grid > .gm-map { grid-column: 1; grid-row: 1; min-width: 0; }
 .gm-play { margin-top: 12px; }
 .gm-h { margin: 26px 0 10px; font-weight: 400; }
 .move svg { cursor: default; }
 .move.all svg { cursor: crosshair; }
-/* the move: a team-mate's pass in strong ink, the chosen player's in gold, the shot boldest; what is still to come is a faint trace */
-.move :is(line, path).pass, .move :is(line, path).carry, .move :is(line, path).shot { fill: none; stroke: color-mix(in srgb, var(--ink) 88%, transparent); stroke-width: 2.75; stroke-linecap: round; filter: drop-shadow(0 0 2px color-mix(in srgb, var(--ink) 30%, transparent)); }
-.move :is(line, path).carry { stroke-width: 2.5; stroke-dasharray: 1 5; filter: none; }
-.move :is(line, path).shot { stroke: var(--ink); stroke-width: 4; }
-.move :is(line, path).me { stroke: var(--gold); stroke-width: 3.25; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--gold) 55%, transparent)); }
-.move :is(line, path).shot.me { stroke-width: 4.25; }
-.move :is(line, path).next { stroke: var(--line); stroke-width: 1.25; stroke-dasharray: 3 4; filter: none; }
-.move .arrow { fill: color-mix(in srgb, var(--ink) 82%, transparent); }
-.move .arrow.me { fill: var(--gold); }
-.move .arrow.shot { fill: var(--ink); }
+/* One move (charts/MovePitch.tsx). Each way the ball travels has its own line
+   and its own end, so nothing depends on colour: gold only says whose it is.
+   A pass is plain, a carry ripples, a cross ends in two arrowheads, a throw-in
+   is dotted, a clearance dashed, a shot is double, and what is not on record
+   is a thin run of dashes. */
+.move.one svg { overflow: hidden; touch-action: pan-y; }
+.leg { --c: color-mix(in srgb, var(--ink) 86%, var(--paper-2)); }
+.leg.me { --c: var(--gold); }
+.leg .w { fill: none; stroke: var(--c); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.leg.me .w { stroke-width: 3; }
+.leg .w.throw { stroke-dasharray: 0.1 6.5; stroke-width: 3.5; }
+.leg .w.clear { stroke-dasharray: 11 7; }
+.leg .w.shot { stroke-width: 7.5; stroke-linecap: butt; }
+.leg .w.shot.core { stroke: var(--paper-2); stroke-width: 3; }
+.leg .w.gap { stroke: var(--ink-faint); stroke-width: 1.5; stroke-dasharray: 2 5; }
+.leg .head { fill: var(--c); stroke: var(--paper-2); stroke-width: 0.75; }
+.leg .open { fill: none; stroke: var(--c); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.leg .stop { fill: none; stroke: var(--c); stroke-width: 4; stroke-linecap: round; }
+.leg .post { fill: var(--paper-2); stroke: var(--c); stroke-width: 2.5; }
+.leg .next { opacity: 0.2; }
+.leg.gap .next { opacity: 0.45; }
+.leg.on .next { opacity: 0.8; }
+.leg.on .w { stroke-width: 3.75; }
+.leg.on .w.shot { stroke-width: 9; }
+.leg.on .w.shot.core { stroke-width: 3.5; }
+.leg.on .w.gap { stroke-width: 2; }
+.move .net { fill: none; stroke: var(--ink-faint); stroke-width: 0.75; opacity: 0.8; }
 .move .burst circle { fill: none; stroke: var(--gold); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: burst 1.2s var(--ease-ink) both; }
 .move .burst circle + circle { animation-delay: 0.18s; }
 @keyframes burst { from { transform: scale(0.4); opacity: 1; } to { transform: scale(3); opacity: 0; } }
 [data-quality="still"] .move .burst circle { animation: none; opacity: 0.7; transform: scale(1.6); }
 [data-quality="still"] .move .burst circle + circle { display: none; }
-[data-quality="still"] .move :is(line, path) { filter: none; }
 @media (prefers-reduced-motion: reduce) { .move .burst circle { animation: none; opacity: 0.7; transform: scale(1.6); } .move .burst circle + circle { display: none; } }
+/* a touch: its number, and its shape where the ball was won */
+.tch .disc { fill: var(--paper-2); stroke: var(--ink); stroke-width: 1.75; stroke-linejoin: round; }
+.tch .disc.loose { stroke-dasharray: 3 2.6; }
+.tch.me .disc { fill: var(--gold); stroke: var(--gold); }
+.tch .no { font-family: var(--font-mono); font-size: 12px; font-weight: 600; fill: var(--ink); }
+.tch.me .no { fill: var(--paper); }
+.tch.next .disc { stroke: var(--ink-faint); fill: var(--paper-2); }
+.tch.next .no { fill: var(--ink-faint); }
+.tch.me.next .disc { stroke: var(--gold); }
+.tch.on .disc { stroke: var(--ink); stroke-width: 2.75; }
+.tch .halo { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.lead line { stroke: var(--ink-soft); stroke-width: 1; }
+.lead circle { fill: var(--ink-soft); }
 .move .touch { fill: var(--paper-2); stroke: var(--ink); stroke-width: 1.75; }
 .move .touch.me { fill: var(--gold); stroke: var(--gold); }
 .move .touch.next { opacity: 0.35; }
-.move .touch.on { stroke: var(--ink); stroke-width: 2; }
 .move .ball { fill: var(--ink); stroke: var(--paper-2); stroke-width: 1.5; pointer-events: none; }
 .move .hit { fill: transparent; cursor: pointer; }
-.move text {
-  font-family: var(--font-body); font-size: 12px; fill: var(--ink-soft); pointer-events: none;
-  paint-order: stroke; stroke: var(--paper-2); stroke-width: 3px;
+.move text { pointer-events: none; }
+.move text.nm {
+  font-family: var(--font-body); font-size: 12px; fill: var(--ink-soft);
+  paint-order: stroke; stroke: var(--paper-2); stroke-width: 3.5px; stroke-linejoin: round;
 }
-.move text.me { fill: var(--ink); font-weight: 600; }
+.move text.nm.me { fill: var(--ink); font-weight: 600; }
+/* the key: only what is in the move on screen */
+.mv-under { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 20px; margin-top: 8px; }
+.mv-key { list-style: none; display: flex; flex-wrap: wrap; gap: 5px 16px; font-size: var(--text-floor); color: var(--ink-soft); }
+.mv-key li { display: inline-flex; align-items: center; gap: 7px; min-height: 22px; }
+.mv-key svg { flex: none; overflow: visible; }
+.mv-lens { flex: none; display: flex; align-items: center; gap: 10px; }
+.mv-where { display: block; }
+.mv-where rect, .mv-where line { fill: none; stroke: var(--line); }
+.mv-where .at { fill: var(--gold-soft); stroke: var(--gold); stroke-width: 1.5; }
+/* where the move has got to, in words, and the whole of it touch by touch */
+.gm-which { margin-bottom: 8px; font-size: var(--text-sm); }
+.gm-which b { font-weight: 600; }
+.mv-now { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; min-height: 44px; margin-top: 12px; }
+.mv-now .vs-read { margin: 0; }
+.mv-now .link { font-size: var(--text-floor); min-height: 24px; }
+.mv-steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 0 14px; margin-top: 6px; border-top: 1px solid var(--line); }
+.mv-steps button { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 9px; padding: 5px 6px; border: 0; border-bottom: 1px solid var(--line); background: none; cursor: pointer; text-align: left; font-size: 0.8125rem; }
+.mv-steps i { flex: none; display: grid; place-items: center; width: 21px; height: 21px; border: 1.5px solid var(--ink); border-radius: 50%; font-style: normal; font-size: 0.75rem; font-weight: 600; }
+.mv-steps .me i { background: var(--gold); border-color: var(--gold); color: var(--paper); }
+.mv-steps .n { min-width: 0; }
+.mv-steps .club { display: block; font-size: var(--text-floor); color: var(--ink-faint); line-height: 1.35; }
+.mv-steps button:hover, .mv-steps button.hot { background: var(--press); --ink-faint: var(--ink-soft); }
+.mv-steps button[aria-pressed="true"] { background: var(--gold-soft); box-shadow: inset 0 -2px 0 var(--gold); --ink-faint: var(--ink-soft); }
+/* choosing whose, and what is counted but not drawn */
+.gm-ctl .combo { flex: 0 1 340px; min-width: 0; }
+.gm-ctl:has(.combo) { align-items: flex-end; }
+.gm-part { justify-content: flex-start; }
+.gm-go { display: inline-flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--text-floor); }
+.gm-say .hint, .gm-notes .hint { margin-top: 0; margin-bottom: 8px; max-width: 92ch; }
+.gm-notes { margin-bottom: 4px; }
+.gm-notes b, .gm-zone b { color: var(--ink-soft); font-weight: 600; }
+.gm-away { padding: 9px 12px; border-left: 3px solid var(--gold); background: var(--gold-soft); color: var(--ink-soft); }
+.gm-none { padding: 26px 0 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.gm-none-n { margin-bottom: 14px; font-family: var(--font-display); font-size: clamp(1.15rem, 2vw, 1.45rem); line-height: 1.35; }
+.gm-none-n .num { color: var(--gold); }
+.gm-none .stack { max-width: 520px; }
+.combo-pop li.nolead { grid-template-columns: minmax(0, 1fr) auto; }
 .move.all path.way { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.2s ease; }
 .move.all stop.gs0 { stop-color: var(--ink); stop-opacity: 0.06; }
 .move.all stop.gs1 { stop-color: var(--ink); stop-opacity: 0.8; }
@@ -279,7 +347,11 @@
 
 @media (max-width: 1000px) {
   .cmp-grid.pitch, .mm-grid, .gm-grid, .gp-main .gm-grid, .gp-head { grid-template-columns: minmax(0, 1fr); }
-  .gm-list { max-height: 260px; }
+  /* above the map, a goal a card, sideways: below it, a press changed a map that was out of sight */
+  .gm-grid > .gm-list, .gp-main .gm-grid > .gm-list { grid-column: 1; grid-row: 1; display: flex; max-height: none; overflow: auto hidden; overscroll-behavior-x: contain; }
+  .gm-grid > .gm-map { grid-row: 2; }
+  .gm-list button { flex: 0 0 auto; width: 186px; flex-direction: column; justify-content: space-between; gap: 4px; border-bottom: 0; border-right: 1px solid var(--line); }
+  .gm-list button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--gold); }
 }
 @media (max-width: 767px) {
   .builders ol { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; grid-template-rows: none; }
@@ -288,7 +360,11 @@
   .pbars.six > li { grid-template-columns: minmax(6.6em, 1fr) 2.2em 34% 2em; }
   .pbars.parts > li { grid-template-columns: minmax(0, 1fr) 3em 24% 2em; }
   .mm-ctl .combo { flex: 1 1 100%; }
-  .gm-ctl > .mpick { flex: 1 1 100%; }
+  .gm-ctl .combo { flex: 1 1 100%; }
+  .gm-ctl .combo-pop { width: 100%; }
+  .mv-under { flex-direction: column; }
+  .mv-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+  .gm-go .link, .mv-now .link { min-height: 44px; }
 }
 @media (max-width: 767px), (pointer: coarse) {
   .pbars .opened .link { min-height: 44px; }

@@ -14,20 +14,29 @@ export interface Option { key: string; name: string; sub: string; lead?: string;
 
 const SHOW = 60;
 
-/** The best matches first: a name that starts with it, a word that does, then anywhere (club included). */
+/** As people type it: no accents, no apostrophes, a hyphen as a space. */
+const flat = (s: string) => fold(s).replace(/['’`.]/g, '').replace(/[-\s]+/g, ' ').trim();
+/**
+ * The best matches first: a whole first name or surname, a name that starts
+ * with it, names with a word for every word typed (in any order), then
+ * anywhere, club included.
+ */
 function search(options: readonly Option[], q: string): Option[] {
-  const f = fold(q.trim());
+  const f = flat(q);
   if (!f) return [...options];
+  const typed = f.split(' ');
+  const every = (text: string) => { const w = text.split(' '); return typed.every((t) => w.some((x) => x.startsWith(t))); };
   const hits: { o: Option; s: number; i: number }[] = [];
   options.forEach((o, i) => {
-    const n = fold(o.name);
-    const s = n.startsWith(f) ? 0 : n.split(/[\s-]/).some((w) => w.startsWith(f)) ? 1 : n.includes(f) ? 2 : fold(o.sub).includes(f) ? 3 : -1;
+    const n = flat(o.name);
+    const all = `${n} ${flat(o.sub)}`;
+    const s = ` ${n} `.includes(` ${f} `) ? 0 : n.startsWith(f) ? 1 : every(n) ? 2 : n.includes(f) ? 3 : every(all) || all.includes(f) ? 4 : -1;
     if (s >= 0) hits.push({ o, s, i });
   });
   return hits.sort((a, b) => a.s - b.s || a.i - b.i).map((h) => h.o);
 }
 
-export function Combo({ id, label, options, value, onChange, placeholder = 'Search a player…', tone }: {
+export function Combo({ id, label, options, value, onChange, placeholder = 'Search a player…', tone, onOpen, note, busy, finder, among = 'in this view' }: {
   id: string;
   label: string;
   options: readonly Option[];
@@ -36,6 +45,16 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
   placeholder?: string;
   /** Compare's two sides: gold or ink. */
   tone?: 'a' | 'b';
+  /** Someone has started looking: time to fetch whatever the list is still missing. */
+  onOpen?: () => void;
+  /** A line under the names, while the list is not the whole of it. */
+  note?: string;
+  /** More names are on their way, so nobody can be said to be missing yet. */
+  busy?: boolean;
+  /** The page's own search: "/" lands here. */
+  finder?: boolean;
+  /** Who the list covers, for when nobody in it matches. */
+  among?: string;
 }) {
   /** What has been typed since it opened; null = nothing yet, so the whole list shows. */
   const [typed, setTyped] = useState<string | null>(null);
@@ -60,6 +79,7 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
 
   const show = () => {
     if (open) return;
+    onOpen?.();
     setOpen(true);
     setTyped(null);
     setAt(Math.max(0, value ? options.findIndex((o) => o.key === value.key) : 0));
@@ -95,8 +115,10 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
         <input id={id} className="input" type="text" role="combobox" aria-expanded={open} aria-controls={`${id}-l`} aria-autocomplete="list"
           aria-activedescendant={open && found[at] ? `${id}-o${at}` : undefined} autoComplete="off" spellCheck={false}
           placeholder={value && open ? value.name : placeholder} value={typed ?? value?.name ?? ''}
-          onFocus={(e) => e.currentTarget.select()} onClick={show} onKeyDown={key}
+          data-search={finder || undefined}
+          onFocus={(e) => { e.currentTarget.select(); onOpen?.(); }} onClick={show} onKeyDown={key}
           onChange={(e) => {
+            onOpen?.();
             setOpen(true);
             setTyped(e.target.value);
             setAt(0);
@@ -108,16 +130,17 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
           <div className="combo-pop">
             <ul ref={list} id={`${id}-l`} role="listbox" aria-label={label}>
               {found.map((o, k) => (
-                <li key={o.key} id={`${id}-o${k}`} role="option" aria-selected={o.key === value?.key} className={k === at ? 'at' : undefined}
+                <li key={o.key} id={`${id}-o${k}`} role="option" aria-selected={o.key === value?.key} className={`${k === at ? 'at' : ''}${o.lead === undefined ? ' nolead' : ''}`.trim() || undefined}
                   onPointerMove={() => k !== at && setAt(k)} onPointerDown={(e) => e.preventDefault()} onClick={() => take(o)}>
-                  <span className="rk num">{o.lead}</span>
+                  {o.lead !== undefined && <span className="rk num">{o.lead}</span>}
                   <span className="who"><span className="name">{o.name}</span><span className="club">{o.sub}</span></span>
                   <span className="num">{o.tail}</span>
                 </li>
               ))}
             </ul>
-            {!found.length && <p className="combo-none">Nobody in this view matches “{typed}”.</p>}
+            {!found.length && !busy && <p className="combo-none">Nobody {among} matches “{typed}”.</p>}
             {all.length > found.length && <p className="combo-none">{all.length - found.length} more: type to narrow them.</p>}
+            {note && <p className="combo-none">{note}</p>}
           </div>
         )}
       </div>

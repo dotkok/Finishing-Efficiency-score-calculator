@@ -221,7 +221,9 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
   selected: string | null; onSelect: (key: string | null) => void; onPick: (pid: number) => void; onProfile: (pid: number) => void; renderPanel: (p: Ranked) => ReactNode;
   search: string; setSearch: (s: string) => void; spot: ReadonlySet<string> | null; ex: string | null; setEx: (s: string | null) => void;
 }) {
-  const sel = (k: string) => onSelect(k);
+  // someone followed among the goals is followed there: their profile used to open over the moves
+  const [quiet, setQuiet] = useState<string | null>(null);
+  const sel = (k: string) => { setQuiet(null); onSelect(k); };
   const p = selected ? board.find((r) => r.key === selected) ?? null : null;
   const L = lensOf(by);
   const R = out.roles[role];
@@ -315,13 +317,13 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
           <section id="ch-goals" className="csec" aria-labelledby="ch-goals-h">
             <h2 id="ch-goals-h" className="csec-h">The goals behind the <em>goals</em></h2>
             <div className="cgrid">
-              <ChartPlate id="c-goals" wide title="Every touch of the move" guide="Gold is the player chosen. Play it, drag through it, or press a team-mate to follow theirs." minH={520}>
-                {() => <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={sel} onPick={onPick} onProfile={onProfile} />}
+              <ChartPlate id="c-goals" wide title="Every touch of the move" guide="In order, attacking to the right. Gold is the player chosen. Play it, stop at any touch, and follow anyone in it." minH={520}>
+                {() => <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={(k) => { setQuiet(k); onSelect(k); }} onPick={(pid) => { setQuiet(out.byPid.get(pid)?.key ?? null); onPick(pid); }} onProfile={onProfile} />}
               </ChartPlate>
             </div>
           </section>
         )}
-        {p && <Sheet label={`${p.name}, player profile`} onClose={() => onSelect(null)}>{renderPanel(p)}</Sheet>}
+        {p && quiet !== p.key && <Sheet label={`${p.name}, player profile`} onClose={() => onSelect(null)}>{renderPanel(p)}</Sheet>}
       </div>
     </SpotContext.Provider>
   );

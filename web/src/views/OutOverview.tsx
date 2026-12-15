@@ -36,8 +36,10 @@ const ends = (r: Ranked) => {
   return Math.min(m([0, 1]), m([2, 3, 4]));
 };
 
-export function OutOverview({ out, board, role, by, setBy, selected, onSelect, onPick, onProfile, onCompare, onFinishing, search, spot, elsewhere, word, population }: {
-  out: OutData; board: readonly Ranked[]; role: number; by: LensId; setBy: (l: LensId) => void;
+export function OutOverview({ out, board, goals, role, by, setBy, selected, onSelect, onPick, onProfile, onCompare, onFinishing, search, spot, elsewhere, word, population }: {
+  out: OutData; board: readonly Ranked[];
+  /** The position's players for the goals, whatever score the board is ranked by. */
+  goals: readonly Ranked[]; role: number; by: LensId; setBy: (l: LensId) => void;
   selected: string | null; onSelect: (key: string | null) => void; onPick: (pid: number) => void; onProfile: (pid: number) => void;
   onCompare: (key: string) => void; onFinishing: (key: string) => void;
   search: string; spot: ReadonlySet<string> | null; elsewhere: { key: string; name: string; where: string; go: () => void }[]; word?: string; population: string;
@@ -52,14 +54,19 @@ export function OutOverview({ out, board, role, by, setBy, selected, onSelect, o
   const p = selected ? board.find((r) => r.key === selected) ?? null : null;
   const leader = board[0];
   const both = useMemo(() => [...board].sort((a, b) => ends(b) - ends(a))[0], [board]);
-  const builder = useMemo(() => [...board].sort((a, b) => b.o!.c.gm - a.o!.c.gm)[0], [board]);
+  const builder = useMemo(() => [...goals].sort((a, b) => b.o!.c.gm - a.o!.c.gm)[0], [goals]);
+  // someone chosen among the goals is followed there: on a phone their profile
+  // used to open over the very moves they were chosen for
+  const [quiet, setQuiet] = useState<string | null>(null);
+  const pick = (k: string | null) => { setQuiet(null); onSelect(k); };
+  const follow = (k: string) => { setQuiet(k); onSelect(k); };
   const L = lensOf(by);
   const toGoals = (k: string) => {
-    onSelect(k);
+    follow(k);
     document.getElementById('goals')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const panel = p && (
-    <OutPanel p={p} board={board} out={out} by={by} setBy={setBy} onSelect={(k) => onSelect(k)} onClose={() => onSelect(null)} onCompare={onCompare} onFinishing={onFinishing} />
+    <OutPanel p={p} board={board} out={out} by={by} setBy={setBy} onSelect={(k) => pick(k)} onClose={() => pick(null)} onCompare={onCompare} onFinishing={onFinishing} />
   );
   return (
     <SpotContext.Provider value={lit}>
@@ -68,11 +75,11 @@ export function OutOverview({ out, board, role, by, setBy, selected, onSelect, o
           <div><dt className="kicker">{out.roles[role].name}</dt><dd className="num">{board.length}</dd></div>
           {leader && (
             <div className="wide"><dt className="kicker">{L.id === 'all' ? 'Leader' : `Best at ${L.name.toLowerCase()}`}</dt>
-              <dd><button type="button" className="link" onClick={() => onSelect(leader.key)}>{leader.name}</button><span className="num muted"> {say(leader)}</span></dd></div>
+              <dd><button type="button" className="link" onClick={() => pick(leader.key)}>{leader.name}</button><span className="num muted"> {say(leader)}</span></dd></div>
           )}
           {both && (
             <div className="wide"><dt className="kicker">Strongest at both ends</dt>
-              <dd><button type="button" className="link" onClick={() => onSelect(both.key)}>{both.name}</button><span className="num muted"> {both.all?.toFixed(1)}</span></dd></div>
+              <dd><button type="button" className="link" onClick={() => pick(both.key)}>{both.name}</button><span className="num muted"> {both.all?.toFixed(1)}</span></dd></div>
           )}
           {builder && (
             <div className="wide"><dt className="kicker">Built most goals</dt>
@@ -84,14 +91,14 @@ export function OutOverview({ out, board, role, by, setBy, selected, onSelect, o
 
         <div className={`ov-grid${p && !narrow ? ' with-panel' : ''}`}>
           <section className="ov-board plate" aria-label="Leaderboard">
-            <OutBoard rows={rows} query={search} elsewhere={elsewhere} word={word} selected={selected} onSelect={(k) => onSelect(k)} by={by} setBy={setBy} />
+            <OutBoard rows={rows} query={search} elsewhere={elsewhere} word={word} selected={selected} onSelect={(k) => pick(k)} by={by} setBy={setBy} />
           </section>
           <aside className="ov-side" aria-label={p && !narrow ? 'Player' : 'The whole pitch'}>
             {p && !narrow ? <div className="plate panel-plate" key={p.key}>{panel}</div> : (
               <div className="plate chart-plate">
                 <h2 className="ctitle">The whole <em>pitch</em></h2>
                 <p className="cguide">A row for each score, a dot for each player{leader ? `; the line is ${leader.name}` : ''}. Point at anyone to follow them through.</p>
-                <Measure>{(w) => <WholePitch w={w} board={board} a={p ?? leader ?? null} by={by} setBy={setBy} onSelect={(k) => onSelect(k)} keep={keep} setKeep={setKeep} />}</Measure>
+                <Measure>{(w) => <WholePitch w={w} board={board} a={p ?? leader ?? null} by={by} setBy={setBy} onSelect={(k) => pick(k)} keep={keep} setKeep={setKeep} />}</Measure>
               </div>
             )}
           </aside>
@@ -99,11 +106,11 @@ export function OutOverview({ out, board, role, by, setBy, selected, onSelect, o
 
         <div className="ov-goals">
           <ChartPlate id="goals" wide title={<>The goals behind the <em>goals</em></>} minH={520}
-            guide="Every touch of the move that ended in a goal, attacking to the right. Gold is the player chosen. Play it, drag through it, or press a team-mate to follow theirs.">
-            {() => <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={(k) => onSelect(k)} onPick={onPick} onProfile={onProfile} />}
+            guide="Every touch of the move that ended in a goal, in order, attacking to the right. Gold is the player chosen. Play it, stop at any touch, and follow anyone in it.">
+            {() => <GoalMoves out={out} role={role} board={goals} selected={selected} onSelect={follow} onPick={(pid) => { setQuiet(out.byPid.get(pid)?.key ?? null); onPick(pid); }} onProfile={(pid) => { setQuiet(null); onProfile(pid); }} />}
           </ChartPlate>
         </div>
-        {p && narrow && <Sheet label={`${p.name}, player profile`} onClose={() => onSelect(null)}>{panel}</Sheet>}
+        {p && narrow && quiet !== p.key && <Sheet label={`${p.name}, player profile`} onClose={() => pick(null)}>{panel}</Sheet>}
       </div>
     </SpotContext.Provider>
   );

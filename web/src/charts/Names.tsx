@@ -6,10 +6,13 @@ import { loadGoals } from '../out.ts';
 import { readTier } from '../theme/quality.ts';
 import { Field, fieldH, px, py } from './field.tsx';
 import { Measure, Tip } from './kit.tsx';
+import { MoveKey, MovePitch } from './MovePitch.tsx';
+import { closeFrame, crowded, layout, wholeFrame } from './moves.ts';
 
 const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const list = (v: string[]) => (v.length > 1 ? `${v.slice(0, -1).join(', ')} and ${v[v.length - 1]}` : v[0] ?? '');
 
+/** The same drawing as the goals' own page (MovePitch.tsx): gold is whoever the score sheet leaves out. */
 function Move({ w, g, play }: { w: number; g: Goal; play: number }) {
   const n = g.e.length;
   const [t, setT] = useState(n);
@@ -21,40 +24,21 @@ function Move({ w, g, play }: { w: number; g: Goal; play: number }) {
     let id = 0;
     const t0 = performance.now();
     const step = (ms: number) => {
-      const v = Math.min(n, (ms - t0) / 620);
+      const v = Math.min(n, (ms - t0) / 760);
       setT(v);
       if (v < n) id = requestAnimationFrame(step);
     };
     id = requestAnimationFrame(step);
     return () => cancelAnimationFrame(id);
   }, [play, g, n]);
-  const on = g.e.map((e, k) => {
-    const z = g.e[k + 1];
-    return { x: px(e[2], w), y: py(e[3], w), tx: px(z ? z[2] : 100, w), ty: py(z ? z[3] : 50, w) };
-  });
-  const names: { k: number; x: number; y: number; end: boolean; below: boolean }[] = [];
-  g.e.forEach((e, k) => {
-    if (g.e.findIndex((z) => z[0] === e[0]) !== k) return;
-    const p = on[k];
-    const end = p.x > w - 110;
-    const hit = (y: number) => names.some((m) => Math.abs(m.x - p.x) < 96 && Math.abs(m.y + (m.below ? 20 : -10) - y) < 16);
-    const below = hit(p.y - 10) || p.y < 22;
-    if (below && hit(p.y + 20)) return;
-    names.push({ k, x: p.x, y: p.y, end, below });
-  });
-  const paper = (pid: number) => pid === g.s || pid === g.a;
+  const whole = wholeFrame(w);
+  const f = (w < 520 || crowded(g.e, whole) ? closeFrame(w, g.e) : null) ?? whole;
+  const off = useMemo(() => layout(g.e, f).nodes.some((q) => q.off), [g, f.s]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="fchart move names">
-      <svg width={w} height={fieldH(w)} role="img" aria-label={`${g.t} against ${g.o}, minute ${g.m}: the ball goes ${g.e.map((e) => e[1]).join(', ')}, goal.`}>
-        <Field w={w} />
-        {on.map((p, k) => {
-          const f = Math.max(0, Math.min(1, t - k));
-          return f > 0 && <line key={k} className={k === n - 1 ? 'shot' : 'pass'} x1={p.x} y1={p.y} x2={p.x + (p.tx - p.x) * f} y2={p.y + (p.ty - p.y) * f} />;
-        })}
-        {on.map((p, k) => <circle key={k} className={`touch${paper(g.e[k][0]) ? '' : ' me'}${t < k ? ' next' : ''}`} cx={p.x} cy={p.y} r={6.5} />)}
-        {names.map((m) => t >= m.k && <text key={m.k} className={paper(g.e[m.k][0]) ? undefined : 'me'} x={m.x + (m.end ? -10 : 10)} y={m.y + (m.below ? 20 : -9)} textAnchor={m.end ? 'end' : 'start'} aria-hidden="true">{g.e[m.k][1]}</text>)}
-      </svg>
-    </div>
+    <>
+      <MovePitch g={g} f={f} t={t} gold={(pid) => pid !== g.s && pid !== g.a} label={`${g.t} against ${g.o}, minute ${g.m}: the ball goes ${g.e.map((e) => e[1]).join(', ')}, goal.`} />
+      <MoveKey g={g} name="Left off the score sheet" off={off} />
+    </>
   );
 }
 

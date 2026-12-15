@@ -22,7 +22,7 @@
  * Europe 2026/27 (plan §9.15): the Champions, Europa and Conference Leagues
  * from the same feed, scored among themselves: one more entry in the switch.
  */
-import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Dataset, Meta } from './data.ts';
 import { loadDataset, loadHome, loadMeta, loadSbBoards, SeasonAbsent, updatedLabel } from './data.ts';
@@ -34,7 +34,7 @@ import { useAppState } from './state.ts';
 import { useTheme } from './theme/theme.ts';
 import { About, FilterBar, Footer, Header, NoSeason, TabBar, viewOff } from './ui/Shell.tsx';
 import { PlayerPanel } from './ui/PlayerPanel.tsx';
-import type { LensId, OutData } from './out.ts';
+import type { LensId, OutData, OutRow } from './out.ts';
 import { lens, LENSES, lensOf, loadOut, outMeasure, ownMeasures, rankOut } from './out.ts';
 import { LensContext } from './charts/lens.ts';
 import { OutBar, ScoreSwitch } from './ui/OutBar.tsx';
@@ -141,6 +141,9 @@ export function App() {
     return players ? rankLive(players, g) : null;
   }, [f.season, f.pos, f.floor, f.minutes, sb, players]); // eslint-disable-line react-hooks/exhaustive-deps
   const oboard: Ranked[] | null = useMemo(() => (out ? rankOut(out, f) : null), [out, f.role, f.by, f.leagues, f.mins]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the goals count for everyone in the position: ranked by Finishing, the board
+  // leaves out whoever has no FES yet, and half the players' goals went with them
+  const gboard: Ranked[] | null = useMemo(() => (out ? (f.by === 'fin' ? rankOut(out, { ...f, by: 'all' }) : oboard) : null), [out, oboard, f.by]); // eslint-disable-line react-hooks/exhaustive-deps
   const oall: Ranked[] | null = useMemo(() => (out ? rankOut(out, { ...f, leagues: [] }) : null), [out, f.role, f.by, f.mins]); // eslint-disable-line react-hooks/exhaustive-deps
   const oleagues = useMemo(() => (out ? [...new Set(out.rows.map((r) => r.league))].sort() : []), [out]);
   const shownBoard = outMode ? oboard : board;
@@ -195,18 +198,37 @@ export function App() {
   const setFilters = useCallback((patch: Partial<Filters>) => update(patch.by ? { filters: patch, ex: null } : { filters: patch }), [update]);
   const setBy = useCallback((by: LensId) => update({ filters: { by }, ex: null }), [update]);
   const toFinishing = useCallback((k: string) => update({ view: 'finishing', p: k, filters: { pos: 'FMD', floor: 0 } }, true), [update]);
+  // the other seasons have no goals page and show Finishing in its place: a look
+  // at one and back again finds the same player's goals still open
+  const lastWho = useRef<string | null>(null);
+  const toSeason = useCallback((season: Filters['season']) => {
+    const goals = s.view === 'goals';
+    if (goals && f.season === '2026') lastWho.current = s.p;
+    update({ filters: { season }, p: goals && season === '2026' ? lastWho.current : null });
+  }, [update, s.view, s.p, f.season]);
+  /** The filters that hold this player: their position, and fewer minutes or every league only where they need it. */
+  const seat = useCallback((r: OutRow): Partial<Filters> => ({
+    role: r.role, ...(r.c.min < f.mins ? { mins: 450 } : {}), ...(f.leagues.length && !f.leagues.includes(r.league) ? { leagues: [] } : {}),
+  }), [f.mins, f.leagues]);
   /** Anyone, whatever their position: the board follows them there. */
   const pickPid = useCallback((pid: number) => {
     const r = out?.byPid.get(pid);
-    if (r) update({ p: r.key, filters: { role: r.role, ...(r.c.min < f.mins ? { mins: 450 } : {}) } });
-  }, [out, update, f.mins]);
+    if (r) update({ p: r.key, filters: seat(r) });
+  }, [out, update, seat]);
   /** A player's profile: the Overview, with them open, from wherever they were pressed. */
   const profilePid = useCallback((pid: number) => {
     const r = out?.byPid.get(pid);
     if (!r) return;
-    update({ view: 'overview', p: r.key, filters: { role: r.role, ...(r.c.min < f.mins ? { mins: 450 } : {}) } }, true);
+    update({ view: 'overview', p: r.key, filters: seat(r) }, true);
     window.scrollTo(0, 0);
-  }, [out, update, f.mins]);
+  }, [out, update, seat]);
+  /** Compare, with them as A: their position's board comes too, or Compare would put its leader in their place. */
+  const comparePid = useCallback((pid: number) => {
+    const r = out?.byPid.get(pid);
+    if (!r) return;
+    update({ view: 'compare', a: r.key, b: null, filters: seat(r) }, true);
+    window.scrollTo(0, 0);
+  }, [out, update, seat]);
   const elsewhere = useMemo(() => (q && out && outMode && q.length > 2 ? out.rows.filter((r) => r.role !== f.role && findsPlayer(q)({ name: r.name, squad: '', league: '' })).slice(0, 6)
     .map((r) => ({ key: r.key, name: r.name, where: out.roles[r.role].name, go: () => { setSearch(''); pickPid(r.pid); } })) : []), [q, out, outMode, f.role, pickPid]);
   // on a phone the board is below the fold and the keyboard covers it, so the
@@ -256,11 +278,11 @@ export function App() {
 
   return (
     <div className="app">
-      <Header view={view} filters={f} go={go} setSeason={(season) => update({ filters: { season }, p: null })}
+      <Header view={view} filters={f} go={go} setSeason={toSeason}
         mode={mode} setMode={setMode} absent={absent} lit={mark.lit} press={mark.press} />
       {showFilters && outMode && out && (
         <OutBar filters={f} leagues={oleagues} roles={out.roles} set={setFilters} search={search} setSearch={setSearch}
-          searchLabel={searchLabel} found={spot ? spot.size : null} hits={hits} showLeagues={view !== 'leagues'} showScore={view !== 'goals'} only={view === 'calculator' ? CALC : undefined} />
+          searchLabel={searchLabel} found={spot ? spot.size : null} hits={searchLabel ? hits : null} showLeagues={view !== 'leagues'} showScore={view !== 'goals'} only={view === 'calculator' ? CALC : undefined} />
       )}
       {showFilters && !outMode && (view !== 'calculator' || scoreSwitch) && (
         <FilterBar under={scoreSwitch ? <ScoreSwitch by={f.by} set={setBy} only={view === 'calculator' ? CALC : undefined} /> : null} bare={view === 'calculator'} filters={f} leagues={leagues} set={setFilters} search={search} setSearch={setSearch}
@@ -279,7 +301,7 @@ export function App() {
         {!isAbout && none && <NoSeason season={f.season} setSeason={(season) => update({ filters: { season }, p: null })} />}
         {!isAbout && !none && !error && !shownBoard && (outMode || (view !== 'calculator' && !shotsLeague)) && <p className="empty">Loading the season…</p>}
         {outMode && out && oboard && view === 'overview' && (
-          <OutOverview out={out} board={oboard} role={f.role} by={f.by} setBy={setBy} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid}
+          <OutOverview out={out} board={oboard} goals={gboard ?? oboard} role={f.role} by={f.by} setBy={setBy} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid}
             onCompare={toCompare} onFinishing={toFinishing} search={search} spot={spot} elsewhere={elsewhere} word={word} population={opop} />
         )}
         {outMode && out && oboard && view === 'charts' && f.by !== 'fin' && (
@@ -287,7 +309,7 @@ export function App() {
             renderPanel={renderOut} search={search} setSearch={setSearch} spot={spot} ex={s.ex} setEx={(ex) => update({ ex })} />
         )}
         {outMode && out && oboard && view === 'goals' && (
-          <GoalsPage out={out} board={oboard} role={f.role} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid} onCompare={toCompare} />
+          <GoalsPage out={out} board={gboard ?? oboard} role={f.role} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid} onCompare={comparePid} />
         )}
         {view === 'goals' && f.season !== '2026' && (
           <section className="plate pad noseason">

@@ -243,7 +243,7 @@ const rowsOf = (file: ShotFile | null | undefined, id: string): Shot[] | null =>
 };
 
 /** A row's own shots (by its id: in its league's shot file, or its own file). */
-export async function shotsFor(meta: Meta, row: PlayerRow): Promise<Shot[] | null> {
+export async function shotsFor(meta: Meta, row: Pick<PlayerRow, '_us_id' | 'League'>): Promise<Shot[] | null> {
   if (!row._us_id) return null;
   if (meta.shotsDir) return rowsOf(await playerFile(meta, row._us_id), row._us_id);
   return rowsOf(await shotFile(meta, row.League), row._us_id);

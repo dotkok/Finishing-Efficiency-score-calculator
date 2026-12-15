@@ -31,7 +31,7 @@ export const ord = (n: number) => {
 export function Segmented<T extends string>({ label, value, options, onChange, disabled }: {
   label: string;
   value: T;
-  options: { value: T; label: React.ReactNode; title?: string }[];
+  options: { value: T; label: React.ReactNode; title?: string; disabled?: boolean }[];
   onChange: (v: T) => void;
   disabled?: boolean;
 }) {
@@ -39,7 +39,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
     <div className="seg" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} title={o.title}
-          disabled={disabled} onClick={() => onChange(o.value)}>
+          disabled={disabled || o.disabled} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}

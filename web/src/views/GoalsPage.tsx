@@ -14,7 +14,7 @@ export function GoalsPage({ out, board, role, selected, onSelect, onPick, onProf
   out: OutData; board: readonly Ranked[]; role: number; selected: string | null;
   onSelect: (k: string) => void; onPick: (pid: number) => void; onProfile: (pid: number) => void;
   /** Open Compare with this player as A. */
-  onCompare: (k: string) => void;
+  onCompare: (pid: number) => void;
 }) {
   // across every outfield player Inchstone scores, every position
   const all = useMemo(() => out.rows.reduce((t, r) => ({ gm: t.gm + (r.c.gm ?? 0), ga: t.ga + (r.c.ga ?? 0), gs: t.gs + (r.c.gs ?? 0) }), { gm: 0, ga: 0, gs: 0 }), [out]);
@@ -23,7 +23,6 @@ export function GoalsPage({ out, board, role, selected, onSelect, onPick, onProf
   const [total, setTotal] = useState<number | null>(null);
   useEffect(() => { loadGoals().then((d) => setTotal(d.total), () => setTotal(null)); }, []);
   const n = (v: number) => v.toLocaleString('en-GB');
-  const p = board.find((r) => r.key === selected) ?? null;
   return (
     <div className="gp">
       <section className="gp-head" aria-labelledby="gp-h">
@@ -40,10 +39,9 @@ export function GoalsPage({ out, board, role, selected, onSelect, onPick, onProf
       </section>
 
       <section className="plate pad gp-main" aria-label="The moves">
-        <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={onSelect} onPick={onPick} onProfile={onProfile} />
-        {p && <p className="hint gp-more">Set {p.name} beside someone else: <button type="button" className="link" onClick={() => onCompare(p.key)}>open them in Compare</button>, where their goals sit side by side.</p>}
+        <GoalMoves out={out} role={role} board={board} selected={selected} onSelect={onSelect} onPick={onPick} onProfile={onProfile} onCompare={onCompare} finder />
       </section>
-      <p className="hint gp-foot">Penalties and own goals have no move, so they are left out. The feed keeps the last few touches of each move, so the longest moves are cut short at the start. Whole moves are drawn for the leading players in each position; everyone is counted in the numbers and in “Who builds them”.</p>
+      <p className="hint gp-foot">The feed keeps the last few touches of each move, so the longest are cut short at the start. It records a run with the ball only from about 15 metres, and not how a loose ball travelled: those stretches are the thin dashes. Nor does it say where in the goal a shot went, so each goal is drawn to the middle and each miss just wide. Whole moves are kept for the leading players in each position; anyone else’s own goals are drawn from the shot, and everyone is counted in the numbers and in “Who builds them”. Own goals are left out.</p>
     </div>
   );
 }

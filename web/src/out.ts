@@ -6,7 +6,7 @@
  */
 import type { Ranked } from './model.ts';
 import type { Measure } from './charts/measures.ts';
-import { loadMeta } from './data.ts';
+import { loadDataset, loadMeta, shotsFor } from './data.ts';
 
 export type LensId = 'all' | 'ball' | 'duel' | 'pass' | 'crea' | 'drib' | 'chan' | 'fin';
 export interface LensDef { id: LensId; name: string; col: string; i: number; what: string }
@@ -87,17 +87,79 @@ export function loadGames(): Promise<Map<number, Game[]>> {
     day: m[0], opp: head.opps[m[1]], home: !!m[2], mins: m[3], x: m[4], y: m[5],
     s: { all: m[6] / 10, ball: m[7] / 10, duel: m[8] / 10, pass: m[9] / 10, crea: m[10] / 10, drib: m[11] / 10, chan: m[12] / 10 }, g: m[13], a: m[14],
   }))])));
+  gamesP.catch(() => { gamesP = null; });   // let a later look try again
   return gamesP;
 }
 
 /** A touch in a goal: [player, name, x, y, what, to x, to y]; x runs to the goal, y is high on the left. */
 export type Touch = [number, string, number, number, string, number?, number?];
-export interface Goal { d: string; t: string; o: string; m: number; s: number; a: number | null; e: Touch[] }
-let goalsP: Promise<{ lead: Set<number>; total: number; goals: Goal[] }> | null = null;
-export function loadGoals() {
+export interface Goal {
+  d: string; t: string; o: string; m: number; s: number; a: number | null; e: Touch[];
+  /** Only the last touch is here: a goal whose move is not published, or a penalty. */
+  only?: 'shot' | 'pen';
+}
+export interface Goals { lead: Set<number>; total: number; goals: Goal[] }
+let goalsP: Promise<Goals> | null = null;
+export function loadGoals(): Promise<Goals> {
   goalsP ??= get<any[]>('goals.json').then(([h, ...goals]) => ({ lead: new Set<number>(h.lead), total: h.total, goals: goals as Goal[] }));
+  // a failure is not kept: one slow reply used to leave the page without goals until it was reloaded
+  goalsP.catch(() => { goalsP = null; });
   return goalsP;
 }
+
+/** Anyone whose goals can be asked for: the players Inchstone scores, and everyone else in the five leagues. */
+export interface Person {
+  key: string; pid: number; name: string; squad: string; league: string;
+  /** Their scores; null for a goalkeeper, or with too few minutes. */
+  row: OutRow | null;
+  keeper: boolean;
+  /** Goals they have scored, penalties included. */
+  goals: number;
+}
+export const personOf = (r: OutRow): Person => ({ key: r.key, pid: r.pid, name: r.name, squad: r.squad, league: r.league, row: r, keeper: false, goals: Math.max(r.c.gs || 0, r.c.gls || 0) });
+let othersP: Promise<Person[]> | null = null;
+/** Everyone in the season who has no scores: the season's FES table names them (about 85 KB, so only when someone looks). */
+export function loadOthers(out: OutData): Promise<Person[]> {
+  othersP ??= loadDataset('2026').then((d) => {
+    const seen = new Map<number, Person & { min: number }>();
+    for (const r of d.players) {
+      const pid = Number(/^bz(\d+)-/.exec(r._us_id)?.[1]);
+      const was = seen.get(pid);
+      // someone who moved mid-season has two rows: the longer stay names them
+      if (!pid || out.byPid.has(pid) || (was && was.min >= r.Time)) continue;
+      seen.set(pid, { key: `${r.Player}|${r.Squad}|${r.League}`, pid, name: r.Player, squad: r.Squad, league: r.League, row: null, keeper: r.Pos === 'GK', goals: r.Gls || 0, min: r.Time });
+    }
+    // the ones most likely meant first: by goals, then by time on the pitch
+    return [...seen.values()].sort((x, y) => y.goals - x.goals || y.min - x.min);
+  });
+  othersP.catch(() => { othersP = null; });
+  return othersP;
+}
+
+/**
+ * A player's own goals, from their shot file: where each was struck, with
+ * nothing of the move before it. It is what is drawn for a goal whose move is
+ * not published, and for a penalty, which has none.
+ */
+export async function loadStruck(p: Person): Promise<Goal[]> {
+  // someone who has never had a shot has no file, and that is not a failure
+  if (!p.goals) return [];
+  const meta = await loadMeta('2026');
+  const id = `bz${p.pid}-${p.league.toLowerCase().replace(/ /g, '_')}`;
+  const [shots, games] = await Promise.all([shotsFor(meta, { _us_id: id, League: p.league }), loadGames().catch(() => null)]);
+  const days = new Map((games?.get(p.pid) ?? []).map((g) => [g.day, g.opp]));
+  const last = p.name.split(' ').slice(1).join(' ') || p.name;
+  return (shots ?? []).filter((s) => s.outcome === 'goal').map((s) => ({
+    d: s.date.slice(0, 10), t: p.squad, o: days.get(s.date.slice(5, 10)) ?? '', m: s.minute, s: p.pid, a: null,
+    e: [[p.pid, last, s.x * 100, s.y * 100, 'goal'] as Touch], only: s.situation === 'Penalty' ? 'pen' as const : 'shot' as const,
+  }));
+}
+/** The same goal, told from the two files: the same player and day, and the same minute or the same spot. */
+export const sameGoal = (a: Goal, b: Goal) => {
+  if (a.s !== b.s || a.d !== b.d) return false;
+  const [p, q] = [a.e[a.e.length - 1], b.e[b.e.length - 1]];
+  return Math.abs(a.m - b.m) <= 1 || Math.hypot(p[2] - q[2], p[3] - q[3]) < 1;
+};
 
 // ── the overall score ───────────────────────────────────────────────────
 
