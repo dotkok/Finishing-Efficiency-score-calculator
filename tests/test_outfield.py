@@ -253,14 +253,36 @@ def test_the_gate():
     assert any("both scored and under" in b for b in outfield.check(few))
     few["few"][2] = dict(k="G|T|L", i=9002, r=2, s=[5.0] * 8, c=[1])
     assert any("cannot be read" in b for b in outfield.check(few))
-    # every goal a leading player was in must be kept, however short the move
-    move = lambda *ps: dict(d="2026-11-01", e=[[p, "", 50, 50, "pass"] for p in ps])   # noqa: E731
+    # every goal anyone was in must be in their file, however short the move
     ok = _candidate()
-    ok["goals"] = [dict(lead=[1], total=2), move(1, 2), move(3, 1, 4)]
+    ok["moves"] = outfield.moves_by_player([_move(2, 1), _move(3, 1, 4)])
+    ok["goals"] = [dict(total=2, who=[1, 2, 3, 4])]
     ok["moved"] = {1: [1, 0, 1], 2: [0, 1, 0], 3: [1, 0, 0], 4: [0, 0, 1]}
     assert outfield.check(ok) == []
-    ok["goals"].pop()
-    assert any("missing goal moves" in b for b in outfield.check(ok))
+    ok["moves"][1].pop()
+    assert any("1 players are missing goal moves" in b for b in outfield.check(ok))
+    del ok["moves"][1]      # the whole file gone
+    assert any("1 players are missing goal moves" in b for b in outfield.check(ok))
+    assert any("does not list" in b for b in outfield.check(ok))
+
+
+def _move(*ps, d="2026-11-01", t="Home", a=None):
+    return dict(d=d, t=t, o="Away", m=10, s=ps[-1], a=a, e=[[p, "", 50, 50, "pass"] for p in ps])
+
+
+def test_everyone_in_a_move_has_it():
+    late, early = _move(1, 2, 1, 3, d="2026-11-08"), _move(4, 3, d="2026-11-01")
+    each = outfield.moves_by_player([late, early])
+    assert sorted(each) == [1, 2, 3, 4]
+    assert each[1] == [late], "two touches in one move are one goal"
+    assert each[3] == [early, late], "oldest first"
+
+
+def test_about_plays_one_move_a_team():
+    long, longer = _move(1, 2, 3, 4, 5, a=4), _move(1, 2, 3, 6, 4, 5, a=4)
+    none = [_move(1, 2, 3, 4, 5), _move(3, 4, 5, a=4), _move(1, 4, 1, 4, 5, a=4)]    # no assist; too short; too few left off
+    assert outfield.about_moves([long, longer] + none) == [longer]
+    assert outfield.about_moves([long, _move(1, 2, 3, 4, 5, a=4, t="Other")], n=1) == [long]
 
 
 def test_write_is_whole():
@@ -274,6 +296,14 @@ def test_write_is_whole():
         c["few"] = [dict(cols=["a", "b"])]
         outfield.write(c, tmp)
         assert sorted(os.listdir(tmp)) == ["few.json", "goals.json", "matches.json", "outfield.json"]
+        # a file of moves a player, and none left behind for someone who has no moves now
+        own = os.path.join(tmp, "goals")
+        outfield.write({**c, "moves": {7: [_move(7)], 8: [_move(8)]}}, tmp)
+        assert sorted(os.listdir(own)) == ["7.json", "8.json"]
+        outfield.write({**c, "moves": {8: [_move(9, 8)]}}, tmp)
+        assert os.listdir(own) == ["8.json"]
+        with open(os.path.join(own, "8.json"), encoding="utf-8") as f:
+            assert json.load(f) == [_move(9, 8)]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -291,7 +321,8 @@ def test_weights():
 TESTS = [test_trim, test_fetch_reads_settles_and_stops_at_the_limit, test_positions_the_listing_settles,
          test_percentiles_stay_inside_the_position, test_the_few_are_placed_among_the_scored_who_do_not_move,
          test_the_few_get_a_position_and_change_nobody_elses, test_what_happened_while_a_player_was_on,
-         test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_the_gate, test_write_is_whole, test_weights]
+         test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_everyone_in_a_move_has_it,
+         test_about_plays_one_move_a_team, test_the_gate, test_write_is_whole, test_weights]
 
 
 def main() -> int:
