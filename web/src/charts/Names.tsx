@@ -24,7 +24,7 @@ function Move({ w, g, play }: { w: number; g: Goal; play: number }) {
     let id = 0;
     const t0 = performance.now();
     const step = (ms: number) => {
-      const v = Math.min(n, (ms - t0) / 760);
+      const v = Math.min(n, Math.max(0, ms - t0) / 760);   // the first frame can be stamped before t0
       setT(v);
       if (v < n) id = requestAnimationFrame(step);
     };

@@ -327,6 +327,7 @@ function stopOf(end: End, a: Pt, goal: Pt, f: Frame, r: number, nodes: readonly 
 export function ballAt(L: Layout, t: number): Pt {
   const n = L.nodes.length;
   if (t >= n) return L.lines.length ? L.lines[L.lines.length - 1].tip : L.goal;
+  if (t <= 0) return L.nodes[0];
   const k = Math.floor(t);
   const f = t - k;
   if (f < 1e-6) return L.nodes[k];
