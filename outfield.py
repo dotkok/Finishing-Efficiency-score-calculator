@@ -18,6 +18,8 @@ What it writes, beside the season's FES files in web/public/data/2026/:
   matches.json    every match a player played, scored against every match
                   played in that position
   goals.json      the moves behind goals, for the players most involved only
+  few.json        the season of everyone under 450 minutes, scored against the
+                  players above and never among them (see `few`)
 
 How a score is made (plan section 3):
   1. Each player gets a position: the one the feed lists (centre-back,
@@ -198,21 +200,52 @@ def positions(df: pd.DataFrame, known: dict, minutes: int = MIN_MINUTES) -> pd.D
     does not settle it, a forest of decision trees trained on the players it
     does settle reads it from where they play and what they do; a listed
     defender stays a defender and a listed forward a forward."""
-    from sklearn.ensemble import RandomForestClassifier
-    d = df[(df.minutes >= minutes) & df.ax.notna() & df.pos.isin(list("DMF"))].copy()
+    d = _listings(df[(df.minutes >= minutes) & df.ax.notna() & df.pos.isin(list("DMF"))], known)
+    return _settle(d, _forest(d)).sort_values("minutes").drop_duplicates("pid", keep="last").reset_index(drop=True)
+
+
+def _listings(d: pd.DataFrame, known: dict) -> pd.DataFrame:
+    d = d.copy()
     d["det"] = [known.get(p, {}).get("positions_detailed") or [] for p in d.pid]
     d["role"] = [listed(r) for r in d.itertuples()]
     d["guess"] = d.role.isna()
+    return d
+
+
+def _traits(d: pd.DataFrame):
     n = d.minutes / 90
-    X = pd.DataFrame(dict(ax=d.ax, wide=d.wide, sh=d.total_shots / n, clr=d.total_clearance / n, crs=d.total_cross / n,
-                          D=d.pos.eq("D"), F=d.pos.eq("F"))).values
+    return pd.DataFrame(dict(ax=d.ax, wide=d.wide, sh=d.total_shots / n, clr=d.total_clearance / n, crs=d.total_cross / n,
+                             D=d.pos.eq("D"), F=d.pos.eq("F"))).values
+
+
+def _forest(d: pd.DataFrame):
+    from sklearn.ensemble import RandomForestClassifier
     k = (~d.guess & d.spec.isin(["CB", "LB", "RB", "CM", "DM", "AM", "LW", "RW", "ST"])).values
-    rf = RandomForestClassifier(400, min_samples_leaf=3, random_state=0).fit(X[k], d.role[k].astype(str))
-    P = pd.DataFrame(rf.predict_proba(X), columns=rf.classes_, index=d.index)
+    return RandomForestClassifier(400, min_samples_leaf=3, random_state=0).fit(_traits(d)[k], d.role[k].astype(str))
+
+
+def _settle(d: pd.DataFrame, rf) -> pd.DataFrame:
+    P = pd.DataFrame(rf.predict_proba(_traits(d)), columns=rf.classes_, index=d.index)
     ok = {"D": ["CB", "FB"], "M": ["FB", "CM", "FW"], "F": ["FW"]}
     d["role"] = [r.role if not r.guess else P.loc[r.Index, ok[r.pos]].idxmax() for r in d.itertuples()]
     d["sure"] = [1 if not r.guess else P.loc[r.Index, ok[r.pos]].max() for r in d.itertuples()]
-    return d.sort_values("minutes").drop_duplicates("pid", keep="last").reset_index(drop=True)
+    return d
+
+
+def few_positions(df: pd.DataFrame, known: dict, scored: set, minutes: int = MIN_MINUTES) -> pd.DataFrame:
+    """Everyone who has played and is not scored, each with one position, read by
+    the same rules and the same forest as the scored. Where the feed has no
+    average spot for them either, the listing is all there is: the commonest
+    position under it stands, marked as worked out."""
+    rf = _forest(_listings(df[(df.minutes >= minutes) & df.ax.notna() & df.pos.isin(list("DMF"))], known))
+    d = df[(df.minutes > 0) & df.pos.isin(list("DMF")) & ~df.pid.isin(scored)]
+    d = _listings(d.sort_values("minutes").drop_duplicates("pid", keep="last"), known).reset_index(drop=True)
+    seen = d.ax.notna()
+    got = _settle(d[seen].copy(), rf)
+    d["sure"] = np.nan
+    d.loc[seen, "role"], d.loc[seen, "sure"] = got.role, got.sure
+    d["role"] = d.role.fillna(d.pos.map({"D": "CB", "M": "CM", "F": "FW"}))
+    return d
 
 
 # ── match by match ────────────────────────────────────────────────────────
@@ -293,41 +326,59 @@ def pct(s: pd.Series, R: pd.Series) -> pd.Series:
     return s.groupby(R).rank(pct=True) - 0.5 / s.groupby(R).transform("count")
 
 
-def shrunk_rate(num, den, R, k):
-    """A success rate with k tries at the position's own rate added: a few tries cannot reach the ends."""
-    base = R.map(num.groupby(R).sum() / den.groupby(R).sum())
+def place(s: pd.Series, R: pd.Series, of: pd.Series, Rof: pd.Series) -> pd.Series:
+    """Where a value would fall among the scored players of the position, who are not moved by it."""
+    out = pd.Series(np.nan, index=s.index)
+    for r in R.unique():
+        field, k = np.sort(of[Rof == r].dropna().values), (R == r) & s.notna()
+        if len(field) and k.any():
+            out[k] = (np.searchsorted(field, s[k].values, "left") + np.searchsorted(field, s[k].values, "right")) / 2 / len(field)
+    return out
+
+
+def shrunk_rate(num, den, R, k, rate=None):
+    """A success rate with k tries at the position's own rate added: a few tries cannot reach the ends.
+    `rate` is the position's rate when someone else's season sets it."""
+    base = R.map(num.groupby(R).sum() / den.groupby(R).sum() if rate is None else rate)
     return (num + k * base) / (den + k)
 
 
-def measures(d: pd.DataFrame, IM=None, FES=None) -> pd.DataFrame:
-    """Each measure, raw, a row a player."""
+def measures(d: pd.DataFrame, IM=None, FES=None, ref: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Each measure, raw, a row a player. `ref` holds the scored players when `d` does not:
+    the position's own rates, and what a mix of passes should complete, are then theirs."""
     R, n = d.role, d.minutes / 90
+    g = d if ref is None else ref
+
+    def rate(won, tried, k):
+        return shrunk_rate(won(d), tried(d), R, k, won(g).groupby(g.role).sum() / tried(g).groupby(g.role).sum())
+
     o = pd.DataFrame(index=d.index)
     adj = 50 / (100 - d.poss.fillna(50))     # a team that has the ball less has more of it to win back
     for k, c in (("rec", "ball_recovery"), ("tk", "total_tackle"), ("int", "interception"),
                  ("clr", "total_clearance"), ("blk", "outfielder_block")):
         o[k] = d[c] * adj / n
-    o["tack"] = shrunk_rate(d.total_tackle, d.total_tackle + d.challenge_lost, R, 10)
+    o["tack"] = rate(lambda x: x.total_tackle, lambda x: x.total_tackle + x.challenge_lost, 10)
     o["gwin"] = (d.total_tackle - d.challenge_lost) * adj / n
-    o["aer"] = shrunk_rate(d.aerial_won, d.aerial_won + d.aerial_lost, R, 12)
+    o["aer"] = rate(lambda x: x.aerial_won, lambda x: x.aerial_won + x.aerial_lost, 12)
     o["awin"] = d.aerial_won / n
     # completion above what the player's mix of passes and the team's possession predict
-    tp = d.total_pass.clip(lower=1)
-    X = np.column_stack([np.ones(len(d)), d.total_opposition_half_passes / tp, d.total_long_balls / tp,
-                         d.poss.fillna(50) / 50])
-    y, ex = d.accurate_pass / tp, pd.Series(0.0, index=d.index)
+    def passes(x):
+        t = x.total_pass.clip(lower=1)
+        return np.column_stack([np.ones(len(x)), x.total_opposition_half_passes / t, x.total_long_balls / t,
+                                x.poss.fillna(50) / 50]), x.accurate_pass / t, t.values
+    (X, y, _), (Xg, yg, tg), ex = passes(d), passes(g), pd.Series(0.0, index=d.index)
     for r in ROLES:
-        k = (R == r).values
-        if k.sum() > 10:
-            b, *_ = np.linalg.lstsq(X[k] * np.sqrt(tp.values[k])[:, None], y.values[k] * np.sqrt(tp.values[k]), rcond=None)
+        k, kg = (R == r).values, (g.role == r).values
+        if kg.sum() > 10:
+            b, *_ = np.linalg.lstsq(Xg[kg] * np.sqrt(tg[kg])[:, None], yg.values[kg] * np.sqrt(tg[kg]), rcond=None)
             ex[k] = X[k] @ b
     o["comp"] = y - ex
-    o["opp"] = shrunk_rate(d.accurate_opposition_half_passes, d.total_opposition_half_passes, R, 40)
+    o["opp"] = rate(lambda x: x.accurate_opposition_half_passes, lambda x: x.total_opposition_half_passes, 40)
     o["longv"], o["crossv"], o["oppv"] = d.accurate_long_balls / n, d.accurate_cross / n, d.accurate_opposition_half_passes / n
     o["pca"], o["kp"], o["xa"], o["a"] = (d.progressive_ball_carries_count / n, d.key_pass / n,
                                           d.expected_assists / n, d.goal_assist / n)
     o["DW"] = d.won_contest / n
-    o["DE"] = shrunk_rate(d.won_contest, d.total_contest, R, 15)
+    o["DE"] = rate(lambda x: x.won_contest, lambda x: x.total_contest, 15)
     o["DA"] = d.total_contest / n
     o["BR"] = -(d.dispossessed + d.unsuccessful_touch) / d.touches.clip(lower=1)
     for c in ("npx", "nsh", "big"):
@@ -337,11 +388,12 @@ def measures(d: pd.DataFrame, IM=None, FES=None) -> pd.DataFrame:
     return o
 
 
-def score(d: pd.DataFrame, IM=None, FES=None, K: dict | None = None):
-    """(scores and percentiles, raw measures). A score runs 0 to 1, 0.5 average."""
+def score(d: pd.DataFrame, IM=None, FES=None, K: dict | None = None, ref: tuple | None = None):
+    """(scores and percentiles, raw measures). A score runs 0 to 1, 0.5 average.
+    `ref` = (the scored players, their raw measures): `d` is then placed among them."""
     K = K if K is not None else steadiness()
-    w = measures(d, IM, FES)
-    P = pd.DataFrame({c: pct(w[c], d.role) for c in MEASURES})
+    w = measures(d, IM, FES, None if ref is None else ref[0])
+    P = pd.DataFrame({c: pct(w[c], d.role) if ref is None else place(w[c], d.role, ref[1][c], ref[0].role) for c in MEASURES})
     o = P.copy()
     S = pd.DataFrame({c: .5 + (P[c] - .5) * (d.minutes / (d.minutes + K.get(c, 0))) for c in MEASURES})
     for a, ps in PARTS.items():
@@ -399,33 +451,13 @@ def _goals(s: Season):
     return moved, out
 
 
-def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log=print) -> dict:
-    s = Season(cache, matches)
-    gap = s.missing()
-    if gap:
-        raise RuntimeError(f"{len(gap)} of {len(s.events)} matches have no details yet; the scores wait for all of them")
-    d = positions(season_table(s), s.known)
-    names = {u: (p, q, lg) for u, p, q, lg in s.board[["_us_id", "Player", "Squad", "League"]].itertuples(index=False)}
-    d["uid"] = [f"bz{p}-{lg}" for p, lg in zip(d.pid, d.lg)]
-    d = d[d.uid.isin(names)].reset_index(drop=True)
-    d["fes"] = pd.to_numeric(d.uid.map(fes_scores(s.board)))
-    ch = chances(s)
-    for c in ("npx", "nsh", "big"):
-        d[c] = d.pid.map(ch.groupby("player_id")[c].sum()).fillna(0)
-    M = match_rows(s).join(ch, on=["ev", "player_id"])
-    M[["npx", "nsh", "big"]] = M[["npx", "nsh", "big"]].fillna(0)
-    g = M.groupby("player_id")[["f", "ag", "minutes_played"]].sum()
-    im = d.pid.map((g.f - g.ag) / (g.minutes_played / 90))
-    o, w = score(d, IM=im, FES=d.fes, K=K)
-    d["ALL"] = o.ALL
-
-    # the numbers each page shows beside the scores
+def _figures(d: pd.DataFrame, w: pd.DataFrame, im: pd.Series, moved: dict) -> pd.DataFrame:
+    """The numbers each page shows beside the scores."""
     n = d.minutes / 90
     adj = 50 / (100 - d.poss.fillna(50))
     tp = d.total_pass.clip(lower=1)
     y = d.accurate_pass / tp
     gt, at = d.total_tackle + d.challenge_lost, d.aerial_won + d.aerial_lost
-    moved, goals = _goals(s)
     C = dict(rec=d.ball_recovery / n, tkl=d.total_tackle / n, int=d.interception / n, clr=d.total_clearance / n,
              blk=d.outfielder_block / n, poss=d.poss,
              ff=(d.total_tackle + d.interception) / n, ll=(d.total_clearance + d.outfielder_block) / n,
@@ -445,16 +477,12 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
              ax=d.ax, ay=d.ay, min=d.minutes, xgd=im)
     for k, ix in (("gm", 0), ("ga", 1), ("gs", 2)):
         C[k] = d.pid.map(lambda p: moved[p][ix] if p in moved else 0)
-    cols = list(C)
-    C = pd.DataFrame(C)
-    parts = [list(PARTS[a]) for a in SCORES]
-    roles = []
-    for r in ROLES:
-        ww = {**{a: WEIGHTS[r].get(a, 0) for a in SCORES}, "TEA": 0}
-        sm = sum(ww.values())
-        roles.append(dict(id=r, name=ROLE_NAMES[r][0], many=ROLE_NAMES[r][1], one=ROLE_NAMES[r][2],
-                          w=[round(ww[a] / sm, 3) for a in SCORES]))
-    rows = []
+    return pd.DataFrame(C)
+
+
+def _rows(d: pd.DataFrame, o: pd.DataFrame, C: pd.DataFrame, names: dict) -> list:
+    """A row a player, as the app reads it."""
+    parts, rows = [list(PARTS[a]) for a in SCORES], []
     for j in d.index:
         t = d.loc[j]
         rows.append(dict(k="|".join(names[t.uid]), i=int(t.pid), r=ROLES.index(t.role),
@@ -462,7 +490,68 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
                          g=int(bool(t.guess)),
                          s=[_num(np.clip(5 + 17 * (o.at[j, q] - .5), .2, 9.8)) for q in SCORES],
                          p=[[None if pd.isna(o.at[j, x]) else int(round(100 * o.at[j, x])) for x in ps] for ps in parts],
-                         c=[_num(C.at[j, k], 3) for k in cols]))
+                         c=[_num(C.at[j, k], 3) for k in C.columns]))
+    return rows
+
+
+def few(s: Season, table: pd.DataFrame, d: pd.DataFrame, w: pd.DataFrame, M: pd.DataFrame, fes, names: dict, moved: dict, K=None) -> list:
+    """The season of everyone who has played but not 450 minutes at one club.
+
+    They are placed among the scored players of their position, who do not
+    move: not a score, a rank or an average above is worked out with them in
+    it. The same pull toward the middle applies, and with so few minutes it is
+    most of the score: at 45 minutes hardly anything is left but 5. Season
+    figures only: their matches are not written out one by one."""
+    u = few_positions(table, s.known, set(d.pid))
+    u["uid"] = [f"bz{p}-{lg}" for p, lg in zip(u.pid, u.lg)]
+    u = u[u.uid.isin(names)].reset_index(drop=True)
+    if not len(u):
+        return []
+    u["fes"] = pd.to_numeric(u.uid.map(fes))
+    # at this club alone: a short stay is not to be credited with another's shots
+    here = M.groupby(["player_id", "team_id"])[["npx", "nsh", "big", "f", "ag", "minutes_played"]].sum()
+    at = here.reindex(pd.MultiIndex.from_arrays([u.pid, u.tid])).reset_index(drop=True)
+    for c in ("npx", "nsh", "big"):
+        u[c] = at[c].fillna(0)
+    im = (at.f - at.ag) / (at.minutes_played / 90)
+    o, wu = score(u, IM=im, FES=u.fes, K=K, ref=(d, w))
+    return _rows(u, o, _figures(u, wu, im, moved), names)
+
+
+def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log=print) -> dict:
+    s = Season(cache, matches)
+    gap = s.missing()
+    if gap:
+        raise RuntimeError(f"{len(gap)} of {len(s.events)} matches have no details yet; the scores wait for all of them")
+    table = season_table(s)
+    d = positions(table, s.known)
+    names = {u: (p, q, lg) for u, p, q, lg in s.board[["_us_id", "Player", "Squad", "League"]].itertuples(index=False)}
+    d["uid"] = [f"bz{p}-{lg}" for p, lg in zip(d.pid, d.lg)]
+    d = d[d.uid.isin(names)].reset_index(drop=True)
+    fes = fes_scores(s.board)
+    d["fes"] = pd.to_numeric(d.uid.map(fes))
+    ch = chances(s)
+    for c in ("npx", "nsh", "big"):
+        d[c] = d.pid.map(ch.groupby("player_id")[c].sum()).fillna(0)
+    M = match_rows(s).join(ch, on=["ev", "player_id"])
+    M[["npx", "nsh", "big"]] = M[["npx", "nsh", "big"]].fillna(0)
+    g = M.groupby("player_id")[["f", "ag", "minutes_played"]].sum()
+    im = d.pid.map((g.f - g.ag) / (g.minutes_played / 90))
+    o, w = score(d, IM=im, FES=d.fes, K=K)
+    d["ALL"] = o.ALL
+
+    moved, goals = _goals(s)
+    C = _figures(d, w, im, moved)
+    cols = list(C.columns)
+    parts = [list(PARTS[a]) for a in SCORES]
+    roles = []
+    for r in ROLES:
+        ww = {**{a: WEIGHTS[r].get(a, 0) for a in SCORES}, "TEA": 0}
+        sm = sum(ww.values())
+        roles.append(dict(id=r, name=ROLE_NAMES[r][0], many=ROLE_NAMES[r][1], one=ROLE_NAMES[r][2],
+                          w=[round(ww[a] / sm, 3) for a in SCORES]))
+    rows = _rows(d, o, C, names)
+    under = few(s, table, d, w, M, fes, names, moved, K)
     through = max(e["event_date"] for _, e in s.events.values())[:10]
     head = dict(roles=roles, cols=cols, parts=parts, through=through, players=len(rows))
 
@@ -521,9 +610,10 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
     keep = [x for x in goals if any(z[0] in lead for z in x["e"])]
     log(f"{len(rows)} players ({', '.join(f'{r} {(d.role == r).sum()}' for r in ROLES)}; "
         f"{int(d.guess.sum())} placed by where they play), {len(recs) - 1} with matches, "
-        f"{len(goals)} goals, {len(keep)} moves kept, through {through}")
+        f"{len(goals)} goals, {len(keep)} moves kept, {len(under)} more players under {MIN_MINUTES} minutes, through {through}")
     return {"outfield": [head] + rows, "matches": recs,
             "goals": [dict(lead=sorted(int(x) for x in lead), total=len(goals))] + sorted(keep, key=lambda x: x["d"]),
+            "few": [dict(cols=cols, through=through, players=len(under), under=MIN_MINUTES)] + under,
             "moved": {int(p): list(v) for p, v in moved.items()},
             "season": s, "table": d, "M": M}
 
@@ -569,6 +659,15 @@ def check(new: dict, previous: list | None = None) -> list:
         if short:
             bad.append(f"{len(short)} leading players are missing goal moves (first: {short[0]})")
     have = {x["i"] for x in rows}
+    # whoever has too few minutes is beside the scored, never among them
+    under = new.get("few", [{}])[1:]
+    both = [x["k"] for x in under if x["i"] in have]
+    if both:
+        bad.append(f"{len(both)} players are both scored and under {MIN_MINUTES} minutes (first: {both[0]})")
+    odd = [x["k"] for x in under if len(x["s"]) != len(SCORES) or len(x["c"]) != len(head["cols"])
+           or any(v is not None and not (.2 <= v <= 9.8) for v in x["s"][:7])]
+    if odd:
+        bad.append(f"{len(odd)} players under {MIN_MINUTES} minutes have a row that cannot be read (first: {odd[0]})")
     extra = [g["i"] for g in new["matches"][1:] if g["i"] not in have]
     if extra:
         bad.append(f"{len(extra)} players have matches but no row")
@@ -585,7 +684,9 @@ def write(new: dict, folder: str = OUT) -> None:
     """Each file whole or not at all; outfield.json last, as the app reads it first."""
     os.makedirs(folder, exist_ok=True)
     J = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))   # noqa: E731
-    for name in ("matches", "goals", "outfield"):
+    for name in ("few", "matches", "goals", "outfield"):
+        if name not in new:
+            continue
         text = "[\n" + ",\n".join(J(x) for x in new[name]) + "\n]"
         tmp = os.path.join(folder, f".{name}.json.new")
         with open(tmp, "w", encoding="utf-8") as f:

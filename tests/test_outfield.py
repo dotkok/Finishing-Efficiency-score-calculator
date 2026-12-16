@@ -24,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 import outfield  # noqa: E402
@@ -129,6 +130,44 @@ def test_percentiles_stay_inside_the_position():
     assert 0.6 < r[0] < 0.7 and r[0] > r[1], r
 
 
+def test_the_few_are_placed_among_the_scored_who_do_not_move():
+    R, of = pd.Series(["FW"] * 4), pd.Series([1.0, 2.0, 3.0, 4.0])
+    at = outfield.place(pd.Series([0.0, 2.5, 4.0, np.nan, 9.0, 1.0]), pd.Series(["FW"] * 5 + ["CB"]), of, R)
+    # below them all, between two, level with the best, not measured, above them all, nobody to be placed among
+    assert list(at.round(3).fillna(-1)) == [0.0, 0.5, 0.875, -1, 1.0, -1], list(at)
+    # a rate is pulled toward the scored players' own, not toward the few's
+    r = outfield.shrunk_rate(pd.Series([2.0]), pd.Series([2.0]), pd.Series(["FW"]), 8, pd.Series({"FW": .5}))
+    assert abs(r[0] - .6) < 1e-9, r
+
+
+def _table():
+    """A made-up season: 90 players with the minutes to be scored and 12 without."""
+    rng = np.random.default_rng(7)
+    rows = []
+    for i in range(102):
+        pos, spec, ax, wide = [("D", "CB", 30, 8), ("D", "LB", 45, 36), ("M", "CM", 52, 10), ("F", "ST", 72, 8)][i % 4]
+        n = int(rng.integers(500, 1400)) if i < 90 else int(rng.integers(20, 440))
+        r = dict(pid=i + 1, name=f"P{i}", team="T", pos=pos, spec=spec, minutes=n, ax=ax + rng.normal(0, 3), wide=wide + rng.normal(0, 2))
+        for c in ("total_shots", "total_clearance", "total_cross"):
+            r[c] = rng.poisson(n / 90)
+        rows.append(r)
+    rows[100]["ax"] = rows[100]["wide"] = np.nan        # the feed has no average spot for this one
+    return pd.DataFrame(rows)
+
+
+def test_the_few_get_a_position_and_change_nobody_elses():
+    t = _table()
+    known = {}
+    d = outfield.positions(t, known)
+    assert len(d) == 90 and d.minutes.min() >= outfield.MIN_MINUTES
+    few = outfield.few_positions(t, known, set(d.pid))
+    assert set(few.pid) == set(range(91, 103)) and few.role.isin(outfield.ROLES).all()
+    assert few.set_index("pid").at[101, "role"] == "CB"     # no average spot: the listing is enough
+    # the same table without them: the scored are read exactly as before
+    alone = outfield.positions(t[t.minutes >= outfield.MIN_MINUTES].reset_index(drop=True), known)
+    assert list(alone.role) == list(d.role) and list(alone.pid) == list(d.pid)
+
+
 def _season(inc, mp, shots, home=10, away=20):
     s = outfield.Season.__new__(outfield.Season)
     s.events = {1: ("premier_league", {"id": 1, "event_date": "2026-11-01T15:00:00+00:00", "home_team_id": home,
@@ -206,6 +245,14 @@ def test_the_gate():
     assert any("gone" in b for b in outfield.check(good, prev))
     newer = _candidate(through="2026-12-09")["outfield"]
     assert any("older" in b for b in outfield.check(good, newer))
+    # the few are beside the scored, never among them, and their rows can be read
+    few = _candidate()
+    few["few"] = [dict(cols=["a", "b"]), dict(k="F|T|L", i=9001, r=2, s=[5.0] * 8, c=[1, 2])]
+    assert outfield.check(few) == []
+    few["few"].append(dict(k="P3|T|L", i=3, r=2, s=[5.0] * 8, c=[1, 2]))
+    assert any("both scored and under" in b for b in outfield.check(few))
+    few["few"][2] = dict(k="G|T|L", i=9002, r=2, s=[5.0] * 8, c=[1])
+    assert any("cannot be read" in b for b in outfield.check(few))
     # every goal a leading player was in must be kept, however short the move
     move = lambda *ps: dict(d="2026-11-01", e=[[p, "", 50, 50, "pass"] for p in ps])   # noqa: E731
     ok = _candidate()
@@ -224,6 +271,9 @@ def test_write_is_whole():
         assert sorted(os.listdir(tmp)) == ["goals.json", "matches.json", "outfield.json"]
         with open(os.path.join(tmp, "outfield.json"), encoding="utf-8") as f:
             assert len(json.load(f)) == len(c["outfield"])
+        c["few"] = [dict(cols=["a", "b"])]
+        outfield.write(c, tmp)
+        assert sorted(os.listdir(tmp)) == ["few.json", "goals.json", "matches.json", "outfield.json"]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -239,7 +289,8 @@ def test_weights():
 
 
 TESTS = [test_trim, test_fetch_reads_settles_and_stops_at_the_limit, test_positions_the_listing_settles,
-         test_percentiles_stay_inside_the_position, test_what_happened_while_a_player_was_on,
+         test_percentiles_stay_inside_the_position, test_the_few_are_placed_among_the_scored_who_do_not_move,
+         test_the_few_get_a_position_and_change_nobody_elses, test_what_happened_while_a_player_was_on,
          test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_the_gate, test_write_is_whole, test_weights]
 
 
