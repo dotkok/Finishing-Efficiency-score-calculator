@@ -41,8 +41,8 @@ function download(name: string, text: string) {
 }
 
 /** One row: it lights up when its player is pointed at anywhere else, and lights them there. */
-const Row = memo(function Row({ r, on, live, compact, onSelect }: {
-  r: Ranked; on: boolean; live: boolean; compact?: boolean; onSelect: (key: string) => void;
+const Row = memo(function Row({ r, on, live, onSelect }: {
+  r: Ranked; on: boolean; live: boolean; onSelect: (key: string) => void;
 }) {
   const hot = useIsHot(r.key);
   const move = (e: React.KeyboardEvent<HTMLTableRowElement>) => {
@@ -66,7 +66,7 @@ const Row = memo(function Row({ r, on, live, compact, onSelect }: {
           <span className="club">{r.squad} · <LeagueTag league={r.league} /></span>
         </div>
       </td>
-      {!compact && <td className="c"><MicroBars c={r.comps} /></td>}
+      <td className="c"><MicroBars c={r.comps} /></td>
       <td className="fes"><FesBar v={r.fes} /></td>
       {live && <td className="n">{r.totals!.gls}</td>}
       {live && <td className="n">{fmt.xg(r.totals!.xg)}</td>}
@@ -77,20 +77,18 @@ const Row = memo(function Row({ r, on, live, compact, onSelect }: {
   );
 });
 
-export function Leaderboard({ rows, query, selected, onSelect, live: hasTotals, compact, csvName }: {
+export function Leaderboard({ rows, query, selected, onSelect, live, csvName }: {
   rows: readonly Ranked[];
   /** What is typed in the search: when it empties the list, the way back says so. */
   query?: string;
   selected: string | null;
-  onSelect: (key: string) => void;
+  /** The player pressed, and everyone on the list as it stands, in order. */
+  onSelect: (key: string, order: string[]) => void;
   /** 2025/26: totals exist. */
   live: boolean;
-  /** A player is open beside the table: keep rank, player, FES and percentile only. */
-  compact?: boolean;
   /** The export's file name. */
   csvName: string;
 }) {
-  const live = hasTotals && !compact;
   const [sort, setSort] = useState<{ k: SortKey; desc: boolean }>({ k: 'rank', desc: false });
   const [page, setPage] = useState('25');
   const STEP = page === 'all' ? Infinity : Number(page);
@@ -133,8 +131,8 @@ export function Leaderboard({ rows, query, selected, onSelect, live: hasTotals, 
     );
   };
   // one function for every row, so a re-render above does not re-render them all
-  const pick = useRef(onSelect);
-  pick.current = onSelect;
+  const pick = useRef<(key: string) => void>(() => undefined);
+  pick.current = (key) => onSelect(key, sorted.map((r) => r.key));
   const [select] = useState(() => (key: string) => pick.current(key));
 
   if (!rows.length) {
@@ -149,7 +147,7 @@ export function Leaderboard({ rows, query, selected, onSelect, live: hasTotals, 
           <tr>
             {head('rank', '#', 'n')}
             {head('name', 'Player', 'l')}
-            {!compact && <th scope="col" className="c"><span className="th" title="The four components: overperformance, shot selection, conversion, big chances">Make-up</span></th>}
+            <th scope="col" className="c"><span className="th" title="The four components: overperformance, shot selection, conversion, big chances">Make-up</span></th>
             {head('rank', 'FES', 'fes', 'Finishing efficiency, 0-10 within this view')}
             {live && head('gls', 'G', 'n', 'Goals')}
             {live && head('xg', 'xG', 'n', 'Expected goals')}
@@ -159,13 +157,13 @@ export function Leaderboard({ rows, query, selected, onSelect, live: hasTotals, 
           </tr>
         </thead>
         <tbody ref={body}>
-          {visible.map((r) => <Row key={r.key} r={r} on={r.key === selected} live={live} compact={compact} onSelect={select} />)}
+          {visible.map((r) => <Row key={r.key} r={r} on={r.key === selected} live={live} onSelect={select} />)}
         </tbody>
       </table>
       <ol className="lb-list" aria-label="Players">
         {visible.map((r) => (
           <li key={r.key}>
-            <button type="button" aria-current={r.key === selected ? 'true' : undefined} onClick={() => onSelect(r.key)}>
+            <button type="button" aria-current={r.key === selected ? 'true' : undefined} onClick={() => select(r.key)}>
               <span className="num rank">{r.rank}</span>
               <span className="who">
                 <span className="name">{r.name}<FewShots sh={r.totals?.sh} league={r.league} /></span>

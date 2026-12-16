@@ -107,7 +107,6 @@
   .hits .hint { margin: 8px 2px 0; }
 }
 .empty .elsewhere { margin-top: 14px; }
-.ov-grid.with-panel .ov-side { top: calc(var(--head-h) + var(--filters-h, 96px) + 12px); }
 .ov-goals { margin-top: 18px; scroll-margin-top: 170px; }
 #goals { scroll-margin-top: calc(var(--head-h) + var(--filters-h, 96px) + 14px); }
 

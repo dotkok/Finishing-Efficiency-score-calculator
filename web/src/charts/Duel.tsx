@@ -33,15 +33,24 @@ export interface Line {
   /** Place in the field on this measure. */
   ra: number;
   rb: number;
+  /** Out of how many: each one's own position where the two differ. */
   n: number;
+  nOfB: number;
   /** -1 = A ahead, 1 = B ahead, 0 = level or not a contest. */
   lead: -1 | 0 | 1;
   /** Counts towards who leads (minutes played does not). */
   counts: boolean;
 }
 
-/** Both players on each measure, against the field they were scored in. */
+/** One position's players on a measure; everyone where there are no positions (FES). */
+const kin = (board: readonly Ranked[], p: Ranked) => board.filter((r) => r.o?.role === p.o?.role);
+/**
+ * Both players on each measure, against the field they were scored in. Two
+ * from different positions share the field the bars run across, and each has
+ * their place among their own.
+ */
 export function linesFor(ms: readonly Measure[], board: readonly Ranked[], A: Ranked, B: Ranked): Line[] {
+  const [ofA, ofB] = [kin(board, A), kin(board, B)];
   const out: Line[] = [];
   for (const m of ms) {
     const [a, b] = [m.get(A), m.get(B)];
@@ -53,7 +62,12 @@ export function linesFor(ms: readonly Measure[], board: readonly Ranked[], A: Ra
     const counts = !['min', 'gt', 'at', 'dt', 'ax', 'exp', 'poss'].includes(m.id);
     // level when they read the same, whatever the unseen decimals say
     const lead = !counts || m.f(a) === m.f(b) ? 0 : (m.low ? a < b : a > b) ? -1 : 1;
-    out.push({ m, a, b, na: at(a), nb: at(b), ra: 1 + vals.filter((v) => (m.low ? v < a : v > a)).length, rb: 1 + vals.filter((v) => (m.low ? v < b : v > b)).length, n: vals.length, lead, counts });
+    const place = (rs: readonly Ranked[], x: number) => {
+      const own = rs.map(m.get).filter(Number.isFinite);
+      return [1 + own.filter((v) => (m.low ? v < x : v > x)).length, own.length];
+    };
+    const [[ra, n], [rb, nOfB]] = [place(ofA, a), place(ofB, b)];
+    out.push({ m, a, b, na: at(a), nb: at(b), ra, rb, n, nOfB, lead, counts });
   }
   return out;
 }
@@ -73,7 +87,7 @@ export function DuelBars({ lines, A, B, pick }: { lines: readonly Line[]; A: Ran
         <li key={l.m.id} style={{ '--k': k } as React.CSSProperties}>
           <span className={`v a${side(l, -1)}`}><b className="num">{l.m.f(l.a)}</b><i className="num" title={`${ord(l.ra)} of ${l.n} in this view`}>{ord(l.ra)}</i></span>
           <span className="label"><Name l={l} text={l.m.short} pick={pick} />{!pick && <UnitTag m={l.m} who={[A, B]} />}</span>
-          <span className={`v b${side(l, 1)}`}><i className="num" title={`${ord(l.rb)} of ${l.n} in this view`}>{ord(l.rb)}</i><b className="num">{l.m.f(l.b)}</b></span>
+          <span className={`v b${side(l, 1)}`}><i className="num" title={`${ord(l.rb)} of ${l.nOfB} in this view`}>{ord(l.rb)}</i><b className="num">{l.m.f(l.b)}</b></span>
           <span className="track a" aria-hidden="true"><span className={side(l, -1).trim()} style={{ width: `${l.na * 100}%` }} /></span>
           <span className="track b" aria-hidden="true"><span className={side(l, 1).trim()} style={{ width: `${l.nb * 100}%` }} /></span>
         </li>
@@ -152,7 +166,7 @@ function Strip({ l, w, board, A, B, onPick, pick }: {
         <svg width={w} height={H} role="img" onPointerMove={(e) => { setMine(true); setHot(near(e)?.r.key ?? null); }}
           onPointerLeave={() => { setMine(false); setHot(null); }}
           onClick={(e) => { const f = near(e); if (f && f.r.key !== A.key && f.r.key !== B.key) onPick(f.r.key); }}
-          aria-label={`${m.label}: ${A.name} ${m.f(l.a)}, ${ord(l.ra)} of ${l.n}; ${B.name} ${m.f(l.b)}, ${ord(l.rb)}. The middle of the field is ${m.f(med)}.`}>
+          aria-label={`${m.label}: ${A.name} ${m.f(l.a)}, ${ord(l.ra)} of ${l.n}; ${B.name} ${m.f(l.b)}, ${ord(l.rb)} of ${l.nOfB}. The middle of the field is ${m.f(med)}.`}>
           <line className="base" x1={7} x2={w - 7} y1={15} y2={15} />
           <path className="ticks" d={ticks} />
           <line className="med" x1={x(med)} x2={x(med)} y1={4} y2={26} />
@@ -165,7 +179,7 @@ function Strip({ l, w, board, A, B, onPick, pick }: {
           <Tip x={x(h.v)} y={46} w={w}>
             <p className="tip-name">{h.r.name}</p>
             <p className="tip-sub">{h.r.squad} · {h.r.league}</p>
-            <p className="tip-nums num">{m.short} {m.f(h.v)} · {ord(1 + field.filter((f) => f.v > h.v).length)} of {field.length}</p>
+            <p className="tip-nums num">{m.short} {m.f(h.v)} · {ord(1 + field.filter((f) => f.r.o?.role === h.r.o?.role && f.v > h.v).length)} of {field.filter((f) => f.r.o?.role === h.r.o?.role).length}</p>
             {other && <p className="tip-sub">Press to compare with {A.name}</p>}
           </Tip>
         )}

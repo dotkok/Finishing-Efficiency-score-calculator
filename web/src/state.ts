@@ -7,9 +7,14 @@
  *   #/charts?ex=sh.xgps.gls.top.med   (the explorer: across.up.size.colour.lines)
  *   &mins=900 (FES's minimum minutes)   &om=900 (Inchstone's)   ?s=2026e (Europe)
  *   &om=0 (Inchstone, with everyone under 450 minutes listed too, unranked)
+ *   &p=<player key>&list=1 (the board, with them lit on it; without list=1 the
+ *   Overview and Finishing open their page)
  * The season is 2026/27 when the link names none. A link from the FES app
  * (some setting but no season) meant 2025/26, so it still opens 2025/26; new
- * links always name the season when they carry anything else.
+ * links always name the season when they carry anything else. The same goes for
+ * the position: it is every one of them when the link is bare, and a link that
+ * carries something but names none is from before 2026-12-16, when the app
+ * started on midfielders, so it still opens on them; new ones say role=all.
  * Filter changes replace the history entry (no back-button spam); moving
  * between views pushes one.
  */
@@ -17,6 +22,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Filters, PosKey, SeasonId } from './model.ts';
 import { DEFAULT_FLOOR, FLOORS, isEurope, isEuropean, isLive, MINUTES } from './model.ts';
 import type { LensId } from './out.ts';
+import { ALL } from './out.ts';
 
 export type View = 'overview' | 'finishing' | 'charts' | 'shots' | 'goals' | 'compare' | 'leagues' | 'calculator' | 'about';
 export const VIEWS: View[] = ['overview', 'finishing', 'charts', 'shots', 'goals', 'compare', 'leagues', 'calculator', 'about'];
@@ -27,6 +33,8 @@ export interface AppState {
   filters: Filters;
   /** The selected player (overview, finishing, charts, shots), or compare's A and B. */
   p: string | null;
+  /** The board stays, with that player lit on it, where their page would open. */
+  list: boolean;
   a: string | null;
   b: string | null;
   /** Leagues view metric. */
@@ -40,7 +48,9 @@ export interface AppState {
 const LENS_IDS: LensId[] = ['all', 'ball', 'duel', 'pass', 'crea', 'drib', 'chan', 'fin'];
 /** 0 lists everyone who has played; the ranking itself still starts at 450. */
 export const OUT_MINS = [0, 450, 900, 1200];
-const DEFAULTS = { role: 2, by: 'all' as LensId, mins: 450 };
+/** Where a link from before every position could be shown at once starts. */
+const BEFORE_ALL = 2;
+const DEFAULTS = { role: ALL, by: 'all' as LensId, mins: 450 };
 
 export function parse(hash = window.location.hash): AppState {
   const raw = hash.replace(/^#\/?/, '');
@@ -53,7 +63,8 @@ export function parse(hash = window.location.hash): AppState {
     : [...q.keys()].length ? '2025' : '2026';
   const min = Number(q.get('min'));
   const mins = Number(q.get('mins'));
-  const role = Number(q.get('role'));
+  const role = q.has('role') ? Number(q.get('role')) : NaN;
+  const older = !q.has('role') && season === '2026' && view !== 'finishing' && view !== 'shots' && view !== 'about' && [...q.keys()].some((k) => k !== 's');
   const by = q.get('by') as LensId | null;
   // an absent or empty one is not a nought: 450 is where it starts
   const om = q.get('om') ? Number(q.get('om')) : NaN;
@@ -66,11 +77,12 @@ export function parse(hash = window.location.hash): AppState {
       pos: (q.get('pos') === 'FMD' ? 'FMD' : 'F') as PosKey,
       floor: season === '2015' ? 20 : Number.isFinite(min) && q.has('min') ? Math.max(0, min) : DEFAULT_FLOOR(season),
       minutes: isLive(season) && Number.isFinite(mins) ? Math.max(0, mins) : 0,
-      role: q.has('role') && Number.isInteger(role) && role >= 0 && role <= 3 ? role : DEFAULTS.role,
+      role: Number.isInteger(role) && role >= 0 && role <= 3 ? role : older ? BEFORE_ALL : DEFAULTS.role,
       by: by && LENS_IDS.includes(by) ? by : DEFAULTS.by,
       mins: OUT_MINS.includes(om) ? om : DEFAULTS.mins,
     },
     p: q.get('p'),
+    list: q.get('list') === '1',
     a: q.get('a'),
     b: q.get('b'),
     m: q.get('m') ?? 'fes',
@@ -92,6 +104,7 @@ export function serialize(s: AppState): string {
     if (f.mins !== DEFAULTS.mins) q.set('om', String(f.mins));
   }
   if ((s.view === 'overview' || s.view === 'finishing' || s.view === 'charts' || s.view === 'shots' || s.view === 'goals') && s.p) q.set('p', s.p);
+  if ((s.view === 'overview' || s.view === 'finishing') && s.p && s.list) q.set('list', '1');
   if (s.view === 'shots' && s.k === 'league') q.set('k', 'league');
   if (s.view === 'charts' && s.ex) q.set('ex', s.ex);
   if (s.view === 'compare') {
@@ -99,6 +112,7 @@ export function serialize(s: AppState): string {
     if (s.b) q.set('b', s.b);
   }
   if (s.view === 'leagues' && s.m !== 'fes') q.set('m', s.m);
+  if (f.season === '2026' && f.role === ALL && q.size) q.set('role', 'all');
   // the season first, and always beside anything else (see the note above)
   const rest = q.toString();
   const qs = f.season !== '2026' || rest ? `s=${f.season}${rest ? `&${rest}` : ''}` : '';
@@ -107,7 +121,15 @@ export function serialize(s: AppState): string {
 
 export type Patch = Omit<Partial<AppState>, 'filters'> & { filters?: Partial<Filters> };
 
-export function useAppState(): [AppState, (patch: Patch, push?: boolean) => void] {
+/**
+ * `push` leaves the last page in the browser's history; 'open' also marks the
+ * new entry as a player opened from the board behind it, so the way back to
+ * the board is the browser's own.
+ */
+export type Update = (patch: Patch, push?: boolean | 'open') => void;
+export const cameFromBoard = () => (window.history.state as { board?: boolean } | null)?.board === true;
+
+export function useAppState(): [AppState, Update] {
   const [state, setState] = useState<AppState>(() => parse());
   useEffect(() => {
     const on = () => setState(parse());
@@ -118,7 +140,7 @@ export function useAppState(): [AppState, (patch: Patch, push?: boolean) => void
       window.removeEventListener('popstate', on);
     };
   }, []);
-  const update = useCallback((patch: Patch, push = false) => {
+  const update: Update = useCallback((patch, push = false) => {
     setState((cur) => {
       const filters = { ...cur.filters, ...(patch.filters ?? {}) };
       // into Europe and back: its competitions are not the leagues, and its
@@ -133,12 +155,13 @@ export function useAppState(): [AppState, (patch: Patch, push?: boolean) => void
         filters.floor = 20;
         filters.minutes = 0;
       }
-      const next: AppState = { ...cur, ...patch, filters };
+      // choosing someone opens them, unless the board is asked to stay
+      const next: AppState = { ...cur, ...(patch.p ? { list: false } : {}), ...patch, filters };
       const url = serialize(next);
       if (url !== window.location.hash) {
         try {
-          if (push) window.history.pushState(null, '', url);
-          else window.history.replaceState(null, '', url);
+          if (push) window.history.pushState(push === 'open' ? { board: true } : null, '', url);
+          else window.history.replaceState(window.history.state, '', url);
         } catch {
           /* the link stays as it was; the page still turns */
         }

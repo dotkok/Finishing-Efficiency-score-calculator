@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { Goals, LensId, OutData } from '../out.ts';
-import { loadGoals, rankOut, SKILLS } from '../out.ts';
+import { ALL, loadGoals, rankOut, SKILLS } from '../out.ts';
 import { Recipe } from './Recipe.tsx';
 import type { Entry, Where } from './Written.tsx';
 import { light, usePublished, Written } from './Written.tsx';
@@ -135,7 +135,9 @@ const HOLDS: [string, string][] = [
   ['It says what it cannot see.', 'There is no record here of runs off the ball, of pressing, or of where a tackle was made. A player built on those is better than their score.'],
 ];
 
-export function AboutPage({ out, role, go, open, onFes, onGoals }: { out: OutData; role: number; go: (v: View) => void; open: OpenWith; onFes: () => void; onGoals: () => void }) {
+export function AboutPage({ out, role: asked, go, open, onFes, onGoals }: { out: OutData; role: number; go: (v: View) => void; open: OpenWith; onFes: () => void; onGoals: () => void }) {
+  // its examples are of one position: midfielders, unless another was being looked at
+  const role = asked === ALL ? 2 : asked;
   const [r, setR] = useState(role);
   const [lens, setLens] = useState<LensId | null>(null);
   const live = usePublished();

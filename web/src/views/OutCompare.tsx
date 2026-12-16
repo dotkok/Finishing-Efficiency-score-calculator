@@ -8,13 +8,16 @@
  * 2026-12-15: every number says whether it is per 90 or the season's, the
  * scores on the left choose which numbers stand on the right, and someone
  * under 450 minutes can be compared too, marked as unranked.
+ * 2026-12-16: with every position on the page the two can come from different
+ * ones. Each keeps the score and the place they have among their own, and the
+ * field the charts draw is the two positions together.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NEED } from '../find.ts';
 import type { Ranked } from '../model.ts';
 import { theLeague } from '../model.ts';
 import type { Game, LensId, OutData } from '../out.ts';
-import { LENSES, lensOf, outMeasure, SKILLS } from '../out.ts';
+import { ALL, LENSES, lensOf, outMeasure, SKILLS } from '../out.ts';
 import type { Line } from '../charts/Duel.tsx';
 import { DuelBars, DuelTable, FieldStrips, linesFor } from '../charts/Duel.tsx';
 import type { PickLine } from '../charts/Duel.tsx';
@@ -62,17 +65,27 @@ function rivals(board: readonly Ranked[], A: Ranked, B: Ranked): { r: Ranked; wh
   return out.slice(0, 5);
 }
 
-export function OutCompare({ out, board, few, role, by, population, a, b, setAB, toGoals }: {
+export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b, setAB, toGoals }: {
   out: OutData; board: readonly Ranked[];
+  /** One position's board, on the same filters. */
+  peers: (role: number) => readonly Ranked[];
   /** Those under 450 minutes, where the filter asks for them. */
-  few: readonly Ranked[] | null; role: number; by: LensId; population: string;
+  few: readonly Ranked[] | null; role: number; by: LensId;
+  /** The minutes and leagues the filters keep, in words. */
+  limits: string;
   a: string | null; b: string | null; setAB: (a: string | null, b: string | null) => void;
   /** The Goals page, with this player's moves. */
   toGoals: (k: string) => void;
 }) {
-  const who = (k: string | null) => (k ? board.find((r) => r.key === k) ?? few?.find((r) => r.key === k) : undefined);
-  const A = who(a) ?? board[0] ?? null;
-  const B = (b !== A?.key ? who(b) : undefined) ?? board.find((r) => r.key !== A?.key) ?? null;
+  const who = (k: string | null) => (k ? all.find((r) => r.key === k) ?? few?.find((r) => r.key === k) : undefined);
+  const A = who(a) ?? all[0] ?? null;
+  // nobody asked for beside them: the best of the rest in their own position
+  const own1 = A && role === ALL ? peers(A.o!.role) : all;
+  const B = (b !== A?.key ? who(b) : undefined) ?? own1.find((r) => r.key !== A?.key) ?? all.find((r) => r.key !== A?.key) ?? null;
+  const [ra, rb] = [A?.o!.role ?? 0, B?.o!.role ?? 0];
+  const crossed = ra !== rb;
+  /** Everyone the two are drawn among: their position, or both of theirs. */
+  const board = useMemo(() => (role !== ALL ? all : crossed ? [...peers(ra), ...peers(rb)] : peers(ra)), [all, peers, role, crossed, ra, rb]);
   const gA = useGames(A?.o?.pid);
   const gB = useGames(B?.o?.pid);
   const [view, setView] = useState<View>('duel');
@@ -130,7 +143,7 @@ export function OutCompare({ out, board, few, role, by, population, a, b, setAB,
       <section className="plate pad vs" aria-label="The two players">
         {([[A, 'a', 'Player A'], [B, 'b', 'Player B']] as const).map(([r, tone, label]) => (
           <div key={tone} className={`vs-side ${tone}`}>
-            <Picker id={`cmp-${tone}`} label={label} board={board} few={few} value={r} tone={tone}
+            <Picker id={`cmp-${tone}`} label={label} board={all} few={few} value={r} tone={tone}
               onChange={(k) => (tone === 'a' ? setAB(k, B.key === k ? A.key : B.key) : setAB(A.key === k ? B.key : A.key, k))} />
             <div className="vs-who">
               <Bust pid={r.o!.pid} name={r.name} tone={tone} />
@@ -139,7 +152,7 @@ export function OutCompare({ out, board, few, role, by, population, a, b, setAB,
                 <p className="sub"><Tag r={r} />{r.squad} · <LeagueTag league={r.league} /></p>
               </div>
             </div>
-            <p className="vs-fes"><span className="num">{say(r)}</span><span className="kicker">{by === 'fin' ? 'FES' : L.name} · {r.few ? `${Math.round(r.o!.c.min)} minutes, not ranked` : `${ord(r.rank)} of ${board.length}`}</span></p>
+            <p className="vs-fes"><span className="num">{say(r)}</span><span className="kicker">{by === 'fin' ? 'FES' : L.name} · {r.few ? `${Math.round(r.o!.c.min)} minutes, not ranked` : `${ord(r.rank)} of ${r.of}${role === ALL ? ` ${out.roles[r.o!.role].many}` : ''}`}</span></p>
           </div>
         ))}
         <div className="vs-mid">
@@ -149,11 +162,12 @@ export function OutCompare({ out, board, few, role, by, population, a, b, setAB,
           <p className="kicker">measures led</p>
         </div>
         <div className="vs-foot">
-          <p className="vs-read" aria-live="polite">{read}{wide} <span className="muted">{light.length ? `${light.length > 1 ? 'Both are' : `${light[0].name} is`} set against` : 'Both scored among'} {population[0].toLowerCase()}{population.slice(1)}.</span></p>
+          <p className="vs-read" aria-live="polite">{read}{wide} <span className="muted">{crossed ? `${A.name} is ${A.few ? 'set against' : 'scored among'} ${out.roles[ra].many} and ${B.name} ${B.few ? 'set against' : 'among'} ${out.roles[rb].many}` : `${light.length ? `${light.length > 1 ? 'Both are' : `${light[0].name} is`} set against` : 'Both scored among'} ${out.roles[ra].many}`}, {limits}.</span></p>
+          {crossed && <p className="mixnote">They play in different positions. The scores say how far ahead of their own position each one is; the numbers beside them, like tackles a game, are the plain count for both.</p>}
           {light.length > 0 && <p className="few-note">{light.map((r) => `${r.name} has played ${Math.round(r.o!.c.min)} minutes`).join(' and ')}, and a rank needs {NEED}. Their scores are pulled towards 5, the average, and the small places beside their numbers are where they would come.</p>}
           <div className="namechips" role="group" aria-label={`Put ${A.name} beside someone else`}>
             <span className="f-label">Try {A.name} against</span>
-            {rivals(board, A, B).map(({ r, why }) => (
+            {rivals(role === ALL ? peers(ra) : all, A, B).map(({ r, why }) => (
               <button key={r.key} type="button" className="chip" onClick={() => setAB(A.key, r.key)} onPointerEnter={() => setHot(r.key)} onPointerLeave={() => setHot(null)}>{r.name} <span className="why">{why}</span></button>
             ))}
           </div>
@@ -164,14 +178,14 @@ export function OutCompare({ out, board, few, role, by, population, a, b, setAB,
         <header className="cplate-head">
           <div className="cplate-text">
             <h3 id="cmp-p" className="ctitle">The whole <em>pitch</em></h3>
-            <p className="cguide">Every {out.roles[role].many.slice(0, -1)} is a dot on each row. Point at anyone to follow them; press to bring them in against {A.name}.</p>
+            <p className="cguide">Every {out.roles[ra].many.slice(0, -1)}{crossed && ` and ${out.roles[rb].many.slice(0, -1)}`} is a dot on each row. Point at anyone to follow them; press to bring them in against {A.name}.</p>
           </div>
         </header>
         <div className="cmp-grid pitch">
           <Measure>{(w) => <WholePitch w={w} board={board} a={A} b={B} by={by} onSelect={pickB} tall />}</Measure>
           <Measure>{(w) => (
             <Hex size={Math.max(220, Math.min(320, w - 96))} series={[
-              { id: 'med', label: `Median ${out.roles[role].many.slice(0, -1)}`, values: med, tone: 'median' },
+              { id: 'med', label: crossed ? 'Median of both positions' : `Median ${out.roles[ra].many.slice(0, -1)}`, values: med, tone: 'median' },
               { id: 'a', label: A.name, values: A.o!.s.map((v) => v ?? NaN), tone: 'gold' },
               { id: 'b', label: B.name, values: B.o!.s.map((v) => v ?? NaN), tone: 'ink' },
             ]} />
@@ -184,7 +198,7 @@ export function OutCompare({ out, board, few, role, by, population, a, b, setAB,
           <div className="cplate-text">
             <h3 id="cmp-m" className="ctitle">Measure by <em>measure</em></h3>
             <p className="cguide">{view === 'field' ? 'Every tick is a player in this view, the tall one the median. Point at anyone to find them in every row; press to compare them.'
-              : view === 'table' ? 'The numbers, with each player’s place in this view.' : 'A bar runs from the lowest in this view to the highest; the small number is the player’s place.'} The tag under a name says what it counts: press it to read more.</p>
+              : view === 'table' ? `The numbers, with each player’s place ${crossed ? 'among their own position' : 'in this view'}.` : `A bar runs from the lowest in this view to the highest; the small number is the player’s place${crossed ? ' among their own position' : ''}.`} The tag under a name says what it counts: press it to read more.</p>
           </div>
           <div className="ctools">
             <Segmented label="Show the measures as" value={view} onChange={setView} options={[{ value: 'duel', label: 'Head to head' }, { value: 'field', label: 'Against the field' }, { value: 'table', label: 'Table' }]} />

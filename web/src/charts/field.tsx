@@ -2,9 +2,10 @@
 import { useMemo, useRef, useState } from 'react';
 import { Delaunay } from 'd3';
 import type { Ranked } from '../model.ts';
+import { placeOf } from '../model.ts';
 import type { Game, LensId } from '../out.ts';
 import { dayOf, lensOf } from '../out.ts';
-import { say, sayName } from '../ui/primitives.tsx';
+import { say, sayName, topTen } from '../ui/primitives.tsx';
 import { HeatMap } from './Heat.tsx';
 import type { Spot as Warm } from './heat.ts';
 import { hills, peakOf, pile, PITCH, planOf, playedAt, spreadOf } from './heat.ts';
@@ -135,7 +136,7 @@ export function WhereMap({ w, board, selected, onSelect, zone, setZone }: {
           <Tip x={h1.x} y={h1.y} w={w}>
             <p className="tip-name">{h1.d.name}</p>
             <p className="tip-sub">{h1.d.squad} · {h1.d.league}</p>
-            <p className="tip-nums num">#{h1.d.rank} · {sayName(h1.d)} {say(h1.d)}</p>
+            <p className="tip-nums num">#{placeOf(h1.d)} · {sayName(h1.d)} {say(h1.d)}</p>
           </Tip>
         )}
       </div>
@@ -156,7 +157,7 @@ export function WhereMap({ w, board, selected, onSelect, zone, setZone }: {
             ))}
           </div>
         </div>
-      ) : <p className="hint">Gold is the top 10. Drag a box to keep one part of the pitch: every chart on the page follows.</p>}
+      ) : <p className="hint">Gold is the {topTen(board).replace('T', 't')}. Drag a box to keep one part of the pitch: every chart on the page follows.</p>}
     </figure>
   );
 }

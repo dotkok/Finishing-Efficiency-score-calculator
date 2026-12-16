@@ -49,6 +49,27 @@ export interface OutRow {
 }
 export interface OutData { roles: Role[]; rows: OutRow[]; byKey: Map<string, OutRow>; byPid: Map<number, OutRow> }
 
+/** Every position at once (Filters.role): where the app starts, so a search finds anyone (2026-12-16). */
+export const ALL = -1;
+/** A position in two letters, for a place on a board that mixes them. */
+export const SHORT = ['CB', 'FB', 'MF', 'FW'];
+const mixed = new WeakMap<OutData, Role>();
+/**
+ * A position's words and weights. Every position at once has words of its own
+ * and, for weights, the four averaged: a place to start a mix from, and never
+ * what anyone is scored on.
+ */
+export function roleOf(d: Pick<OutData, 'roles'>, role: number): Role {
+  if (role !== ALL) return d.roles[role];
+  let r = mixed.get(d as OutData);
+  if (!r) {
+    const n = d.roles.length;
+    r = { id: 'ALL', name: 'Every position', many: 'players', one: 'A player’s', w: d.roles[0].w.map((_, i) => d.roles.reduce((t, x) => t + x.w[i], 0) / n) };
+    mixed.set(d as OutData, r);
+  }
+  return r;
+}
+
 const STORED = './data/2026/';
 /**
  * The scores come from wherever the season itself came from: the site's live
@@ -183,6 +204,9 @@ export function loadOthers(out: OutData): Promise<Person[]> {
   return othersP;
 }
 
+/** A player's shots this season, from the file the Finishing page reads; null if they have had none. */
+export const loadShots = (p: Pick<Person, 'pid' | 'league'>) => loadMeta('2026').then((meta) => shotsFor(meta, { _us_id: `bz${p.pid}-${p.league.toLowerCase().replace(/ /g, '_')}`, League: p.league }));
+
 /**
  * A player's own goals, from their shot file: where each was struck, with
  * nothing of the move before it. It is what is drawn for a penalty, which has
@@ -191,9 +215,7 @@ export function loadOthers(out: OutData): Promise<Person[]> {
 export async function loadStruck(p: Person): Promise<Goal[]> {
   // someone who has never had a shot has no file, and that is not a failure
   if (!p.goals) return [];
-  const meta = await loadMeta('2026');
-  const id = `bz${p.pid}-${p.league.toLowerCase().replace(/ /g, '_')}`;
-  const [shots, games] = await Promise.all([shotsFor(meta, { _us_id: id, League: p.league }), loadGames().catch(() => null)]);
+  const [shots, games] = await Promise.all([loadShots(p), loadGames().catch(() => null)]);
   const days = new Map((games?.get(p.pid) ?? []).map((g) => [g.day, g.opp]));
   const last = p.name.split(' ').slice(1).join(' ') || p.name;
   return (shots ?? []).filter((s) => s.outcome === 'goal').map((s) => ({
@@ -251,8 +273,18 @@ export function overalls(d: OutData, role: number) {
   return r;
 }
 
-/** A position's players in order, by one score. Filters choose who is shown; nobody is re-scored. */
+const inOrder = (a: Ranked, b: Ranked) => b.fes - a.fes || (b.all ?? 0) - (a.all ?? 0);
+/**
+ * A position's players in order, by one score. Filters choose who is shown; nobody is re-scored.
+ * Every position at once is the four boards laid into one: each player keeps
+ * the score, the place and the percentile they have among their own kind.
+ */
 export function rankOut(d: OutData, f: OutFilters): Ranked[] {
+  if (f.role === ALL) {
+    const out = d.roles.flatMap((_, role) => rankOut(d, { ...f, role }));
+    for (const r of out) r.mix = SHORT[r.o!.role];
+    return out.sort(inOrder);
+  }
   const all = overalls(d, f.role);
   const l = lensOf(f.by);
   const rows = d.rows.filter((o) => o.role === f.role && o.c.min >= f.mins && (!f.leagues.length || f.leagues.includes(o.league)));
@@ -265,12 +297,21 @@ export function rankOut(d: OutData, f: OutFilters): Ranked[] {
     r.all = all.get(o.key)!;
     out.push(r);
   }
-  out.sort((a, b) => b.fes - a.fes || (b.all ?? 0) - (a.all ?? 0));
-  out.forEach((r, i) => {
+  return placed(out.sort(inOrder));
+}
+/** Each one's place and percentile among their own position, in the order they come. */
+export function placed(rows: Ranked[]): Ranked[] {
+  const n = new Map<number, number>();
+  const at = new Map<number, number>();
+  for (const r of rows) n.set(r.o!.role, (n.get(r.o!.role) ?? 0) + 1);
+  for (const r of rows) {
+    const i = at.get(r.o!.role) ?? 0;
+    at.set(r.o!.role, i + 1);
     r.rank = i + 1;
-    r.pct = out.length > 1 ? 100 * (1 - i / (out.length - 1)) : 100;
-  });
-  return out;
+    r.of = n.get(r.o!.role)!;
+    r.pct = r.of > 1 ? 100 * (1 - i / (r.of - 1)) : 100;
+  }
+  return rows;
 }
 
 /**
@@ -279,6 +320,7 @@ export function rankOut(d: OutData, f: OutFilters): Ranked[] {
  * average changes because they are shown.
  */
 export function listFew(d: OutData, few: Few, f: OutFilters): Ranked[] {
+  if (f.role === ALL) return d.roles.flatMap((_, role) => listFew(d, few, { ...f, role })).sort((a, b) => b.o!.c.min - a.o!.c.min);
   const l = lensOf(f.by);
   const { w } = d.roles[f.role];
   const s = scaleOf(d.rows.filter((r) => r.role === f.role).map((r) => plain(r, w)));
@@ -287,6 +329,17 @@ export function listFew(d: OutData, few: Few, f: OutFilters): Ranked[] {
     const v = l.id === 'all' ? all : l.id === 'fin' ? o.c.fes : o.s[l.i];
     return { ...toRanked(o, v ?? NaN, l.id === 'fin' ? 'FES' : l.name), all, few: true };
   }).sort((a, b) => b.o!.c.min - a.o!.c.min);
+}
+
+/**
+ * A scored player the filters leave out, asked for by name (a link, or the
+ * Finishing score of someone with too few shots): their numbers, and no place.
+ */
+export function unplaced(d: OutData, o: OutRow, by: LensId): Ranked {
+  const l = lensOf(by);
+  const all = overalls(d, o.role).get(o.key)!;
+  const v = l.id === 'all' ? all : l.id === 'fin' ? o.c.fes : o.s[l.i];
+  return { ...toRanked(o, v ?? NaN, l.id === 'fin' ? 'FES' : l.name), all, off: true };
 }
 
 // ── the measures a chart can be drawn from ──────────────────────────────

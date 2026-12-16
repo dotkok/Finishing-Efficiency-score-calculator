@@ -13,8 +13,8 @@
 import { useMemo, useState } from 'react';
 import { Delaunay, scaleLinear, scaleSqrt } from 'd3';
 import type { CompKey, Ranked } from '../model.ts';
-import { COMPONENTS, LEAGUE_ABBR, leaguesOf, unitOf } from '../model.ts';
-import { fmt, say, sayName } from '../ui/primitives.tsx';
+import { COMPONENTS, LEAGUE_ABBR, leaguesOf, placeOf, unitOf } from '../model.ts';
+import { fmt, say, sayName, topTen } from '../ui/primitives.tsx';
 import { median, Tip } from './kit.tsx';
 import { setHot, spotClass, useHot, useSpot } from './link.ts';
 
@@ -144,12 +144,12 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
         <Tip x={hover.px} y={hover.py} w={w}>
           <p className="tip-name">{hover.d.name}</p>
           <p className="tip-sub">{hover.d.squad} · {hover.d.league}</p>
-          <p className="tip-nums num">#{hover.d.rank} · {sayName(hover.d)} {say(hover.d)}{hover.d.totals && ` · ${hover.d.totals.sh} shots`}</p>
+          <p className="tip-nums num">#{placeOf(hover.d)} · {sayName(hover.d)} {say(hover.d)}{hover.d.totals && ` · ${hover.d.totals.sh} shots`}</p>
           {touch && <p className="tip-sub">Tap again to open</p>}
         </Tip>
       )}
       <figcaption className="chart-key">
-        <span><i className="k-top" />Top 10 in view</span>
+        <span><i className="k-top" />{board[0]?.mix ? topTen(board) : 'Top 10 in view'}</span>
         <span><i className="k-pt" />{live ? 'Others · size = shots' : 'Others'}</span>
         <span><i className="k-med" />{unitOf(layout.rows.map((r) => r.lg)) === 'league' ? 'League' : 'Competition'} median</span>
       </figcaption>

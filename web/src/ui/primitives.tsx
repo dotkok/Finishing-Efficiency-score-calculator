@@ -4,7 +4,7 @@
  * few-shots mark, a sheet (drawer / mobile panel) and number formatting.
  * No colours here: all of them come from the portfolio's tokens.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LEAGUE_ABBR, thinAt } from '../model.ts';
 
@@ -21,12 +21,27 @@ export const fmt = {
 /** A player's score, as it is read out: FES to two places, the new scores to one. */
 export const say = (r: { fes: number; sn?: string }) => (!Number.isFinite(r.fes) ? '—' : r.sn && r.sn !== 'FES' ? r.fes.toFixed(1) : r.fes.toFixed(2));
 export const sayName = (r: { sn?: string }) => r.sn ?? 'FES';
+/** What gold marks: the top ten, or ten from each position on a board of every position. */
+export const topTen = (board: readonly { mix?: string }[]) => (board[0]?.mix ? 'Top 10 in each position' : 'Top 10');
 
 /** 1st, 2nd, 11th, 93rd. */
 export const ord = (n: number) => {
   const t = n % 100;
   return `${n}${t > 10 && t < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 };
+
+/** Below 900 px: one column. */
+export function useNarrow() {
+  const q = '(max-width: 899px)';
+  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
 
 export function Segmented<T extends string>({ label, value, options, onChange, disabled }: {
   label: string;

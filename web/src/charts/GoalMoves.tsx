@@ -15,7 +15,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { Goal, OutData, OutRow, Person } from '../out.ts';
-import { loadMoves, loadOthers, loadStruck, personOf, sameGoal } from '../out.ts';
+import { ALL, loadMoves, loadOthers, loadStruck, personOf, roleOf, sameGoal } from '../out.ts';
 import { readTier } from '../theme/quality.ts';
 import type { Option } from '../ui/Picker.tsx';
 import { Combo } from '../ui/Picker.tsx';
@@ -84,7 +84,7 @@ function useMine(who: Person) {
   return { goals, ready: !!whole && !!shots, lost: whole?.failed ? 'moves' as const : shots?.failed ? 'shots' as const : null, again };
 }
 
-export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProfile, onCompare, finder }: {
+export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProfile, onCompare, finder, alone }: {
   out: OutData; role: number;
   /** The players in view: who builds goals is ranked among them. */
   board: readonly Ranked[];
@@ -97,6 +97,8 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProf
   onCompare?: (pid: number) => void;
   /** This is the page's own search. */
   finder?: boolean;
+  /** On one player's page: nothing about who else is in view, or who builds most. */
+  alone?: boolean;
 }) {
   const [mode, setMode] = useState<'one' | 'all'>('one');
   const [lens, setLens] = useState<Lens>('auto');
@@ -147,9 +149,10 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProf
     }, () => setOthers('failed'));
   };
 
-  const many = out.roles[role].many;
+  const { many } = roleOf(out, role);
   const own = chosen?.row ? out.roles[chosen.row.role].many : '';
-  const away = !!chosen?.row && !board.some((r) => r.key === chosen.key);
+  const away = !alone && !!chosen?.row && !board.some((r) => r.key === chosen.key);
+  const other = role !== ALL && chosen?.row?.role !== role;
   return (
     <>
       <div className="cctl gm-ctl">
@@ -164,16 +167,16 @@ export function GoalMoves({ out, role, board, selected, onSelect, onPick, onProf
         {!selected && first && <p className="hint">Nobody is chosen yet, so this is {first.name}, who built most of the {many} in view. Type any name above.</p>}
         {away && (
           <p className="hint gm-away">
-            {chosen!.row!.role !== role ? <>{chosen!.name} plays with the {own}, so is not among the {many} in view. You chose them, so they stay. </>
+            {other ? <>{chosen!.name} plays with the {own}, so is not among the {many} in view. You chose them, so they stay. </>
               : <>{chosen!.name} is outside the leagues or minutes chosen above. You chose them, so they stay. </>}
-            <button type="button" className="link" onClick={() => onPick(chosen!.pid)}>{chosen!.row!.role !== role ? `Show the ${own}` : 'Bring them into view'}</button>
+            <button type="button" className="link" onClick={() => onPick(chosen!.pid)}>{other ? `Show the ${own}` : 'Bring them into view'}</button>
             {first && <> · <button type="button" className="link" onClick={() => choose(first.key)}>Switch to {first.name}, who built most here</button></>}
           </p>
         )}
       </div>
       {who ? <Player key={who.pid} who={who} out={out} mode={mode} setMode={setMode} lens={lens} setLens={setLens} from={from} onFollow={follow} onProfile={onProfile} onCompare={onCompare} />
         : !waiting && <p className="hint">Nobody fits these filters. Type a name above, or widen them.</p>}
-      {board.length > 0 && (
+      {!alone && board.length > 0 && (
         <>
           <h4 className="kicker gm-h" aria-level={finder ? 2 : 4}>Who builds them</h4>
           <Builders board={board} role={many} selected={who?.key ?? ''} onSelect={(k) => { setFrom(null); onSelect(k); }} />

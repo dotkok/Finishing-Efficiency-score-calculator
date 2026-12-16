@@ -26,8 +26,13 @@
  * which lists those under 450 minutes beneath the board, unranked; and a
  * search that finds nobody says why, with the button that brings them in
  * (ui/Missing.tsx). 450 is still where every page starts.
+ *
+ * Every position, and a page per player (2026-12-16): the position starts on
+ * "All", where each player is still scored and placed among their own; and
+ * choosing someone on the Overview or Finishing opens a page of theirs
+ * (ui/Focus.tsx) over the board, which keeps its search, order and place.
  */
-import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Dataset, Meta } from './data.ts';
 import { loadDataset, loadHome, loadMeta, loadSbBoards, SeasonAbsent, updatedLabel } from './data.ts';
@@ -35,17 +40,20 @@ import type { Filters, LiveSeason, Ranked, SbBoards } from './model.ts';
 import { findsPlayer, isBzzoiro, isEurope, isLive, keyOf, populationLabel, rankBoard, rankLive, SEASON_LABEL } from './model.ts';
 import { setHot, SpotContext } from './charts/link.ts';
 import type { View } from './state.ts';
-import { useAppState } from './state.ts';
+import { cameFromBoard, useAppState } from './state.ts';
 import { useTheme } from './theme/theme.ts';
 import { About, FilterBar, Footer, Header, NoSeason, TabBar, viewOff } from './ui/Shell.tsx';
 import { PlayerPanel } from './ui/PlayerPanel.tsx';
 import type { Few, LensId, OutData, OutRow } from './out.ts';
-import { lens, LENSES, lensOf, listFew, loadFew, loadOut, outMeasure, ownMeasures, rankOut } from './out.ts';
+import { ALL, lens, LENSES, lensOf, listFew, loadFew, loadOut, outMeasure, ownMeasures, rankOut, roleOf, unplaced } from './out.ts';
 import { LensContext } from './charts/lens.ts';
 import type { Finder } from './ui/Missing.tsx';
 import { ENOUGH, FindContext, othersOf, useFinder } from './ui/Missing.tsx';
 import { NEED } from './find.ts';
 import { OutBar, ScoreSwitch } from './ui/OutBar.tsx';
+import { FocusBar, useFocusPage } from './ui/Focus.tsx';
+import type { Beside } from './ui/Focus.tsx';
+import { OutFocus } from './ui/OutFocus.tsx';
 import { OutPanel } from './ui/OutPanel.tsx';
 import { OutOverview } from './views/OutOverview.tsx';
 import { OutCharts } from './views/OutCharts.tsx';
@@ -153,6 +161,18 @@ export function App() {
   // leaves out whoever has no FES yet, and half the players' goals went with them
   const gboard: Ranked[] | null = useMemo(() => (out ? (f.by === 'fin' ? rankOut(out, { ...f, by: 'all' }) : oboard) : null), [out, oboard, f.by]); // eslint-disable-line react-hooks/exhaustive-deps
   const oall: Ranked[] | null = useMemo(() => (out ? rankOut(out, { ...f, leagues: [] }) : null), [out, f.role, f.by, f.mins]); // eslint-disable-line react-hooks/exhaustive-deps
+  // one position's board on the same filters: what a player is read against when every position is showing
+  const { peersOf, fieldOf } = useMemo(() => {
+    const kept = new Map<string, Ranked[]>();
+    const of = (role: number, by: LensId): Ranked[] => {
+      if (!out) return [];
+      if (f.role === role && f.by === by && oboard) return oboard;
+      const k = `${role} ${by}`;
+      if (!kept.has(k)) kept.set(k, rankOut(out, { ...f, role, by }));
+      return kept.get(k)!;
+    };
+    return { peersOf: (role: number) => of(role, f.by), fieldOf: (role: number) => of(role, f.by === 'fin' ? 'all' : f.by) };
+  }, [out, oboard]); // eslint-disable-line react-hooks/exhaustive-deps
   const oleagues = useMemo(() => (out ? [...new Set(out.rows.map((r) => r.league))].sort() : []), [out]);
   // "> 0 min": everyone under 450 too, beside the board and never in it
   const canFew = outMode && (view === 'overview' || view === 'compare');
@@ -189,10 +209,66 @@ export function App() {
     return new Set(rows.filter((r) => (n.get(r._us_id) ?? 0) > 1).map((r) => keyOf(r.Player, r.Squad, r.League)));
   }, [full]);
 
+  // ── a player's page, over the board they were chosen from (ui/Focus.tsx) ──
+  const paged = view === 'overview' || view === 'finishing';
+  const asks = paged && !s.list && !none ? s.p : null;
+  const opened: Ranked | null = useMemo(() => {
+    if (!asks) return null;
+    const on = shownBoard?.find((r) => r.key === asks) ?? fboard?.find((r) => r.key === asks);
+    if (on || !outMode || !out) return on ?? null;
+    const row = out.byKey.get(asks);
+    return row ? unplaced(out, row, f.by) : null;
+  }, [asks, shownBoard, fboard, outMode, out, f.by]);
+  // a link to somebody under 450 minutes: their list is a file of its own, still on its way
+  const waiting = !!asks && !opened && !error && (!shownBoard || (wantFew && !few));
+  const isOpen = !!opened;
+  /** The list they were opened from, in the order it stood in. */
+  const [trail, setTrail] = useState<string[]>([]);
+  const openPlayer = useCallback((key: string, list?: string[] | null, filters?: Partial<Filters>) => {
+    if (list) setTrail(list);
+    if (isOpen) {
+      // from one page to another: the way back still leads to the board
+      update({ p: key, filters });
+      window.scrollTo(0, 0);
+      document.getElementById('pf-name')?.focus({ preventScroll: true });
+      return;
+    }
+    // the board is left with them lit on it, so the browser's own Back finds it like that
+    update({ p: key, list: true, filters });
+    update({ p: key, list: false }, 'open');
+  }, [update, isOpen]);
+  const closePlayer = useCallback(() => {
+    if (cameFromBoard()) window.history.back();
+    else update({ list: true });
+  }, [update]);
+  // the page can move on to somebody else: the board comes back to whoever was read last
+  const lastRead = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (opened) lastRead.current = opened.key;
+    else if (!waiting) {
+      if (paged && s.list && s.p && lastRead.current && lastRead.current !== s.p) update({ p: lastRead.current, list: true });
+      lastRead.current = null;
+    }
+  }, [opened, waiting, paged, s.list, s.p, update]);
+  useFocusPage(waiting ? undefined : opened?.key ?? null, paged && s.list && !!s.p, closePlayer);
+  const steps = useMemo(() => {
+    if (!opened) return null;
+    const all = [...(shownBoard ?? []), ...(fboard ?? [])];
+    const names = new Map(all.map((r) => [r.key, r.name]));
+    const found = spot?.size ? all.filter((r) => spot.has(r.key)) : all;
+    const list = [trail.filter((k) => names.has(k)), found.map((r) => r.key), all.map((r) => r.key)].find((l) => l.includes(opened.key));
+    if (!list || list.length < 2) return null;
+    const i = list.indexOf(opened.key);
+    // stepping keeps the place on the page, so the same part of it can be read player after player
+    const to = (k: string | undefined): Beside | null => (k ? { name: names.get(k)!, go: () => update({ p: k }) } : null);
+    return { at: i + 1, n: list.length, before: to(list[i - 1]), after: to(list[i + 1]) };
+  }, [opened, trail, shownBoard, fboard, spot, update]);
+
+  const openName = opened?.name;
   useEffect(() => {
-    document.title = `Inchstone — ${TITLES[view]} · Dotkok`;
+    document.title = `Inchstone — ${openName ? `${openName}, ` : ''}${TITLES[view]} · Dotkok`;
     setHot(null);
-  }, [view]);
+  }, [view, openName]);
   // "/" focuses the search, as the plan's keyboard map says
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -208,7 +284,7 @@ export function App() {
   }, []);
 
   const go = useCallback((v: View) => {
-    update({ view: v }, true);
+    update({ view: v, list: true }, true);
     window.scrollTo(0, 0);
   }, [update]);
   // a new score starts "draw your own" from its own question
@@ -223,22 +299,22 @@ export function App() {
     if (goals && f.season === '2026') lastWho.current = s.p;
     update({ filters: { season }, p: goals && season === '2026' ? lastWho.current : null });
   }, [update, s.view, s.p, f.season]);
-  /** The filters that hold this player: their position, and fewer minutes or every league only where they need it. */
+  /** The filters that hold this player: their position, unless every one is showing, and fewer minutes or every league only where they need it. */
   const seat = useCallback((r: OutRow): Partial<Filters> => ({
-    role: r.role, ...(out && !out.byPid.has(r.pid) ? { mins: 0 } : r.c.min < f.mins ? { mins: NEED } : {}), ...(f.leagues.length && !f.leagues.includes(r.league) ? { leagues: [] } : {}),
-  }), [out, f.mins, f.leagues]);
+    role: f.role === ALL ? ALL : r.role, ...(out && !out.byPid.has(r.pid) ? { mins: 0 } : r.c.min < f.mins ? { mins: NEED } : {}), ...(f.leagues.length && !f.leagues.includes(r.league) ? { leagues: [] } : {}),
+  }), [out, f.role, f.mins, f.leagues]);
   /** Anyone, whatever their position: the board follows them there. */
   const pickPid = useCallback((pid: number) => {
     const r = out?.byPid.get(pid);
-    if (r) update({ p: r.key, filters: seat(r) });
+    if (r) update({ p: r.key, list: true, filters: seat(r) });
   }, [out, update, seat]);
-  /** A player's profile: the Overview, with them open, from wherever they were pressed. */
+  /** A player's page, from wherever they were pressed. */
   const profilePid = useCallback((pid: number) => {
     const r = out?.byPid.get(pid);
     if (!r) return;
-    update({ view: 'overview', p: r.key, filters: seat(r) }, true);
-    window.scrollTo(0, 0);
-  }, [out, update, seat]);
+    if (view === 'overview') openPlayer(r.key, null, seat(r));
+    else update({ view: 'overview', p: r.key, filters: seat(r) }, true);
+  }, [out, update, seat, view, openPlayer]);
   /** Compare, with them as A: their position's board comes too, or Compare would put its leader in their place. */
   const comparePid = useCallback((pid: number) => {
     const r = out?.byPid.get(pid);
@@ -261,20 +337,22 @@ export function App() {
     const low = scored && out && fix.mins === 0 ? await loadFew(out).catch(() => null) : null;
     const r = scored ? low?.byPid.get(who.pid) ?? out?.byPid.get(who.pid) : undefined;
     const key = r?.key ?? who.key;
-    const filters = { ...fix, ...(r ? { role: r.role } : {}) };
+    const filters = { ...fix, ...(r ? { role: f.role === ALL && !isAbout ? ALL : r.role } : {}) };
     // a page drawn from the ranked alone cannot show them: the Overview can
     const away = fix.mins === 0 && scored && !canFew;
-    if (away || fix.mins !== 0 || window.matchMedia('(max-width: 899px)').matches) setSearch('');
+    // the Overview and Finishing open their page, and the search waits on the board for them to come back to
+    if (paged) setSearch((t) => (findsPlayer(t.trim())({ name: who.name, squad: '', league: '' }) ? t : who.name));
+    else if (away || fix.mins !== 0 || window.matchMedia('(max-width: 899px)').matches) setSearch('');
     else setSearch(who.name);
     if (then && !away) {
       update({ filters });
       then(key);
       return;
     }
-    landing.current = true;
+    if (paged && !away) return openPlayer(key, null, filters);
+    landing.current = !away;
     update({ p: key, filters, ...(away ? { view: 'overview' as const } : {}) }, away);
-    if (away) window.scrollTo(0, 0);
-  }, [out, scored, canFew, update]);
+  }, [out, scored, canFew, update, f.role, isAbout, paged, openPlayer]);
   const here = useCallback((key: string) => !!shownBoard?.some((r) => r.key === key) || !!fboard?.some((r) => r.key === key), [shownBoard, fboard]);
   // About picks its examples from every ranked player in a position
   const asked = useMemo(() => (isAbout ? { ...f, leagues: [], mins: NEED, by: 'all' as const } : f), [f, isAbout]);
@@ -286,23 +364,29 @@ export function App() {
   const elsewhere = useMemo(() => {
     if (!out || !outMode || q.length < ENOUGH) return [];
     if (finding === 'ready') return othersOf(finder, q).map((m) => ({ key: m.who.key, name: m.who.name, where: m.short, go: () => bring(m.fix!, m.who) }));
-    return out.rows.filter((r) => r.role !== f.role && findsPlayer(q)({ name: r.name, squad: '', league: '' })).slice(0, 6)
-      .map((r) => ({ key: r.key, name: r.name, where: out.roles[r.role].name, go: () => { setSearch(''); pickPid(r.pid); } }));
-  }, [q, out, outMode, f.role, pickPid, finder, finding, bring]);
+    return out.rows.filter((r) => (f.role === ALL ? !here(r.key) : r.role !== f.role) && findsPlayer(q)({ name: r.name, squad: '', league: '' })).slice(0, 6)
+      .map((r) => ({ key: r.key, name: r.name, where: out.roles[r.role].name, go: () => { if (paged) openPlayer(r.key, null, seat(r)); else { setSearch(''); pickPid(r.pid); } } }));
+  }, [q, out, outMode, f.role, pickPid, finder, finding, bring, here, paged, openPlayer, seat]);
   // on a phone the board is below the fold and the keyboard covers it, so the
   // bar lists the matches itself, from every position (ui/OutBar.tsx)
   const hits = useMemo(() => {
-    if (!q || q.length < 2 || !outMode || !oboard || !out) return null;
-    const close = () => { setSearch(''); (document.activeElement as HTMLElement | null)?.blur(); };
+    if (!q || q.length < 2) return null;
+    const close = () => { if (!paged) setSearch(''); (document.activeElement as HTMLElement | null)?.blur(); };
+    // Finishing has no list under its bar, but a player's page there has one in its search
+    if (!outMode) {
+      const found = (board ?? []).filter(findsPlayer(q));
+      return { list: found.slice(0, 8).map((r) => ({ key: r.key, name: r.name, where: r.squad, go: () => { close(); openPlayer(r.key); } })), more: Math.max(0, found.length - 8) };
+    }
+    if (!oboard || !out) return null;
     const found = [...oboard, ...(fboard ?? [])].filter(findsPlayer(q));
     const list = [
-      ...found.slice(0, 6).map((r) => ({ key: r.key, name: r.name, where: r.few ? `${Math.round(r.o!.c.min)} min` : r.squad, go: () => { close(); update({ p: r.key }); } })),
+      ...found.slice(0, 6).map((r) => ({ key: r.key, name: r.name, where: r.few ? `${Math.round(r.o!.c.min)} min` : r.squad, go: () => { close(); if (paged) openPlayer(r.key); else update({ p: r.key }); } })),
       ...elsewhere.map((e) => ({ key: e.key, name: e.name, where: e.where, go: () => { close(); e.go(); } })),
     ].slice(0, 8);
     // nobody here answers to it: the notice says why, where a list of names could not
     const told = !found.length && finding === 'ready' && q.length >= ENOUGH;
     return { list: told ? [] : list, more: Math.max(0, found.length - 6) };
-  }, [q, outMode, oboard, fboard, out, elsewhere, finding, update]);
+  }, [q, outMode, board, oboard, fboard, out, elsewhere, finding, update, paged, openPlayer]);
   const toShots = useCallback((k: string) => update({ view: 'shots', p: k, k: 'player' }, true), [update]);
   const toCompare = useCallback((k: string) => {
     const open = (r?: OutRow) => update({ view: 'compare', a: k, b: null, ...(r ? { filters: seat(r) } : {}) }, true);
@@ -313,23 +397,41 @@ export function App() {
     if (r) return open(r);
     loadFew(out).then((d) => open(d.byKey.get(k)), () => open());
   }, [update, out, seat, f.season, f.by]);
+  /** The seven scores of somebody on the Finishing page, who may be in any position and on any minutes. */
+  const toScores = useCallback((k: string) => {
+    const open = (r?: OutRow) => update({ view: 'overview', p: k, filters: { by: 'all', ...(r ? seat(r) : {}) } }, true);
+    const r = out?.byKey.get(k);
+    if (r || !out) return open(r);
+    loadFew(out).then((d) => open(d.byKey.get(k)), () => open());
+  }, [update, out, seat]);
   /** About's "Open …": the page, with the players and the position that were on show there. */
   const openWith = useCallback((v: View, w: { a: string; b: string; role: number }) => {
     const r = out?.byKey.get(w.a);
     if (v === 'finishing') update({ view: v, p: w.a, filters: { season: '2026', pos: 'FMD', floor: 0 } }, true);
     else update({ view: v, p: w.a, ...(v === 'compare' ? { a: w.a, b: w.b } : {}),
-      filters: { season: '2026', role: w.role, by: 'all', ...(r && r.c.min < f.mins ? { mins: NEED } : {}) } }, true);
+      filters: { season: '2026', role: f.role === ALL ? ALL : w.role, by: 'all', ...(r && r.c.min < f.mins ? { mins: NEED } : {}) } }, true);
     window.scrollTo(0, 0);
-  }, [out, update, f.mins]);
+  }, [out, update, f.role, f.mins]);
   const renderPanel = (p: Ranked): ReactNode => board && (
     <PlayerPanel p={p} board={board} population={populationLabel(f)} meta={live ? meta : null}
       mover={movers.has(p.key)} onSelect={(k) => update({ p: k })} onClose={() => update({ p: null })}
-      onCompare={toCompare} onShots={live ? toShots : undefined} />
+      onCompare={toCompare} onShots={live ? toShots : undefined} onPage={(k) => update({ view: 'finishing', p: k }, true)} />
   );
   const renderOut = (p: Ranked): ReactNode => out && oboard && (
-    <OutPanel key={p.key} p={p} board={oboard} out={out} by={f.by} setBy={setBy} onSelect={(k) => update({ p: k })} onClose={() => update({ p: null })} onCompare={toCompare} onFinishing={toFinishing} />
+    <OutPanel key={p.key} p={p} board={peersOf(p.o!.role)} out={out} by={f.by} setBy={setBy} onSelect={(k) => update({ p: k })} onClose={() => update({ p: null })} onCompare={toCompare} onFinishing={toFinishing}
+      onPage={(k) => update({ view: 'overview', p: k }, true)} />
   );
-  const opop = out ? `${out.roles[f.role].name}, at least ${Math.max(NEED, f.mins)} minutes${f.leagues.length ? `, ${f.leagues.join(' + ')}` : ', all five leagues'}` : '';
+  const still = <p className="empty">Opening their page…</p>;
+  const outPage = waiting ? still : opened?.o && out && (
+    <OutFocus p={opened} board={peersOf(opened.o.role)} field={fieldOf(opened.o.role)} out={out} by={f.by} setBy={setBy} onSelect={(k) => openPlayer(k)}
+      onCompare={toCompare} onFinishing={toFinishing} onGoals={(k) => { update({ view: 'goals', p: k }, true); window.scrollTo(0, 0); }} onProfile={profilePid} />
+  );
+  const finPage = waiting ? still : opened && board && (
+    <PlayerPanel wide p={opened} board={board} population={populationLabel(f)} meta={live ? meta : null} mover={movers.has(opened.key)} onSelect={(k) => openPlayer(k)} onClose={closePlayer}
+      onCompare={toCompare} onShots={live ? toShots : undefined} onScores={f.season === '2026' ? toScores : undefined} />
+  );
+  const limits = `at least ${Math.max(NEED, f.mins)} minutes${f.leagues.length ? `, ${f.leagues.join(' + ')}` : ', all five leagues'}`;
+  const opop = out ? `${roleOf(out, f.role).name}, ${limits}` : '';
   const L = outMode && f.by !== 'fin' ? lens(f.by) : outMode ? lens('fin') : null;
   const slug = (l: string) => l.toLowerCase().split(' ').join('-');
   const csvName = `fes-${slug(SEASON_LABEL[f.season]).replace('/', '-')}-${f.pos === 'F' ? 'forwards' : 'outfield'}-over${f.floor}shots`
@@ -348,21 +450,25 @@ export function App() {
     <FindContext.Provider value={finder}>
     <div className="app">
       <Header view={view} filters={f} go={go} setSeason={toSeason}
-        mode={mode} setMode={setMode} absent={absent} lit={mark.lit} press={mark.press} />
-      {showFilters && outMode && out && (
+        mode={mode} setMode={setMode} absent={absent} lit={mark.lit} press={mark.press} inside={isOpen} />
+      {opened && (
+        <FocusBar name={opened.name} back={closePlayer} steps={steps} search={search} setSearch={setSearch} hits={hits} found={spot ? spot.size : null}
+          under={outMode ? <ScoreSwitch by={f.by} set={setBy} /> : null} />
+      )}
+      {showFilters && !opened && outMode && out && (
         <OutBar filters={f} leagues={oleagues} roles={out.roles} set={setFilters} search={search} setSearch={setSearch}
           searchLabel={searchLabel} found={spot ? spot.size : null} hits={searchLabel ? hits : null} low={canFew} noted={view === 'charts'} showLeagues={view !== 'leagues'} showScore={view !== 'goals'} only={view === 'calculator' ? CALC : undefined} />
       )}
-      {showFilters && !outMode && (view !== 'calculator' || scoreSwitch) && (
+      {showFilters && !opened && !outMode && (view !== 'calculator' || scoreSwitch) && (
         <FilterBar under={scoreSwitch ? <ScoreSwitch by={f.by} set={setBy} only={view === 'calculator' ? CALC : undefined} /> : null} bare={view === 'calculator'} filters={f} leagues={leagues} set={setFilters} search={search} setSearch={setSearch}
           searchLabel={searchLabel}
           found={spot ? spot.size : null} noted={view === 'charts'} showLeagues={view !== 'leagues'} />
       )}
       <main id="main" className="wrap main">
         <LensContext.Provider value={L}>
-        <SpotContext.Provider value={spot}>
+        <SpotContext.Provider value={opened ? null : spot}>
         <Suspense fallback={<p className="empty">Loading…</p>}>
-        <h1 className="sr">Inchstone: {TITLES[view]}</h1>
+        <h1 className="sr">Inchstone: {openName ? `${openName}, ` : ''}{TITLES[view]}</h1>
         {error && <p className="empty">Could not load the data: {error}</p>}
         {isAbout && out && <AboutPage out={out} role={f.role} go={(v) => go(v)} open={openWith} onFes={() => setAbout(true)}
           onGoals={() => { update({ view: 'goals', filters: { season: '2026' } }, true); window.scrollTo(0, 0); }} />}
@@ -370,8 +476,8 @@ export function App() {
         {!isAbout && none && <NoSeason season={f.season} setSeason={(season) => update({ filters: { season }, p: null })} />}
         {!isAbout && !none && !error && !shownBoard && (outMode || (view !== 'calculator' && !shotsLeague)) && <p className="empty">Loading the season…</p>}
         {outMode && out && oboard && view === 'overview' && (
-          <OutOverview out={out} board={oboard} few={wantFew ? fboard ?? (few === 'failed' ? 'failed' : 'loading') : null} retry={() => setFew(null)} goals={gboard ?? oboard} role={f.role} by={f.by} setBy={setBy} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid}
-            onCompare={toCompare} onFinishing={toFinishing} search={search} spot={spot} elsewhere={elsewhere} word={word} population={opop} />
+          <OutOverview out={out} board={oboard} few={wantFew ? fboard ?? (few === 'failed' ? 'failed' : 'loading') : null} retry={() => setFew(null)} goals={gboard ?? oboard} role={f.role} by={f.by} setBy={setBy} selected={s.p} onOpen={openPlayer} onFollow={(k) => update({ p: k, list: true })} onClear={() => update({ p: null, list: false })} onPick={pickPid} onProfile={profilePid}
+            page={outPage} search={search} spot={spot} elsewhere={elsewhere} word={word} population={opop} />
         )}
         {outMode && out && oboard && view === 'charts' && f.by !== 'fin' && (
           <OutCharts out={out} board={oboard} role={f.role} by={f.by} population={opop} selected={s.p} onSelect={(k) => update({ p: k })} onPick={pickPid} onProfile={profilePid}
@@ -388,11 +494,11 @@ export function App() {
           </section>
         )}
         {outMode && out && oboard && view === 'compare' && (
-          <OutCompare out={out} board={oboard} few={fboard} role={f.role} by={f.by} population={opop} a={s.a} b={s.b} setAB={(a, b) => update({ a, b })}
+          <OutCompare out={out} board={oboard} peers={peersOf} few={fboard} role={f.role} by={f.by} limits={limits} a={s.a} b={s.b} setAB={(a, b) => update({ a, b })}
             toGoals={(k) => { update({ view: 'goals', p: k }, true); window.scrollTo(0, 0); }} />
         )}
         {outMode && out && oall && view === 'leagues' && (
-          <Leagues board={oall} population={`${out.roles[f.role].name}, at least ${Math.max(NEED, f.mins)} minutes`} metric={s.m} setMetric={(m) => update({ m })}
+          <Leagues board={oall} population={`${roleOf(out, f.role).name}, at least ${Math.max(NEED, f.mins)} minutes`} metric={s.m} setMetric={(m) => update({ m })}
             own={[outMeasure(`s-${f.by}`), ...(f.by === 'all' ? ['goals', 'xgd', 'xa', 'gls'].map(outMeasure) : ownMeasures(f.by).slice(0, 5))]} unitNote={`top-10 ${lensOf(f.by).name.toLowerCase()} score`}
             onOpen={(k) => update({ view: 'overview', p: k, filters: { leagues: [] } }, true)} onLeague={(lg) => update({ view: 'overview', p: null, filters: { leagues: [lg] } }, true)} />
         )}
@@ -401,9 +507,8 @@ export function App() {
             renderSwitch={null} />
         )}
         {!outMode && board && view === 'finishing' && (
-          <Overview board={board} population={population} selected={s.p} meta={live ? meta : null}
-            onSelect={(k) => update({ p: k })} onCompare={toCompare} onShots={toShots} csvName={csvName}
-            movers={movers} search={search} spot={spot} sourceNote={sourceNote} />
+          <Overview board={board} population={population} selected={s.p} onOpen={openPlayer} csvName={csvName}
+            search={search} spot={spot} sourceNote={sourceNote} page={finPage} />
         )}
         {!outMode && board && view === 'charts' && (
           <Charts board={board} filters={f} population={population} selected={s.p} onSelect={(k) => update({ p: k })}

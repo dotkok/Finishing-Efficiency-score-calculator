@@ -41,7 +41,25 @@ export function dodge(xs: number[], rad: number): number[] {
   return ys;
 }
 
+/** This many dots and more are drawn as a few strokes: a page cannot carry eight thousand circles. */
+const MANY = 3500;
+/** Dots as one line: each is a stroke too short to see, with round ends. */
+const run = (ds: Dot[]) => ds.map((p) => `M${p.x.toFixed(1)} ${p.y.toFixed(1)}h.01`).join('');
+
 const Dots = memo(function Dots({ dots, rad, out }: { dots: Dot[]; rad: number; out: (r: Ranked) => boolean }) {
+  if (dots.length >= MANY) {
+    const [dim, lit, top]: Dot[][] = [[], [], []];
+    for (const p of dots) (out(p.r) ? dim : p.r.rank <= 10 ? top : lit).push(p);
+    // a few found among many are worth a bigger dot
+    const up = dim.length > dots.length / 2 ? 0.9 : 0;
+    return (
+      <g className="pts strokes">
+        <path className="dim" d={run(dim)} strokeWidth={rad * 2} />
+        <path d={run(lit)} strokeWidth={(rad + up) * 2} />
+        <path className="top" d={run(top)} strokeWidth={(rad + 0.8 + up) * 2} />
+      </g>
+    );
+  }
   return (
     <g className="pts">
       {dots.map((p) => (
@@ -64,7 +82,12 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   const rh = (y1 - y0) / SKILLS.length;
   const X = useMemo(() => scaleLinear().domain([0, 10]).range([L + 8, w - R - 8]), [w, L]);
   const Y = (i: number) => y0 + rh * (SKILLS.length - 1 - i + 0.5);
-  const rad = narrow ? 1.5 : 2;
+  // small enough that the crowd in the middle of a row still fits inside it
+  const rad = useMemo(() => {
+    const most = narrow ? 1.5 : 2;
+    const thick = (board.length * 0.285) / ((w - L - R - 16) / 10);
+    return board.length > 600 ? Math.max(0.65, Math.min(most, (Math.sqrt((rh - 10) / (0.87 * thick)) - 0.5) / 2)) : most;
+  }, [board.length, w, L, rh, narrow]);
   const hot = useHot();
   const spot: Spot = useSpot();
   const svg = useRef<SVGSVGElement>(null);

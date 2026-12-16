@@ -13,8 +13,8 @@ import { useMemo, useState } from 'react';
 import { scaleLinear, scaleSqrt } from 'd3';
 import { WEIGHTS } from '../engine/fes.ts';
 import type { Ranked } from '../model.ts';
-import { COMPONENTS, leaguesOf, unitOf } from '../model.ts';
-import { fmt, say, sayName, Segmented } from '../ui/primitives.tsx';
+import { COMPONENTS, leaguesOf, placeOf, unitOf } from '../model.ts';
+import { fmt, say, sayName, Segmented, topTen } from '../ui/primitives.tsx';
 import { useMeasures } from './lens.ts';
 import { ChartBar, goldRamp, Tip } from './kit.tsx';
 import { setHot, spotClass, useHot, useSpot } from './link.ts';
@@ -24,7 +24,7 @@ const ROW = 22;
 const labelWidth = (w: number) => Math.round(Math.min(180, Math.max(104, w * 0.3)));
 const at = (i: number) => ({ '--k': i, transform: `translate(0px, ${14 + i * ROW}px)` } as React.CSSProperties);
 
-function Name({ x, n, r, on }: { x: number; n: number; r: Ranked; on: boolean }) {
+function Name({ x, n, r, on }: { x: number; n: number | string; r: Ranked; on: boolean }) {
   return (
     <text className={`rowname${on ? ' on' : ''}`} x={x} y={4} textAnchor="end">
       <tspan className="rk">{n}</tspan>{'  '}{r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name}
@@ -121,12 +121,12 @@ export function Lollipop({ w, board, selected, onSelect }: {
           <Tip x={x(m.get(R.h))} y={14 + R.i * ROW} w={w}>
             <p className="tip-name">{R.h.name}</p>
             <p className="tip-sub">{R.h.squad} · {R.h.league}</p>
-            <p className="tip-nums num">#{R.h.rank} by {sayName(R.h)} · {say(R.h)}{R.h.totals && ` · ${R.h.totals.gls} goals`}</p>
+            <p className="tip-nums num">#{placeOf(R.h)} by {sayName(R.h)} · {say(R.h)}{R.h.totals && ` · ${R.h.totals.gls} goals`}</p>
           </Tip>
         )}
       </div>
       <figcaption className="chart-key">
-        <span><i className="k-top" />Top 10 by {board[0] ? sayName(board[0]) : 'FES'}</span>
+        <span><i className="k-top" />{topTen(board)} by {board[0] ? sayName(board[0]) : 'FES'}</span>
         <span><i className="k-pt" />{live ? 'Others · dot size = goals' : 'Others'}</span>
       </figcaption>
     </figure>
@@ -142,7 +142,7 @@ export function Diverging({ w, board, selected, onSelect, gapOf }: {
   const gap = (r: Ranked) => (gapOf ? gapOf.get(r) || 0 : r.totals?.gMinusXg ?? 0);
   const sn = board[0] ? sayName(board[0]) : 'FES';
   const rows = useMemo(() => {
-    const byRank = [...board].sort((a, b) => a.rank - b.rank);
+    const byRank = board[0]?.mix ? [...board] : [...board].sort((a, b) => a.rank - b.rank);
     if (order === 'fes') return byRank.slice(0, 40);
     if (order === 'over') return byRank.slice(0, 40).sort((a, b) => gap(b) - gap(a));
     const all = [...board].sort((a, b) => gap(b) - gap(a));
@@ -179,7 +179,7 @@ export function Diverging({ w, board, selected, onSelect, gapOf }: {
               <g key={r.key} className={`brow${R.cls(r, selected)}`} style={at(i)}
                 onPointerEnter={() => R.point(r.key)} onClick={() => onSelect(r.key)}>
                 <rect className="hit" x={0} y={-ROW / 2} width={w} height={ROW} />
-                <Name x={lw} n={r.rank} r={r} on={R.on(r, selected)} />
+                <Name x={lw} n={placeOf(r)} r={r} on={R.on(r, selected)} />
                 <rect className={`dbar ${v >= 0 ? 'pos grow' : 'neg grow-r'}`} x={Math.min(x0, x1)} y={-5}
                   width={Math.max(1, Math.abs(x1 - x0))} height={10} rx={2} />
                 <text className="val" x={v >= 0 ? x1 + 5 : x1 - 5} y={4} textAnchor={v >= 0 ? 'start' : 'end'}>{fmt.signed(v)}</text>
@@ -191,7 +191,7 @@ export function Diverging({ w, board, selected, onSelect, gapOf }: {
           <Tip x={x(gap(R.h))} y={14 + R.i * ROW} w={w}>
             <p className="tip-name">{R.h.name}</p>
             <p className="tip-sub">{R.h.squad} · {R.h.league}</p>
-            <p className="tip-nums num">{gapOf ? gapOf.say(R.h) : `${R.h.totals?.gls} goals from ${fmt.xg(R.h.totals?.xg ?? NaN)} xG`} · #{R.h.rank} by {sn}</p>
+            <p className="tip-nums num">{gapOf ? gapOf.say(R.h) : `${R.h.totals?.gls} goals from ${fmt.xg(R.h.totals?.xg ?? NaN)} xG`} · #{placeOf(R.h)} by {sn}</p>
           </Tip>
         )}
       </div>
@@ -204,7 +204,7 @@ export function Diverging({ w, board, selected, onSelect, gapOf }: {
 }
 
 /** The top 30's scores, split into their weighted parts (WGP · SSQ · CE · BCC). */
-export interface Part { k: string; short: string; name: string; w: number; get: (r: Ranked) => number }
+export interface Part { k: string; short: string; name: string; w: number; get: (r: Ranked) => number; /** Where the weight is the player’s own position’s, and not one for everybody. */ wt?: (r: Ranked) => number }
 const FES_PARTS: Part[] = COMPONENTS.map((c) => ({ k: c.k, short: c.short, name: c.name, w: WEIGHTS[c.k], get: (r) => r.comps[c.k] }));
 const FILLS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'color-mix(in srgb, var(--ink) 34%, var(--paper-2))'];
 export function MakeUp({ w, rows: all, selected, onSelect, parts: COMPONENTS = FES_PARTS }: {
@@ -218,7 +218,7 @@ export function MakeUp({ w, rows: all, selected, onSelect, parts: COMPONENTS = F
   const part = (r: Ranked, k: string) => {
     const c = byK.get(k);
     const v = c ? c.get(r) : NaN;
-    return c && Number.isFinite(v) ? v * c.w : 0;
+    return c && Number.isFinite(v) ? v * (c.wt ? c.wt(r) : c.w) : 0;
   };
   const rows = useMemo(() => (lead ? [...all].sort((a, b) => part(b, lead) - part(a, lead)) : all), [all, lead]);
   const order = lead ? [...COMPONENTS.filter((c) => c.k === lead), ...COMPONENTS.filter((c) => c.k !== lead)] : COMPONENTS;
@@ -232,7 +232,7 @@ export function MakeUp({ w, rows: all, selected, onSelect, parts: COMPONENTS = F
       <div className="chart-key above keys" role="group" aria-label="Rank by one part of the score">
         {COMPONENTS.map((c) => (
           <button key={c.k} type="button" aria-pressed={lead === c.k} onClick={() => setLead(lead === c.k ? null : c.k)}>
-            <i style={{ background: fill.get(c.k) }} />{c.short} ×{c.w}
+            <i style={{ background: fill.get(c.k) }} />{c.short}{!c.wt && ` ×${c.w}`}
           </button>
         ))}
         {lead && <button type="button" className="clear" onClick={() => setLead(null)}>Back to {own} order</button>}
@@ -253,7 +253,7 @@ export function MakeUp({ w, rows: all, selected, onSelect, parts: COMPONENTS = F
               <g key={r.key} className={`brow${R.cls(r, selected)}`} style={at(i)}
                 onPointerEnter={() => R.point(r.key)} onClick={() => onSelect(r.key)}>
                 <rect className="hit" x={0} y={-ROW / 2} width={w} height={ROW} />
-                <Name x={lw} n={r.rank} r={r} on={R.on(r, selected)} />
+                <Name x={lw} n={placeOf(r)} r={r} on={R.on(r, selected)} />
                 <g className="grow">
                   {order.map((c) => {
                     const wd = x(part(r, c.k)) - x(0);
@@ -271,7 +271,7 @@ export function MakeUp({ w, rows: all, selected, onSelect, parts: COMPONENTS = F
           <Tip x={x(sum(R.h))} y={14 + R.i * ROW} w={w}>
             <p className="tip-name">{R.h.name} · {own} {say(R.h)}</p>
             {COMPONENTS.map((c) => (
-              <p key={c.k} className="tip-nums num">{c.short}: {fmt.comp(c.get(R.h!))} × {c.w} = {part(R.h!, c.k).toFixed(3)}</p>
+              <p key={c.k} className="tip-nums num">{c.short}: {fmt.comp(c.get(R.h!))} × {c.wt ? c.wt(R.h!).toFixed(2) : c.w} = {part(R.h!, c.k).toFixed(3)}</p>
             ))}
           </Tip>
         )}

@@ -8,12 +8,11 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { LensId } from '../out.ts';
-import { LENSES, SKILLS } from '../out.ts';
+import { LENSES, SHORT, SKILLS } from '../out.ts';
 import { setHot, useIsHot } from '../charts/link.ts';
 import { FindNote } from './Missing.tsx';
 import { FesBar, LeagueTag, Segmented } from './primitives.tsx';
 
-const SHORT = ['CB', 'FB', 'MF', 'FW'];
 /** The feed's own position; where it only says "midfielder", the one worked out from where they play. */
 export function Tag({ r }: { r: Ranked }) {
   const o = r.o!;
@@ -25,7 +24,7 @@ const num = (v: number | null | undefined, dp = 1) => (v === null || v === undef
 const val = (r: Ranked, l: (typeof LENSES)[number]) => (l.id === 'all' ? r.all : r.o!.s[l.i]);
 
 /** The first figure on a row: their place, or their minutes where there is no place to give. */
-const First = ({ r }: { r: Ranked }) => (r.few ? <>{Math.round(r.o!.c.min)}<span className="sr"> minutes</span></> : <>{r.rank}</>);
+const First = ({ r }: { r: Ranked }) => (r.few ? <>{Math.round(r.o!.c.min)}<span className="sr"> minutes</span></> : <>{r.rank}{r.mix && <span className="mixp">{r.mix}</span>}</>);
 const top = (r: Ranked) => !r.few && r.rank <= 10;
 
 export const Row = memo(function Row({ r, on, by, onSelect }: { r: Ranked; on: boolean; by: LensId; onSelect: (key: string) => void }) {
@@ -84,7 +83,10 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
   elsewhere?: { key: string; name: string; where: string; go: () => void }[];
   /** What the search itself has to say. */
   word?: string;
-  selected: string | null; onSelect: (key: string) => void; by: LensId; setBy: (l: LensId) => void;
+  selected: string | null;
+  /** The player pressed, and everyone on the list as it stands, in order. */
+  onSelect: (key: string, order: string[]) => void;
+  by: LensId; setBy: (l: LensId) => void;
 }) {
   const [flip, setFlip] = useState(false);
   const [byName, setByName] = useState(false);
@@ -106,8 +108,8 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
     const at = sorted.findIndex((r) => r.key === selected);
     if (at >= shown) setShown(Number.isFinite(STEP) ? Math.ceil((at + 1) / STEP) * STEP : Infinity);
   }, [selected, sorted]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pick = useRef(onSelect);
-  pick.current = onSelect;
+  const pick = useRef<(key: string) => void>(() => undefined);
+  pick.current = (key) => onSelect(key, sorted.map((r) => r.key));
   const [select] = useState(() => (key: string) => pick.current(key));
   const visible = sorted.slice(0, shown);
   const other = elsewhere?.length ? (
@@ -139,7 +141,7 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
       <table className="lb">
         <thead>
           <tr>
-            <th scope="col" className="n"><span className="th" title="Rank within the position, on the score chosen">#</span></th>
+            <th scope="col" className="n"><span className="th" title={rows[0].mix ? 'Place among their own position, on the score chosen' : 'Rank within the position, on the score chosen'}>#</span></th>
             <th scope="col" className="l" aria-sort={byName ? (flip ? 'descending' : 'ascending') : 'none'}>
               <button type="button" onClick={() => { if (byName) setFlip((f) => !f); else { setByName(true); setFlip(false); } }}>Player{byName ? (flip ? ' ↓' : ' ↑') : ''}</button>
             </th>
@@ -151,7 +153,7 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
         </tbody>
       </table>
       <ol className="lb-list" aria-label="Players">
-        {visible.map((r) => <Item key={r.key} r={r} on={r.key === selected} by={by} onSelect={onSelect} />)}
+        {visible.map((r) => <Item key={r.key} r={r} on={r.key === selected} by={by} onSelect={select} />)}
       </ol>
       {word && <p className="word">{word}</p>}
       {other}

@@ -39,7 +39,7 @@ export interface Filters {
   floor: number;
   /** Keeps Time >= minutes (the engine's minMinutes); 2025/26 only. */
   minutes: number;
-  /** Inchstone: the position (0-3), the score, and its own minutes floor. */
+  /** Inchstone: the position (0-3, or ALL for every one of them, out.ts), the score, and its own minutes floor. */
   role: number;
   by: LensId;
   mins: number;
@@ -77,7 +77,14 @@ export interface Ranked {
   all?: number;
   /** Inchstone: too few minutes to rank. Shown with their numbers, `rank` 0, and never among the ranked. */
   few?: boolean;
+  /** Inchstone: how many the rank is out of, and, on a board of every position, which position that is (FW). */
+  of?: number;
+  mix?: string;
+  /** Inchstone: opened by name while the filters leave them out, so they have no place here. */
+  off?: boolean;
 }
+/** Their place as a label: "6", or "6 FW" on a board where each position has a sixth. */
+export const placeOf = (r: Pick<Ranked, 'rank' | 'mix'>) => (r.mix ? `${r.rank} ${r.mix}` : `${r.rank}`);
 
 export interface SbBoards {
   seasonLabel: string;

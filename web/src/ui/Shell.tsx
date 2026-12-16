@@ -39,13 +39,15 @@ const VIEWS: { id: View; label: string; tab: string }[] = [
 export const viewOff = (v: View, season: Filters['season'], empty = false) =>
   v !== 'about' && (((v === 'overview' || v === 'goals') && season !== '2026') || (season === '2015' && v === 'calculator') || (empty && v !== 'finishing'));
 
-export function Header({ view, filters, go, setSeason, mode, setMode, absent, lit, press }: {
+export function Header({ view, filters, go, setSeason, mode, setMode, absent, lit, press, inside }: {
   view: View; filters: Filters; go: (v: View) => void; setSeason: (s: Filters['season']) => void;
   mode: Mode; setMode: (m: Mode) => void;
   /** The mark: how many of its layers are down, and what a press of it does. */
   lit: number; press: () => void;
   /** The seasons found to have nothing published yet. */
   absent: Partial<Record<LiveSeason, boolean>>;
+  /** A player's page is open over the board. */
+  inside?: boolean;
 }) {
   const empty26 = !!absent['2026'];
   const emptyEu = !!absent['2026e'];
@@ -54,7 +56,7 @@ export function Header({ view, filters, go, setSeason, mode, setMode, absent, li
     <header className="top">
       <div className="wrap top-row">
         <a className="back" href={CASE_STUDY} aria-label="Back to the case study on the portfolio" title="Back to the case study"><Dagger /></a>
-        <a className="brand" href="#/" aria-label="Inchstone: overview" onClick={(e) => { e.preventDefault(); press(); if (view !== 'overview') go('overview'); else window.scrollTo(0, 0); }}>
+        <a className="brand" href="#/" aria-label="Inchstone: overview" onClick={(e) => { e.preventDefault(); press(); if (view !== 'overview' || inside) go('overview'); else window.scrollTo(0, 0); }}>
           <Seal lit={lit} /><span className="wm">Inch<em>stone</em></span>
         </a>
         <Segmented label="Season" value={filters.season} onChange={setSeason}

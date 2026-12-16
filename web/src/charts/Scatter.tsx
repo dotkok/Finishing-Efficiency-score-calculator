@@ -19,6 +19,7 @@ import { memo, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Delaunay, scaleLinear } from 'd3';
 import type { Ranked } from '../model.ts';
+import { placeOf } from '../model.ts';
 import { say, sayName } from '../ui/primitives.tsx';
 import { Tip } from './kit.tsx';
 import type { Spot } from './link.ts';
@@ -414,7 +415,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
         <Tip x={hover.px} y={hover.py} w={w}>
           <p className="tip-name">{hover.d.name}</p>
           <p className="tip-sub">{hover.d.squad} · {hover.d.league}</p>
-          <p className="tip-nums num">#{hover.d.rank} · {sayName(hover.d)} {say(hover.d)}</p>
+          <p className="tip-nums num">#{placeOf(hover.d)} · {sayName(hover.d)} {say(hover.d)}</p>
           {tip && <p className="tip-nums num">{tip(hover.d)}</p>}
           {touch && <p className="tip-sub">Tap again to open</p>}
         </Tip>

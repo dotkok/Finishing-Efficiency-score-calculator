@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
-import { fold } from '../model.ts';
+import { flat, placeOf } from '../model.ts';
 import { FindAlso, FindNote } from './Missing.tsx';
 import { say } from './primitives.tsx';
 
@@ -15,8 +15,6 @@ export interface Option { key: string; name: string; sub: string; lead?: string;
 
 const SHOW = 60;
 
-/** As people type it: no accents, no apostrophes, a hyphen as a space. */
-const flat = (s: string) => fold(s).replace(/['’`.]/g, '').replace(/[-\s]+/g, ' ').trim();
 /**
  * The best matches first: a whole first name or surname, a name that starts
  * with it, names with a word for every word typed (in any order), then
@@ -144,7 +142,7 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
           }}>
             <ul ref={list} id={`${id}-l`} role="listbox" aria-label={label}>
               {found.map((o, k) => (
-                <li key={o.key} id={`${id}-o${k}`} role="option" aria-selected={o.key === value?.key} className={`${k === at ? 'at' : ''}${o.lead === undefined ? ' nolead' : ''}`.trim() || undefined}
+                <li key={o.key} id={`${id}-o${k}`} role="option" aria-selected={o.key === value?.key} className={`${k === at ? 'at' : ''}${o.lead === undefined ? ' nolead' : o.lead.includes(' ') ? ' longlead' : ''}`.trim() || undefined}
                   onPointerMove={() => k !== at && setAt(k)} onPointerDown={(e) => e.preventDefault()} onClick={() => take(o)}>
                   {o.lead !== undefined && <span className="rk num">{o.lead}</span>}
                   <span className="who"><span className="name">{o.name}</span><span className="club">{o.sub}</span></span>
@@ -166,13 +164,13 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
 }
 
 const option = (r: Ranked): Option => ({
-  key: r.key, name: r.name, sub: `${r.squad} · ${r.league}${r.few ? ` · ${Math.round(r.o!.c.min)} min` : ''}`, lead: r.few ? '–' : `${r.rank}`, tail: say(r),
+  key: r.key, name: r.name, sub: `${r.squad} · ${r.league}${r.few ? ` · ${Math.round(r.o!.c.min)} min` : ''}`, lead: r.few ? '–' : placeOf(r), tail: say(r),
 });
 
-/** The board's players, in rank order; then, where the page shows them, those with too few minutes to have a rank. */
+/** The board's players, in rank order (a board of every position is in its own order already); then, where the page shows them, those with too few minutes to have a rank. */
 export function Picker({ id, label, board, few, value, onChange, tone }: {
   id: string; label: string; board: readonly Ranked[]; few?: readonly Ranked[] | null; value: Ranked | null; onChange: (key: string) => void; tone?: 'a' | 'b';
 }) {
-  const options = useMemo(() => [...[...board].sort((a, b) => a.rank - b.rank), ...(few ?? [])].map(option), [board, few]);
+  const options = useMemo(() => [...(board[0]?.mix ? board : [...board].sort((a, b) => a.rank - b.rank)), ...(few ?? [])].map(option), [board, few]);
   return <Combo id={id} label={label} options={options} value={value ? option(value) : null} onChange={onChange} tone={tone} misses />;
 }

@@ -19,6 +19,7 @@ import type { Dataset } from './data.ts';
 import type { Filters } from './model.ts';
 import { flat, FLOORS, isLive, keyOf, MINUTES, nameMatch, theLeague } from './model.ts';
 import type { OutData, OutRow } from './out.ts';
+import { ALL } from './out.ts';
 
 /** A season's scores start at five full matches (outfield.py MIN_MINUTES). */
 export const NEED = 450;
@@ -133,7 +134,7 @@ export function whyNotScored(s: Someone, f: Filters, out: OutData): Miss | null 
     fix.mins = NEED;
     act.push(`lower the minutes to ${NEED}`);
   }
-  if (!s.roles.includes(f.role)) {
+  if (f.role !== ALL && !s.roles.includes(f.role)) {
     const to = s.roles[0];
     say(s.row || s.pos !== 'D' ? `plays with the ${out.roles[to].many}, not the ${out.roles[f.role].many}` : `is listed as a defender, not with the ${out.roles[f.role].many}`, out.roles[to].name);
     fix.role = to;

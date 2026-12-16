@@ -7,14 +7,14 @@ import { useEffect, useRef } from 'react';
 import { NEED } from '../find.ts';
 import type { Filters } from '../model.ts';
 import type { LensId, Role } from '../out.ts';
-import { LENSES } from '../out.ts';
+import { ALL, LENSES } from '../out.ts';
 import { OUT_MINS } from '../state.ts';
 import { FindNote } from './Missing.tsx';
 import { Segmented } from './primitives.tsx';
 
 /** Whatever sticks under the bar reads its real height from --filters-h. */
-export function useBarHeight() {
-  const bar = useRef<HTMLDivElement>(null);
+export function useBarHeight<T extends HTMLElement = HTMLDivElement>() {
+  const bar = useRef<T>(null);
   useEffect(() => {
     const el = bar.current;
     if (!el) return;
@@ -67,7 +67,7 @@ export function OutBar({ filters, leagues, roles, set, search, setSearch, search
         )}
         <div className="f-rest">
           <Segmented label="Position" value={String(filters.role)} onChange={(v) => set({ role: Number(v) })}
-            options={roles.map((r, i) => ({ value: String(i), label: r.name }))} />
+            options={[{ value: String(ALL), label: 'All', title: 'Every position. Each player is still scored and placed among their own' }, ...roles.map((r, i) => ({ value: String(i), label: r.name }))]} />
           <select className="input mins" aria-label="Minimum minutes played" value={String(low ? filters.mins : Math.max(NEED, filters.mins))}
             title={low ? `Keep players with at least this many minutes. More than 0 also lists everyone under ${NEED}, with their numbers but no rank` : `Keep players with at least this many minutes. This page is drawn from ${NEED} up`} onChange={(e) => set({ mins: Number(e.target.value) })}>
             {floors.map((n) => <option key={n} value={n}>{n ? `≥ ${n} min` : '> 0 min'}</option>)}

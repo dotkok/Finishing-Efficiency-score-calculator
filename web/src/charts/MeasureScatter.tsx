@@ -12,7 +12,7 @@ import { goldRamp, linreg, median } from './kit.tsx';
 import type { Measure } from './measures.ts';
 import { domainOf } from './measures.ts';
 import { useMeasures } from './lens.ts';
-import { sayName } from '../ui/primitives.tsx';
+import { sayName, topTen } from '../ui/primitives.tsx';
 import type { RefLine, SP } from './Scatter.tsx';
 import { Scatter } from './Scatter.tsx';
 
@@ -60,7 +60,7 @@ export function MeasureScatter({ w, h, board, x, y, z, colour, lines, selected, 
     }));
     return { pts, xDom, yDom };
   }, [board, x, y, z, colour, w]);
-  const top5 = useMemo(() => new Set(board.filter((r) => r.rank <= 5).map((r) => r.key)), [board]);
+  const top5 = useMemo(() => new Set((board[0]?.mix ? board.slice(0, 5) : board.filter((r) => r.rank <= 5)).map((r) => r.key)), [board]);
   const refs = useMemo<RefLine[]>(() => {
     if (pair) return [{ x1: 0, y1: 0, x2: xDom[1], y2: yDom[1], cls: 'parity', label: pair[2] }];
     if (lines !== 'trend') return [];
@@ -77,7 +77,7 @@ export function MeasureScatter({ w, h, board, x, y, z, colour, lines, selected, 
       legend={(
         <>
           {colour === 'top'
-            ? <><span><i className="k-top" />Top 10 by {board[0] ? sayName(board[0]) : 'FES'}</span><span><i className="k-pt" />Others</span></>
+            ? <><span><i className="k-top" />{topTen(board)} by {board[0] ? sayName(board[0]) : 'FES'}</span><span><i className="k-pt" />Others</span></>
             : <span className="ramp"><i style={{ background: goldRamp(0) }} /><i style={{ background: goldRamp(0.5) }} /><i style={{ background: goldRamp(1) }} />{board[0] ? sayName(board[0]) : 'FES'}, low to high</span>}
           {z && <span>Size = {z.short}</span>}
           {pair && <span><i className="k-line" />{pair[2]}</span>}

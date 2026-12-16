@@ -9,7 +9,7 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
-import { leaguesOf, unitOf } from '../model.ts';
+import { leaguesOf, placeOf, unitOf } from '../model.ts';
 import { readTier } from '../theme/quality.ts';
 import { fmt, Segmented } from '../ui/primitives.tsx';
 import { Measure } from '../charts/kit.tsx';
@@ -114,7 +114,7 @@ export function Leagues({ board, population, metric, setMetric, onOpen, onLeague
                     onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); }} onPointerLeave={() => setHot(null)}>
                     <span className="num k">{k + 1}</span>
                     <span className="who"><span className="name">{r.name}</span>
-                      <span className="club"><span className="num" title={`Rank across every ${unit}`}>#{r.rank}</span> · {r.squad}</span></span>
+                      <span className="club"><span className="num" title={r.mix ? `Place among their own position, across every ${unit}` : `Rank across every ${unit}`}>#{placeOf(r)}</span> · {r.squad}</span></span>
                     <span className="val num">{m.f(m.get(r))}</span>
                     <span className="track" aria-hidden="true"><span style={{ width: w(m.get(r)) }} />
                       <i className="med" style={{ left: w(c.med) }} /></span>

@@ -1,49 +1,32 @@
 /**
  * Overview: the first screen is the data (Round R). A stat strip, the
  * leaderboard and the finishing chart, linked: selecting a player in either
- * opens their panel, which takes the chart's place on desktop and becomes a
- * full-screen sheet on a phone. Search narrows the list without re-scoring
+ * opens their page in the board's place (ui/PlayerPanel.tsx, `wide`), and the
+ * board waits behind it as it was. Search narrows the list without re-scoring
  * (scores belong to the population the filters define, which is named).
  */
-import { useEffect, useMemo, useState } from 'react';
-import type { Meta } from '../data.ts';
+import { useMemo, useRef } from 'react';
 import type { Ranked } from '../model.ts';
 import { FinishChart } from '../ui/FinishChart.tsx';
 import { Leaderboard } from '../ui/Leaderboard.tsx';
-import { PlayerPanel } from '../ui/PlayerPanel.tsx';
-import { fmt, Sheet } from '../ui/primitives.tsx';
+import { fmt } from '../ui/primitives.tsx';
 
-function useNarrow() {
-  const q = '(max-width: 899px)';
-  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(q);
-    const on = () => setNarrow(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  return narrow;
-}
-
-export function Overview({ board, population, selected, onSelect, onCompare, onShots, meta, movers, search, spot, sourceNote, csvName }: {
+export function Overview({ board, population, selected, onOpen, search, spot, sourceNote, csvName, page }: {
   board: readonly Ranked[];
   population: string;
   selected: string | null;
-  onSelect: (key: string | null) => void;
-  onCompare: (key: string) => void;
-  onShots: (key: string) => void;
+  /** Open someone's page; `list` is everyone on the list they were pressed in, in its order. */
+  onOpen: (key: string, list?: string[]) => void;
   csvName: string;
-  meta: Meta | null;
-  movers: ReadonlySet<string>;
   search: string;
   /** The players the search finds. */
   spot: ReadonlySet<string> | null;
   sourceNote: React.ReactNode;
+  /** The page of whoever is open, in the board's place. */
+  page: React.ReactNode;
 }) {
-  const narrow = useNarrow();
   const live = board.some((r) => r.totals);
   const rows = useMemo(() => (spot ? board.filter((r) => spot.has(r.key)) : board), [board, spot]);
-  const p = selected ? board.find((r) => r.key === selected) ?? null : null;
   const leader = board[0];
   const median = useMemo(() => {
     const v = board.map((r) => r.fes).filter(Number.isFinite).sort((a, b) => a - b);
@@ -58,13 +41,14 @@ export function Overview({ board, population, selected, onSelect, onCompare, onS
     [board, live],
   );
 
-  const panel = p && (
-    <PlayerPanel p={p} board={board} population={population} meta={meta} mover={movers.has(p.key)}
-      onSelect={(k) => onSelect(k)} onClose={() => onSelect(null)} onCompare={onCompare} onShots={onShots} />
-  );
+  // a link straight to someone's page never draws the board until it is asked for
+  const drawn = useRef(false);
+  if (!page) drawn.current = true;
 
   return (
-    <div className="overview">
+    <>
+    {page}
+    {drawn.current && <div className="overview" hidden={!!page}>
       <dl className="strip" aria-label="This view at a glance">
         <div><dt className="kicker">Players</dt><dd className="num">{board.length}</dd></div>
         <div><dt className="kicker">Median FES</dt><dd className="num">{fmt.fes(median)}</dd></div>
@@ -72,14 +56,14 @@ export function Overview({ board, population, selected, onSelect, onCompare, onS
         {leader && (
           <div className="wide">
             <dt className="kicker">Leader</dt>
-            <dd><button type="button" className="link" onClick={() => onSelect(leader.key)}>{leader.name}</button>
+            <dd><button type="button" className="link" onClick={() => onOpen(leader.key)}>{leader.name}</button>
               <span className="num muted"> {fmt.fes(leader.fes)}</span></dd>
           </div>
         )}
         {over && (
           <div className="wide">
             <dt className="kicker">Most goals above xG</dt>
-            <dd><button type="button" className="link" onClick={() => onSelect(over.key)}>{over.name}</button>
+            <dd><button type="button" className="link" onClick={() => onOpen(over.key)}>{over.name}</button>
               <span className="num muted"> {fmt.signed(over.totals!.gMinusXg)}</span></dd>
           </div>
         )}
@@ -87,24 +71,17 @@ export function Overview({ board, population, selected, onSelect, onCompare, onS
       </dl>
       <p className="population kicker">{population}</p>
 
-      <div className={`ov-grid${p && !narrow ? ' with-panel' : ''}`}>
+      <div className="ov-grid">
         <section className="ov-board plate" aria-label="Leaderboard">
-          <Leaderboard rows={rows} query={search} selected={selected} onSelect={(k) => onSelect(k)} live={live} compact={!!p && !narrow} csvName={csvName} />
+          <Leaderboard rows={rows} query={search} selected={selected} onSelect={onOpen} live={live} csvName={csvName} />
         </section>
-        <aside className="ov-side" aria-label={p && !narrow ? 'Player' : 'Finishing chart'}>
-          {p && !narrow ? (
-            <div className="plate panel-plate" key={p.key}>{panel}</div>
-          ) : (
-            <div className="plate chart-plate">
-              <FinishChart board={board} selected={selected} onSelect={(k) => onSelect(k)} />
-            </div>
-          )}
+        <aside className="ov-side" aria-label="Finishing chart">
+          <div className="plate chart-plate">
+            <FinishChart board={board} selected={selected} onSelect={(k) => onOpen(k)} />
+          </div>
         </aside>
       </div>
-
-      {p && narrow && (
-        <Sheet label={`${p.name}, player profile`} onClose={() => onSelect(null)}>{panel}</Sheet>
-      )}
-    </div>
+    </div>}
+    </>
   );
 }

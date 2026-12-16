@@ -3,7 +3,7 @@
  * played this season, so 5 is an ordinary one. Drag across matches to read a
  * run of them; the pitch beside it answers.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { scaleLinear, scaleUtc, line, curveMonotoneX } from 'd3';
 import type { Ranked } from '../model.ts';
 import type { Game, LensId } from '../out.ts';
@@ -40,10 +40,8 @@ export function GameTip({ g, by, name }: { g: Game; by: LensId; name?: string })
 
 type Pick = 'all' | 'last' | 'home' | 'away';
 
-export function MatchByMatch({ board, by, selected, onSelect }: { board: readonly Ranked[]; by: LensId; selected: string | null; onSelect: (k: string) => void }) {
-  const p = board.find((r) => r.key === selected) ?? board[0] ?? null;
-  const id = matchLens(by);
-  const games = useGames(p?.o?.pid);
+/** Which of a player's matches are being read: all of them, the last five, home, away, or a run dragged across the bars. */
+export function useRun(games: readonly Game[] | null, who: string | undefined) {
   const [hot, setHot] = useState<number | null>(null);
   const [run, setRun] = useState<[number, number] | null>(null);
   const [pick, setPick] = useState<Pick>('all');
@@ -51,30 +49,56 @@ export function MatchByMatch({ board, by, selected, onSelect }: { board: readonl
     setRun(null);
     setPick('all');
     setHot(null);
-  }, [p?.key]);
-  if (!p) return <p className="hint">Nobody in this view.</p>;
-  if (!games) return <p className="hint">Loading the matches…</p>;
-  const on = (i: number) => (run ? i >= run[0] && i <= run[1] : pick === 'last' ? i >= games.length - 5 : pick === 'home' ? games[i].home : pick === 'away' ? !games[i].home : true);
+  }, [who]);
+  const on = useCallback((i: number) => {
+    const n = games?.length ?? 0;
+    return run ? i >= run[0] && i <= run[1] : pick === 'last' ? i >= n - 5 : pick === 'home' ? !!games?.[i].home : pick === 'away' ? !games?.[i].home : true;
+  }, [games, run, pick]);
+  return { hot, setHot, run, setRun, pick, setPick, on, whole: !run && pick === 'all' };
+}
+export type Run = ReturnType<typeof useRun>;
+
+export function WhichMatches({ r }: { r: Run }) {
+  return (
+    <Segmented label="Which matches" value={r.run ? ('none' as Pick) : r.pick} onChange={(v) => { r.setPick(v); r.setRun(null); }}
+      options={[{ value: 'all', label: 'All' }, { value: 'last', label: 'Last five' }, { value: 'home', label: 'Home' }, { value: 'away', label: 'Away' }]} />
+  );
+}
+
+/** The season as bars, with what the matches being read come to. `lead` is the player's name, or "They". */
+export function Season({ games, by, r, beside, lead, hint }: { games: Game[]; by: LensId; r: Run; lead: string; hint: string; beside?: React.ReactNode }) {
+  const id = matchLens(by);
   const all = mean(games.map((g) => g.s[id]));
-  const some = mean(games.filter((_, i) => on(i)).map((g) => g.s[id]));
-  const n = games.filter((_, i) => on(i)).length;
+  const kept = games.filter((_, i) => r.on(i));
+  const some = mean(kept.map((g) => g.s[id]));
+  const n = kept.length;
   const d = some - all;
   const narrowed = n < games.length;
+  const bars = <Measure>{(w) => <MatchBars w={w} games={games} by={id} hot={r.hot} setHot={r.setHot} on={r.on} level={some} run={r.run} setRun={r.setRun} />}</Measure>;
+  return (
+    <>
+      {beside ? <div className="mm-grid">{bars}<div>{beside}</div></div> : bars}
+      <p className="vs-read" aria-live="polite">{n ? <>{lead} averaged <b className="num">{some.toFixed(1)}</b> in {narrowed ? `${n === 1 ? 'this match' : `these ${n} matches`}` : `${n} ${n === 1 ? 'match' : 'matches'}`}{narrowed && <span className="muted">{Math.abs(d) < 0.05 ? ', the same as over the season' : `, ${Math.abs(d).toFixed(1)} ${d > 0 ? 'above' : 'below'} the season`}</span>}.</> : 'No matches like that yet.'}</p>
+      <p className="hint">5 is an ordinary match for the position.{id === 'all' && ' One match says too little about finishing, so it is left out here.'} {hint}</p>
+    </>
+  );
+}
+
+export function MatchByMatch({ board, by, selected, onSelect }: { board: readonly Ranked[]; by: LensId; selected: string | null; onSelect: (k: string) => void }) {
+  const p = board.find((r) => r.key === selected) ?? board[0] ?? null;
+  const id = matchLens(by);
+  const games = useGames(p?.o?.pid);
+  const r = useRun(games, p?.key);
+  if (!p) return <p className="hint">Nobody in this view.</p>;
+  if (!games) return <p className="hint">Loading the matches…</p>;
   return (
     <>
       <div className="cctl mm-ctl">
         <Picker id="mm-p" label="Player" board={board} value={p} onChange={onSelect} />
-        <Segmented label="Which matches" value={run ? ('none' as Pick) : pick} onChange={(v) => { setPick(v); setRun(null); }}
-          options={[{ value: 'all', label: 'All' }, { value: 'last', label: 'Last five' }, { value: 'home', label: 'Home' }, { value: 'away', label: 'Away' }]} />
+        <WhichMatches r={r} />
       </div>
-      <div className="mm-grid">
-        <Measure>{(w) => <MatchBars w={w} games={games} by={id} hot={hot} setHot={setHot} on={on} level={some} run={run} setRun={setRun} />}</Measure>
-        <div>
-          <Measure>{(w) => <MatchSpots w={w} sets={[{ games, tone: 'a', on }]} hot={hot === null ? null : [0, hot]} setHot={(h) => setHot(h ? h[1] : null)} tip={(g) => <GameTip g={g} by={id} />} />}</Measure>
-        </div>
-      </div>
-      <p className="vs-read" aria-live="polite">{p.name} averaged <b className="num">{some.toFixed(1)}</b> in {narrowed ? `these ${n} matches` : `${n} matches`}{narrowed && <span className="muted">{Math.abs(d) < 0.05 ? ', the same as over the season' : `, ${Math.abs(d).toFixed(1)} ${d > 0 ? 'above' : 'below'} the season`}</span>}.</p>
-      <p className="hint">5 is an ordinary match for the position.{id === 'all' && ' One match says too little about finishing, so it is left out here.'} Drag across the bars to read a run of matches; each dot on the pitch is where they were, on average, that day.</p>
+      <Season games={games} by={by} r={r} lead={p.name} hint="Drag across the bars to read a run of matches; each dot on the pitch is where they were, on average, that day."
+        beside={<Measure>{(w) => <MatchSpots w={w} sets={[{ games, tone: 'a', on: r.on }]} hot={r.hot === null ? null : [0, r.hot]} setHot={(h) => r.setHot(h ? h[1] : null)} tip={(g) => <GameTip g={g} by={id} />} />}</Measure>} />
     </>
   );
 }

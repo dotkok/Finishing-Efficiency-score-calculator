@@ -10,7 +10,7 @@ import { scaleLinear } from 'd3';
 import type { Ranked } from '../model.ts';
 import { leaguesOf } from '../model.ts';
 import type { LensId, OutData } from '../out.ts';
-import { lensOf, outMeasure, PART_NAMES, PART_W } from '../out.ts';
+import { ALL, lensOf, outMeasure, PART_NAMES, PART_W, roleOf } from '../out.ts';
 import type { Part } from '../charts/Bars.tsx';
 import { Diverging, LeagueFlow, Lollipop, MakeUp } from '../charts/Bars.tsx';
 import { Explore } from '../charts/Explore.tsx';
@@ -23,7 +23,7 @@ import { MatchByMatch } from '../charts/matches.tsx';
 import type { RefLine, SP } from '../charts/Scatter.tsx';
 import { Scatter } from '../charts/Scatter.tsx';
 import { Beeswarm } from '../charts/Shapes.tsx';
-import { say, Segmented, Sheet } from '../ui/primitives.tsx';
+import { say, Segmented, Sheet, topTen } from '../ui/primitives.tsx';
 
 const niceMax = (v: number) => scaleLinear().domain([0, Math.max(1e-6, v)]).nice(6).domain()[1] as number;
 const fit = (v: number[], lo: number, hi: number): [number, number] => {
@@ -35,7 +35,7 @@ const n1 = (v: number) => v.toFixed(1);
 type Props = { board: readonly Ranked[]; selected: string | null; onSelect: (k: string) => void };
 const c = (r: Ranked) => r.o!.c;
 const top5 = (board: readonly Ranked[]) => new Set(board.slice(0, 5).map((r) => r.key));
-const Key = ({ by }: { by: LensId }) => <><span><i className="k-top" />Top 10 by {lensOf(by).name.toLowerCase()}</span><span><i className="k-pt" />Others</span></>;
+const Key = ({ board, by }: { board: readonly Ranked[]; by: LensId }) => <><span><i className="k-top" />{topTen(board)} by {lensOf(by).name.toLowerCase()}</span><span><i className="k-pt" />Others</span></>;
 
 // ── one chart for each score ────────────────────────────────────────────
 
@@ -54,7 +54,7 @@ function FrontFoot({ board, selected, onSelect }: Props) {
         <Scatter w={w} pts={pts} xDom={[0, dx]} yDom={[0, dy]} headroom={0.08} xTitle="Tackles + interceptions" yTitle="Clearances + blocks" xVal={n1} yVal={n1}
           quads={{ x: median(pts.map((p) => p.x)), y: median(pts.map((p) => p.y)), names: ['Last line', 'Both', 'Quiet', 'Front foot'] }}
           labelKeys={top5(board)} selected={selected} onSelect={onSelect} tip={(r) => `${n1(c(r)[a])} stepping in · ${n1(c(r)[b])} last line`}
-          aria={`Tackles and interceptions against clearances and blocks for ${pts.length} players.`} legend={<Key by="ball" />} />
+          aria={`Tackles and interceptions against clearances and blocks for ${pts.length} players.`} legend={<Key board={board} by="ball" />} />
       )}
     </ChartPlate>
   );
@@ -113,7 +113,7 @@ function Risk(props: Props) {
         <Scatter w={w} pts={pts} xDom={[0, niceMax(Math.max(...pts.map((p) => p.x)))]} yDom={[0, niceMax(Math.max(...pts.map((p) => p.y)))]} headroom={0.08} xTitle="Dribbles tried a game" yTitle="Balls lost per 100" xVal={n1} yVal={n1}
           quads={{ x: median(pts.map((p) => p.x)), y: median(pts.map((p) => p.y)), names: ['Careless', 'High risk', 'Safe', 'Worth it'] }}
           labelKeys={top5(props.board)} selected={props.selected} onSelect={props.onSelect} tip={(r) => `${n1(c(r).dt90)} tried · ${n1(c(r).lost)} lost per 100`}
-          aria={`Balls lost against dribbles tried for ${pts.length} players.`} legend={<Key by="drib" />} />
+          aria={`Balls lost against dribbles tried for ${pts.length} players.`} legend={<Key board={props.board} by="drib" />} />
       )}
     </ChartPlate>
   );
@@ -132,7 +132,7 @@ function Better({ board, selected, onSelect }: Props) {
           <Scatter w={w} pts={pts} xDom={all} yDom={all} xTitle="Expected" yTitle="Found a team-mate" xFmt={pct} yFmt={pct} xVal={pct} yVal={pct}
             lines={[{ x1: all[0], y1: all[0], x2: all[1], y2: all[1], cls: 'parity', label: 'as expected' }]}
             labelKeys={far} selected={selected} onSelect={onSelect} tip={(r) => `${c(r).pax > 0 ? '+' : '−'}${Math.abs(c(r).pax).toFixed(1)} passes a game above expected`}
-            aria={`Pass completion against what was expected, for ${pts.length} players.`} legend={<><Key by="pass" /><span><i className="k-line" />As expected</span></>} />
+            aria={`Pass completion against what was expected, for ${pts.length} players.`} legend={<><Key board={board} by="pass" /><span><i className="k-line" />As expected</span></>} />
         )}
       </ChartPlate>
       <ChartPlate id="c-gap" wide title="Passes above expected" guide="Passes a game that found a team-mate when the average player’s would not have." minH={940}>
@@ -155,7 +155,7 @@ function Owed({ board, selected, onSelect }: Props) {
         {(w) => (
           <Scatter w={w} pts={pts} xDom={[0, m]} yDom={[0, m]} xTitle="Expected assists (xA)" yTitle="Assists" xVal={n1} yVal={(v) => String(Math.round(v))}
             lines={[{ x1: 0, y1: 0, x2: m, y2: m, cls: 'parity', label: 'assists = xA' }]} labelKeys={far} selected={selected} onSelect={onSelect}
-            tip={(r) => `${c(r).a} assists from ${n1(c(r).xa)} xA`} aria={`Assists against expected assists for ${pts.length} players.`} legend={<><Key by="crea" /><span><i className="k-line" />Assists = xA</span></>} />
+            tip={(r) => `${c(r).a} assists from ${n1(c(r).xa)} xA`} aria={`Assists against expected assists for ${pts.length} players.`} legend={<><Key board={board} by="crea" /><span><i className="k-line" />Assists = xA</span></>} />
         )}
       </ChartPlate>
       <ChartPlate id="c-gap" wide title="Paid and owed" guide="Assists less expected assists: who the finishing flatters, and who it lets down." minH={940}>
@@ -192,7 +192,7 @@ function ManyOrGood({ board, selected, onSelect }: Props) {
             curves={kind === 'many' ? curves : undefined} lines={kind === 'many' ? undefined : [{ x1: 0, y1: 0, x2: m, y2: m, cls: 'parity', label: 'goals = chances' }]}
             labelKeys={top5(board)} selected={selected} onSelect={onSelect} tip={(r) => `${c(r).npx90.toFixed(2)} xG a game · ${c(r).gls} goals from ${c(r).nsh} shots`}
             aria={kind === 'many' ? `How good the average shot is against shots a game, for ${pts.length} players.` : `Goals against the goals their chances were worth, for ${pts.length} players.`}
-            legend={<><Key by="chan" />{kind === 'many' && <span><i className="k-line" />Worth the same: {WORTH.slice(0, curves.length).join(', ')} goals a game</span>}</>} />
+            legend={<><Key board={board} by="chan" />{kind === 'many' && <span><i className="k-line" />Worth the same: {WORTH.slice(0, curves.length).join(', ')} goals a game</span>}</>} />
           <p className="hint">{kind === 'many' ? 'Each dashed line joins players whose chances add up to the same: many poor shots, or a few good ones. Players with at least 5 shots.' : 'Above the line they score more than the chances were worth, and Finishing says by how much. Goals here include penalties; the chances do not.'}</p>
         </>
       )}
@@ -209,7 +209,7 @@ function TwoEnds({ board, selected, onSelect }: Props) {
       {(w) => (
         <Scatter w={w} pts={pts} xDom={[0, 10]} yDom={[0, 10]} xTitle="Without the ball" yTitle="With the ball" xVal={n1} yVal={n1}
           quads={{ x: 5, y: 5, names: ['With it', 'Both', 'Neither', 'Without it'] }} labelKeys={top5(board)} selected={selected} onSelect={onSelect}
-          tip={(r) => `${n1(off.get(r))} without · ${n1(on.get(r))} with · overall ${n1(r.all ?? NaN)}`} aria={`Scores with and without the ball for ${pts.length} players.`} legend={<Key by="all" />} />
+          tip={(r) => `${n1(off.get(r))} without · ${n1(on.get(r))} with · overall ${n1(r.all ?? NaN)}`} aria={`Scores with and without the ball for ${pts.length} players.`} legend={<Key board={board} by="all" />} />
       )}
     </ChartPlate>
   );
@@ -226,7 +226,8 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
   const sel = (k: string) => { setQuiet(null); onSelect(k); };
   const p = selected ? board.find((r) => r.key === selected) ?? null : null;
   const L = lensOf(by);
-  const R = out.roles[role];
+  const R = roleOf(out, role);
+  const every = role === ALL;
   const [zone, setZone] = useState<Zone | null>(null);
   // a box on the pitch spotlights whoever plays inside it, in every chart
   const lit = useMemo(() => {
@@ -236,9 +237,13 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
   const parts: Part[] = useMemo(() => {
     if (by !== 'all') return PART_NAMES[L.i].map((name, k) => ({ k: name, short: name, name, w: PART_W[L.i][k], get: (r: Ranked) => (r.o!.p[L.i]?.[k] ?? NaN) / 100 }));
     const w = R.w;
+    // with every position here, each player's parts weigh what they weigh in their own
+    const of = (r: Ranked) => (every ? out.roles[r.o!.role].w : w);
     const mk = (k: string, ix: number[]): Part => ({
       k, short: k, name: k, w: Math.round(ix.reduce((t, i) => t + w[i], 0) * 100) / 100,
+      ...(every ? { wt: (r: Ranked) => ix.reduce((t, i) => t + of(r)[i], 0) } : {}),
       get: (r) => {
+        const w = of(r);
         const t = ix.reduce((q, i) => q + w[i], 0);
         return t ? ix.reduce((q, i) => q + (r.o!.s[i] ?? 5) * w[i], 0) / t / 10 : NaN;
       },
@@ -246,7 +251,7 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
     // five colours can be told apart, so where chances count, passing and creating share one
     const mid = w[5] ? [mk('Passing and creating', [2, 3])] : [mk('Passing', [2]), mk('Creating', [3])];
     return [mk('Without the ball', [0, 1]), ...mid, mk('Dribbling', [4]), mk('Chances', [5]), mk('Finishing', [6])].filter((q) => q.w > 0);
-  }, [by, L.i, R]);
+  }, [by, L.i, R, every, out]);
   const leagues = useMemo(() => leaguesOf(board.map((r) => r.league)), [board]);
   const Sig = SIG[by];
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -261,8 +266,10 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
             {SECTIONS.map(([id, label]) => <button key={id} type="button" className="chip" onClick={() => jump(id)}>{label}</button>)}
           </nav>
         </div>
+        {every && <p className="mixnote">Scores here are against each player’s own position, so 5 is average for all of them. Everything else, like tackles a game or goals, is the plain count, and positions differ in how much of it they do.</p>}
 
-        <section id="ch-explore" className="csec" aria-label="Draw your own chart">
+        <section id="ch-explore" className="csec" aria-labelledby="ch-explore-h">
+          <h2 id="ch-explore-h" className="sr">Draw your own chart</h2>
           <div className="cgrid"><Explore key={by} board={board} live={false} ex={ex} setEx={setEx} selected={selected} onSelect={sel} /></div>
         </section>
 
@@ -274,10 +281,10 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
         <section id="ch-order" className="csec" aria-labelledby="ch-order-h">
           <h2 id="ch-order-h" className="csec-h">The <em>order</em></h2>
           <div className="cgrid">
-            <ChartPlate id="c-lolli" title="The top of the table" guide="Rank the position by any number." minH={740}>
+            <ChartPlate id="c-lolli" title="The top of the table" guide={every ? 'Rank everyone by any number.' : 'Rank the position by any number.'} minH={740}>
               {(w) => <Lollipop key={by} w={w} board={board} selected={selected} onSelect={sel} />}
             </ChartPlate>
-            <ChartPlate id="c-make" title="What the top 30's scores are made of" guide="Each part weighted as the score weights it. Press a part to line everyone up on it." minH={720}>
+            <ChartPlate id="c-make" title="What the top 30's scores are made of" guide={`Each part weighted as ${every && by === 'all' ? 'the player’s own position' : 'the score'} weights it. Press a part to line everyone up on it.`} minH={720}>
               {(w) => <MakeUp key={by} w={w} rows={board.slice(0, 30)} selected={selected} onSelect={sel} parts={parts} />}
             </ChartPlate>
           </div>
@@ -307,7 +314,7 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
             <ChartPlate id="c-swarm" title="Every player, by league" guide="Each dot is a player, placed by the score; the tick is the league's median. Press a league to highlight it in every chart." wide minH={420}>
               {(w) => <Beeswarm w={w} board={board} selected={selected} onSelect={sel} league={leagues.find((l) => l === search) ?? null} onLeague={(l) => setSearch(l ?? '')} />}
             </ChartPlate>
-            <ChartPlate id="c-flow" title={`How each league's ${R.many} spread`} guide="Players by their percentile in this view: the more gold, the more of the league sits near the top." wide minH={260}>
+            <ChartPlate id="c-flow" title={`How each league's ${R.many} spread`} guide={`Players by their percentile in ${every ? 'their own position' : 'this view'}: the more gold, the more of the league sits near the top.`} wide minH={260}>
               {(w) => <LeagueFlow w={w} board={board} onSelect={sel} />}
             </ChartPlate>
           </div>
