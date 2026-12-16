@@ -475,6 +475,14 @@ def about_moves(goals: list, n: int = 24) -> list:
     return sorted(out[:n], key=lambda g: g["d"])
 
 
+def goal_head(goals: list, moved: dict, who) -> dict:
+    """What is said of the season's goals: how many there are, how many hands made
+    them (a player counts once a goal), how many of those hands got neither the
+    goal nor the assist, and who has a file of moves."""
+    return dict(total=len(goals), hands=sum(sum(v) for v in moved.values()),
+                unseen=sum(v[0] for v in moved.values()), who=sorted(who))
+
+
 def _figures(d: pd.DataFrame, w: pd.DataFrame, im: pd.Series, moved: dict) -> pd.DataFrame:
     """The numbers each page shows beside the scores."""
     n = d.minutes / 90
@@ -632,7 +640,7 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
         f"{len(goals)} goals, with a file of moves for {len(each)} players, "
         f"{len(under)} more players under {MIN_MINUTES} minutes, through {through}")
     return {"outfield": [head] + rows, "matches": recs,
-            "goals": [dict(total=len(goals), who=sorted(each))] + about_moves(goals), "moves": each,
+            "goals": [goal_head(goals, moved, each)] + about_moves(goals), "moves": each,
             "few": [dict(cols=cols, through=through, players=len(under), under=MIN_MINUTES)] + under,
             "moved": {int(p): list(v) for p, v in moved.items()},
             "season": s, "table": d, "M": M}

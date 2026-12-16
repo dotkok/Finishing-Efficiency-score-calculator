@@ -228,6 +228,12 @@ def _candidate(n=480, through="2026-12-07"):
     return {"outfield": [head] + rows, "matches": [{}] + [dict(i=i, m=[]) for i in range(n)], "goals": [{}]}
 
 
+def test_every_hand_in_a_goal_is_counted():
+    # [in the move, assisted, scored]: six hands in two goals, two of them written down nowhere
+    head = outfield.goal_head([{}, {}], {1: [2, 0, 0], 2: [0, 1, 0], 3: [0, 1, 2]}, {3: [], 1: []})
+    assert head == dict(total=2, hands=6, unseen=2, who=[1, 3]), head
+
+
 def test_the_gate():
     good = _candidate()
     assert outfield.check(good) == []
@@ -322,7 +328,8 @@ TESTS = [test_trim, test_fetch_reads_settles_and_stops_at_the_limit, test_positi
          test_percentiles_stay_inside_the_position, test_the_few_are_placed_among_the_scored_who_do_not_move,
          test_the_few_get_a_position_and_change_nobody_elses, test_what_happened_while_a_player_was_on,
          test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_everyone_in_a_move_has_it,
-         test_about_plays_one_move_a_team, test_the_gate, test_write_is_whole, test_weights]
+         test_about_plays_one_move_a_team,
+         test_every_hand_in_a_goal_is_counted, test_the_gate, test_write_is_whole, test_weights]
 
 
 def main() -> int:
