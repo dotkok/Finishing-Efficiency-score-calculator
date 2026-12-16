@@ -39,6 +39,16 @@ const FONTS = [
 
 const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
+/** Without its `@media print` blocks: the site sets type for paper there, and the app is read on a screen. */
+function stripPrint(css) {
+  for (let at; (at = css.search(/@media\s+print\b/)) >= 0;) {
+    let end = css.indexOf('{', at);
+    for (let depth = 1; depth > 0 && ++end < css.length;) depth += css[end] === '{' ? 1 : css[end] === '}' ? -1 : 0;
+    css = css.slice(0, at) + css.slice(end + 1);
+  }
+  return css;
+}
+
 function block(css, selector) {
   const start = css.search(new RegExp(`(^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{`));
   if (start < 0) throw new Error(`no "${selector} {" block in ${GLOBALS}`);
@@ -53,7 +63,7 @@ function block(css, selector) {
 
 function build() {
   const raw = readFileSync(GLOBALS, 'utf8');
-  const css = stripComments(raw);
+  const css = stripPrint(stripComments(raw));
   const root = block(css, ':root');
   const dark = block(css, '.dark');
   const skins = css
