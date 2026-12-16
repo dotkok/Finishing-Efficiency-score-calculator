@@ -755,7 +755,7 @@ select.mins { min-height: 34px; font-size: 0.8125rem; }
 .pmouth .pts circle { transform-box: fill-box; transform-origin: center; animation: fes-bloom 0.45s var(--ease-ink) both; }
 .pmouth .pts .goal { fill: var(--gold); stroke: var(--paper); stroke-width: 1; }
 .pmouth .pts .on { fill: var(--ink-soft); opacity: 0.75; }
-.shots-side h4.kicker { margin-top: 16px; }
+.shots-side h3.kicker { margin-top: 16px; }
 
 .noseason { max-width: 720px; margin: 24px auto; display: grid; gap: 12px; }
 .noseason h2 { font-size: var(--text-2xl); }

@@ -12,9 +12,12 @@ import { kept, WholePitch } from '../charts/WholePitch.tsx';
 import { GoalMoves } from '../charts/GoalMoves.tsx';
 import { ChartPlate, Measure } from '../charts/kit.tsx';
 import { SpotContext } from '../charts/link.ts';
+import { NEED } from '../find.ts';
+import { FewBoard } from '../ui/FewBoard.tsx';
 import { OutBoard } from '../ui/OutBoard.tsx';
 import { OutPanel } from '../ui/OutPanel.tsx';
 import { say, Sheet } from '../ui/primitives.tsx';
+import { readTier } from '../theme/quality.ts';
 
 export function useNarrow() {
   const q = '(max-width: 899px)';
@@ -36,8 +39,10 @@ const ends = (r: Ranked) => {
   return Math.min(m([0, 1]), m([2, 3, 4]));
 };
 
-export function OutOverview({ out, board, goals, role, by, setBy, selected, onSelect, onPick, onProfile, onCompare, onFinishing, search, spot, elsewhere, word, population }: {
+export function OutOverview({ out, board, few, retry, goals, role, by, setBy, selected, onSelect, onPick, onProfile, onCompare, onFinishing, search, spot, elsewhere, word, population }: {
   out: OutData; board: readonly Ranked[];
+  /** Those under 450 minutes, where the filter asks for them; null where it does not. */
+  few: readonly Ranked[] | 'loading' | 'failed' | null; retry: () => void;
   /** The position's players for the goals, whatever score the board is ranked by. */
   goals: readonly Ranked[]; role: number; by: LensId; setBy: (l: LensId) => void;
   selected: string | null; onSelect: (key: string | null) => void; onPick: (pid: number) => void; onProfile: (pid: number) => void;
@@ -49,9 +54,11 @@ export function OutOverview({ out, board, goals, role, by, setBy, selected, onSe
   useEffect(() => setKeep({}), [role]);
   const keeping = Object.keys(keep).length > 0;
   const rows = useMemo(() => board.filter((r) => (!spot || spot.has(r.key)) && (!keeping || kept(r, keep))), [board, spot, keep, keeping]);
+  const low = Array.isArray(few) ? few as readonly Ranked[] : null;
+  const fewRows = useMemo(() => (low ? low.filter((r) => (!spot || spot.has(r.key)) && (!keeping || kept(r, keep))) : []), [low, spot, keep, keeping]);
   // what the board keeps is what every chart lights
   const lit = useMemo(() => (spot || keeping ? new Set(rows.map((r) => r.key)) : null), [rows, spot, keeping]);
-  const p = selected ? board.find((r) => r.key === selected) ?? null : null;
+  const p = selected ? board.find((r) => r.key === selected) ?? low?.find((r) => r.key === selected) ?? null : null;
   const leader = board[0];
   const both = useMemo(() => [...board].sort((a, b) => ends(b) - ends(a))[0], [board]);
   const builder = useMemo(() => [...goals].sort((a, b) => b.o!.c.gm - a.o!.c.gm)[0], [goals]);
@@ -87,11 +94,16 @@ export function OutOverview({ out, board, goals, role, by, setBy, selected, onSe
           )}
           <div className="wide src"><dt className="kicker">Source</dt><dd>Bzzoiro Sports Data</dd></div>
         </dl>
-        <p className="population kicker">{population}</p>
+        <p className="population kicker">{population}
+          {fewRows.length > 0 && <>{' · '}<button type="button" className="link" onClick={() => document.getElementById('few')?.scrollIntoView({ behavior: readTier() === 'full' ? 'smooth' : 'auto', block: 'start' })}>{fewRows.length} with fewer, below</button></>}
+          {few === 'loading' && ' · fetching the players with fewer'}
+          {few === 'failed' && <>{' · '}those under {NEED} did not load <button type="button" className="link" onClick={retry}>Try again</button></>}
+        </p>
 
         <div className={`ov-grid${p && !narrow ? ' with-panel' : ''}`}>
           <section className="ov-board plate" aria-label="Leaderboard">
-            <OutBoard rows={rows} query={search} elsewhere={elsewhere} word={word} selected={selected} onSelect={(k) => pick(k)} by={by} setBy={setBy} />
+            {(rows.length > 0 || !fewRows.length) && <OutBoard rows={rows} query={search} elsewhere={elsewhere} word={word} selected={selected} onSelect={(k) => pick(k)} by={by} setBy={setBy} />}
+            {fewRows.length > 0 && <FewBoard rows={fewRows} role={out.roles[role]} searching={!!spot || keeping} selected={selected} onSelect={(k) => pick(k)} by={by} />}
           </section>
           <aside className="ov-side" aria-label={p && !narrow ? 'Player' : 'The whole pitch'}>
             {p && !narrow ? <div className="plate panel-plate" key={p.key}>{panel}</div> : (

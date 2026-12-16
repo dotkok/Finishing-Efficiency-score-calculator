@@ -46,6 +46,8 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
   if (!p) return <p className="empty">No players match these filters.</p>;
   const d = (was.get(p.key) ?? p.rank) - p.rank;
   return (
+    <>
+    {/* the results stay beside the weights, and stop where this ends: the chart under them used to slide behind */}
     <div className="calc mix">
       <section className="plate pad" aria-label="What counts">
         {renderSwitch}
@@ -87,12 +89,13 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
         </ol>
         <button type="button" className="pill" onClick={() => onOpen(p.key)}>Open {p.name}</button>
       </section>
+    </div>
 
       <div className="mix-shift">
         <ChartPlate id="c-mixshift" wide title={<>Change the mix, change the <em>order</em></>} guide={same ? 'Drag a weight: the lines show who it moves.' : 'Your top 15, and where the position’s own weights put them.'} minH={380}>
           {(cw) => <RankShift w={Math.min(cw, 820)} items={shift} aLabel="On your mix" bLabel="On its own" selected={p.key} onSelect={setWho} />}
         </ChartPlate>
       </div>
-    </div>
+    </>
   );
 }

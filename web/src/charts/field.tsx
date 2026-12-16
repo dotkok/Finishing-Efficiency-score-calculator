@@ -2,8 +2,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { Delaunay } from 'd3';
 import type { Ranked } from '../model.ts';
-import type { Game } from '../out.ts';
+import type { Game, LensId } from '../out.ts';
+import { dayOf, lensOf } from '../out.ts';
 import { say, sayName } from '../ui/primitives.tsx';
+import { HeatMap } from './Heat.tsx';
+import type { Spot as Warm } from './heat.ts';
+import { hills, peakOf, pile, PITCH, planOf, playedAt, spreadOf } from './heat.ts';
 import { Tip } from './kit.tsx';
 import { setHot, spotClass, useHot, useSpot } from './link.ts';
 
@@ -154,6 +158,52 @@ export function WhereMap({ w, board, selected, onSelect, zone, setZone }: {
         </div>
       ) : <p className="hint">Gold is the top 10. Drag a box to keep one part of the pitch: every chart on the page follows.</p>}
     </figure>
+  );
+}
+
+// ── where one player plays, as heat ─────────────────────────────────────
+
+/** The map runs on past the lines, so a hill beside one is cut off by it rather than bent around it. */
+const WHOLE = planOf(-12, PITCH.long + 12, -12, PITCH.wide + 12);
+/** One place a match, counted by the minutes played there. The fewer the matches, the softer the map. */
+const warm = (games: readonly Game[]): Warm[] => games.filter((g) => g.x !== null).map((g) => ({ x: (g.x! / 100) * PITCH.long, y: (g.y! / 100) * PITCH.wide, w: g.mins }));
+/** What the map is, and what it is not. */
+export const PLAYED_NOTE = 'Point, tap or drag to bring the matches back. Made from one average position a match, counted by minutes: where their games were centred, not every touch. Attacking to the right.';
+
+/** Their matches as a heatmap; the lens brings the matches back. `about` adds what the map is made of. */
+export function MatchHeat({ w, games, by, about }: { w: number; games: readonly Game[]; by: LensId; about?: boolean }) {
+  const list = useMemo(() => games.filter((g) => g.x !== null), [games]);
+  const spots = useMemo(() => warm(list), [list]);
+  const spread = spreadOf(spots.length, 13, 6.5, 11);
+  const peak = useMemo(() => peakOf(pile(hills(spots, WHOLE, spread), WHOLE, new Float32Array(WHOLE.cols * WHOLE.rows)), WHOLE), [spots, spread]);
+  const mins = spots.reduce((t, s) => t + s.w, 0);
+  const read = (found: number[]) => {
+    if (!found.length) return 'No match was centred here.';
+    const at = found.map((i) => list[i]);
+    if (at.length === 1) {
+      const [g] = at;
+      return `${g.home ? 'Home to' : 'Away at'} ${g.opp}, ${dayOf(g)}: ${g.mins} minutes, ${lensOf(by).name.toLowerCase()} ${g.s[by].toFixed(1)}.`;
+    }
+    const here = at.reduce((t, g) => t + g.mins, 0);
+    return `${at.length} of their ${list.length} matches were centred here, ${Math.round((100 * here) / mins)}% of these minutes. ${lensOf(by).name}: ${(at.reduce((t, g) => t + g.s[by], 0) / at.length).toFixed(1)} on average.`;
+  };
+  return (
+    <HeatMap w={w} h={fieldH(w)} plan={WHOLE} spots={spots} spread={spread} reach={7} start={peak}
+      to={(x, y) => [(x / PITCH.long) * w, (1 - y / PITCH.wide) * fieldH(w)]} pitch={<Field w={w} />} mark={() => ({ r: 3.6, solid: true })}
+      label="A heatmap of where they play, attacking to the right." said={playedAt(peak)} read={read}
+      less="Less often" more="Most often" note={about && PLAYED_NOTE} />
+  );
+}
+
+/** The season's one average position, for someone whose matches are not kept. */
+export function SeasonSpot({ w, at }: { w: number; at: { x: number; y: number; tone: 'a' | 'b' }[] }) {
+  return (
+    <div className="fchart spots">
+      <svg width={w} height={fieldH(w)} role="img" aria-label={`The season’s average position, attacking to the right: ${Math.round(at[0].x)} of 100 up the pitch.`}>
+        <Field w={w} />
+        {at.map((a) => <circle key={a.tone} className={`mk ${a.tone}`} cx={px(a.x, w)} cy={py(a.y, w)} r={8} />)}
+      </svg>
+    </div>
   );
 }
 

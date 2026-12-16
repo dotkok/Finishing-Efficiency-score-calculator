@@ -9,6 +9,8 @@
  *   in as player B.
  * - DuelTable: the numbers alone, with each player's place in the field.
  * - Race: the season as two running totals, by date or by shot.
+ * Every measure says what kind of number it is (ui/Unit.tsx): per 90, the
+ * season's total, a share.
  */
 import { useMemo, useRef, useState } from 'react';
 import { line, curveStepAfter, scaleLinear, scaleUtc } from 'd3';
@@ -16,6 +18,7 @@ import type { Shot } from '../data.ts';
 import type { Ranked } from '../model.ts';
 import { fmt, ord } from '../ui/primitives.tsx';
 import { byDate } from '../ui/ShotMap.tsx';
+import { UnitTag } from '../ui/Unit.tsx';
 import { median, Tip } from './kit.tsx';
 import { setHot, useHot } from './link.ts';
 import type { Measure } from './measures.ts';
@@ -57,13 +60,19 @@ export function linesFor(ms: readonly Measure[], board: readonly Ranked[], A: Ra
 
 const side = (l: Line, who: -1 | 1) => (l.lead === who ? ' up' : l.lead === 0 ? '' : ' down');
 
-export function DuelBars({ lines }: { lines: readonly Line[] }) {
+/** Pressing a score's name shows the numbers behind it, beside the scores. */
+export interface PickLine { on: string; set: (id: string) => void }
+const Name = ({ l, text, pick }: { l: Line; text: string; pick?: PickLine }) => (pick
+  ? <button type="button" className="pickline" aria-pressed={pick.on === l.m.id} title={`Show the numbers: ${text.toLowerCase()}`} onClick={() => pick.set(l.m.id)}>{text}</button>
+  : <>{text}</>);
+
+export function DuelBars({ lines, A, B, pick }: { lines: readonly Line[]; A: Ranked; B: Ranked; pick?: PickLine }) {
   return (
     <ul className="duel-bars">
       {lines.map((l, k) => (
         <li key={l.m.id} style={{ '--k': k } as React.CSSProperties}>
           <span className={`v a${side(l, -1)}`}><b className="num">{l.m.f(l.a)}</b><i className="num" title={`${ord(l.ra)} of ${l.n} in this view`}>{ord(l.ra)}</i></span>
-          <span className="label">{l.m.short}</span>
+          <span className="label"><Name l={l} text={l.m.short} pick={pick} />{!pick && <UnitTag m={l.m} who={[A, B]} />}</span>
           <span className={`v b${side(l, 1)}`}><i className="num" title={`${ord(l.rb)} of ${l.n} in this view`}>{ord(l.rb)}</i><b className="num">{l.m.f(l.b)}</b></span>
           <span className="track a" aria-hidden="true"><span className={side(l, -1).trim()} style={{ width: `${l.na * 100}%` }} /></span>
           <span className="track b" aria-hidden="true"><span className={side(l, 1).trim()} style={{ width: `${l.nb * 100}%` }} /></span>
@@ -73,7 +82,7 @@ export function DuelBars({ lines }: { lines: readonly Line[] }) {
   );
 }
 
-export function DuelTable({ lines, A, B, caption }: { lines: readonly Line[]; A: Ranked; B: Ranked; caption: string }) {
+export function DuelTable({ lines, A, B, caption, pick }: { lines: readonly Line[]; A: Ranked; B: Ranked; caption: string; pick?: PickLine }) {
   return (
     <div className="duel-table">
       <table className="cmp-table">
@@ -85,7 +94,7 @@ export function DuelTable({ lines, A, B, caption }: { lines: readonly Line[]; A:
           {lines.map((l) => (
             <tr key={l.m.id}>
               <td className={`r num${l.lead < 0 ? ' win' : ''}`}><i className="pl">{ord(l.ra)}</i>{l.m.f(l.a)}</td>
-              <th scope="row">{l.m.short}</th>
+              <th scope="row"><Name l={l} text={l.m.short} pick={pick} />{!pick && <UnitTag m={l.m} who={[A, B]} />}</th>
               <td className={`l num${l.lead > 0 ? ' win' : ''}`}>{l.m.f(l.b)}<i className="pl">{ord(l.rb)}</i></td>
             </tr>
           ))}
@@ -97,20 +106,20 @@ export function DuelTable({ lines, A, B, caption }: { lines: readonly Line[]; A:
 
 // ── against the field ───────────────────────────────────────────────────
 
-export function FieldStrips({ w, lines, board, A, B, onPick }: {
-  w: number; lines: readonly Line[]; board: readonly Ranked[]; A: Ranked; B: Ranked; onPick: (key: string) => void;
+export function FieldStrips({ w, lines, board, A, B, onPick, pick }: {
+  w: number; lines: readonly Line[]; board: readonly Ranked[]; A: Ranked; B: Ranked; onPick: (key: string) => void; pick?: PickLine;
 }) {
   const narrow = w < 440;
   const sw = narrow ? w : w - 148 - 124;
   return (
     <ul className={`strips${narrow ? ' narrow' : ''}`} onPointerLeave={() => setHot(null)}>
-      {lines.map((l) => <Strip key={l.m.id} l={l} w={sw} board={board} A={A} B={B} onPick={onPick} />)}
+      {lines.map((l) => <Strip key={l.m.id} l={l} w={sw} board={board} A={A} B={B} onPick={onPick} pick={pick} />)}
     </ul>
   );
 }
 
-function Strip({ l, w, board, A, B, onPick }: {
-  l: Line; w: number; board: readonly Ranked[]; A: Ranked; B: Ranked; onPick: (key: string) => void;
+function Strip({ l, w, board, A, B, onPick, pick }: {
+  l: Line; w: number; board: readonly Ranked[]; A: Ranked; B: Ranked; onPick: (key: string) => void; pick?: PickLine;
 }) {
   const H = 30;
   const { m } = l;
@@ -138,7 +147,7 @@ function Strip({ l, w, board, A, B, onPick }: {
   const other = h && h.r.key !== A.key && h.r.key !== B.key;
   return (
     <li className="strip-row">
-      <span className="l">{m.label}</span>
+      <span className="l"><Name l={l} text={pick ? m.short : m.label} pick={pick} />{!pick && <UnitTag m={m} who={[A, B]} />}</span>
       <span className="plot">
         <svg width={w} height={H} role="img" onPointerMove={(e) => { setMine(true); setHot(near(e)?.r.key ?? null); }}
           onPointerLeave={() => { setMine(false); setHot(null); }}

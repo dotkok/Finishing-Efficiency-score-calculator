@@ -1,0 +1,483 @@
+/**
+ * A heatmap you read by pointing at it. The picture follows the background of
+ * the portfolio's "Correcting my own conclusion" (site/lib/three/scenes/
+ * pressingTerrain.ts): soft hills added up, glowing, with contour lines that
+ * drift up towards the hottest spot. There it is a 3D library's shader; here
+ * it is the same few sums in plain WebGL, so the app carries no library for it.
+ *
+ * - Nothing is drawn on top of it until it is asked. Point, tap or drag (or
+ *   use the arrow keys) and a lens follows: the ground rises round it, what
+ *   is inside it lights up, and the line under the map says what is there.
+ * - Full motion: the points arrive in the order they happened, then the lines
+ *   drift. Lighter and Still: the finished picture, unmoving; the lens works.
+ *   Nothing runs while the map is off the screen.
+ * - The rise under the lens bends the lines only. The glow is the numbers.
+ * - Colours are the theme's pair, read from the page. Whichever of the two
+ *   stands out more from the paper is the core, so hotter is always stronger.
+ * - Without colour: the lines close in towards the hottest spot, and the
+ *   sentence under the map says where that is (heat.ts).
+ * - Without WebGL: the glow alone, from a small canvas stretched.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useTier } from '../theme/quality.ts';
+import { Segmented } from '../ui/primitives.tsx';
+import type { Plan, Spot } from './heat.ts';
+import { hills, pile, within } from './heat.ts';
+import './heat.css';
+
+type RGB = [number, number, number];
+interface Ink { line: RGB; edge: RGB; core: RGB }
+
+/** The theme's ink and two accents as numbers, the accent stronger on this paper as the core. */
+function readInk(): Ink {
+  const css = getComputedStyle(document.documentElement);
+  const pen = document.createElement('canvas').getContext('2d')!;
+  const rgb = (name: string): RGB => {
+    pen.fillStyle = '#808080';
+    pen.fillStyle = css.getPropertyValue(name).trim(); // the canvas turns any CSS colour into #rrggbb
+    const n = parseInt(String(pen.fillStyle).slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const lum = (c: RGB) => {
+    const [r, g, b] = c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const paper = lum(rgb('--paper'));
+  const contrast = (c: RGB) => (Math.max(lum(c), paper) + 0.05) / (Math.min(lum(c), paper) + 0.05);
+  const [a, b] = [rgb('--gold'), rgb('--gold-2')];
+  return { line: rgb('--ink'), ...(contrast(b) >= contrast(a) ? { edge: a, core: b } : { edge: b, core: a }) };
+}
+
+type To = (x: number, y: number) => [number, number];
+interface Scene { w: number; h: number; plan: Plan; spots: readonly Spot[]; spread: number; upto: number; to: To; moves: boolean; reach: number }
+/** Where the ground is lifted, in pixels, and how much of it has risen. */
+interface Press { x: number; y: number; up: number }
+interface Drawer { draw: (f: Float32Array, top: number, s: Scene, ink: Ink, time: number, p: Press) => void; end: () => void }
+
+// ── the picture ─────────────────────────────────────────────────────────
+
+const VERT = `#version 300 es
+in vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }`;
+const FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D uField;
+uniform vec2 uCells;   // the grid's columns and rows
+uniform vec4 uM;       // a drawing's pixel to a place on the grid: m * (p - uO)
+uniform vec2 uO;
+uniform vec3 uBox;     // width and height in pixels, and how many of the screen's go to one
+uniform float uTop, uTime, uReach;
+uniform vec3 uPress;
+uniform vec3 uLine, uEdge, uCore;
+out vec4 o;
+
+vec4 cubic(float v) {
+  vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
+  vec4 s = n * n * n;
+  float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x;
+  return vec4(x, y, z, 6.0 - x - y - z) / 6.0;
+}
+// the grid is coarse and the eye is not: smoothed between its points, not joined by straight lines
+float ground(vec2 g) {
+  vec2 f = fract(g);
+  g -= f;
+  vec4 xc = cubic(f.x), yc = cubic(f.y);
+  vec4 c = g.xxyy + vec2(-0.5, 1.5).xyxy;
+  vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+  vec4 q = (c + vec4(xc.yw, yc.yw) / s) / uCells.xxyy;
+  float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
+  return mix(mix(texture(uField, q.yw).r, texture(uField, q.xw).r, sx), mix(texture(uField, q.yz).r, texture(uField, q.xz).r, sx), sy);
+}
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uBox.y * uBox.z - gl_FragCoord.y) / uBox.z;
+  vec2 m = p - uO;
+  float v = clamp(ground(vec2(uM.x * m.x + uM.y * m.y, uM.z * m.x + uM.w * m.y)) / uTop, 0.0, 1.0);
+  vec2 d = (p - uPress.xy) / uReach;
+  float lift = uPress.z * exp(-dot(d, d) * 1.1);
+  // the glow comes first: a broad body of warmth, each step up a little brighter than the last,
+  // less so near the top, where a new step would show as a dark dot
+  float k = (v + lift * 0.2) * 7.0;
+  float there = smoothstep(0.02, 0.16, v);
+  float climb = smoothstep(0.0, 1.0, fract(k - uTime + 0.5));
+  float glow = there * pow(v, 0.8) * (0.93 + 0.4 * climb * v * (1.0 - v));
+  // the lines over it, hair-thin: they say which way is up, not where the edge is
+  float px = abs(fract(k - uTime) - 0.5) / max(fwidth(k), 1e-4);
+  float thread = 1.0 - smoothstep(0.1 + 0.3 * v, 1.0 + 0.5 * v, px);
+  float line = smoothstep(0.03, 0.2, v + lift * 0.14) * thread * (0.16 + 0.34 * v + 0.2 * lift);
+  // three steps of colour, so the middle burns: the edge's, the core's, and the core lifted towards the ink
+  vec3 warm = mix(mix(uEdge, uCore, smoothstep(0.3, 0.8, v)), uLine, 0.3 * smoothstep(0.7, 1.0, v));
+  vec3 c = mix(warm, mix(uCore, uLine, 0.45), line);
+  float a = 1.0 - (1.0 - glow) * (1.0 - line);
+  // nothing ends on a hard edge
+  vec2 e = min(p, uBox.xy - p);
+  a *= smoothstep(0.0, 14.0, min(e.x, uBox.y - p.y));
+  o = vec4(c * a, a);
+}`;
+
+/** The grid's place under each pixel, as the shader wants it. */
+function ground({ plan: p, to }: Scene) {
+  const mx = (p.x1 - p.x0) / (p.cols - 1);
+  const my = (p.y1 - p.y0) / (p.rows - 1);
+  const o = to(p.x0, p.y0);
+  const i = to(p.x0 + mx, p.y0);
+  const j = to(p.x0, p.y0 + my);
+  const [a, b, c, d] = [i[0] - o[0], j[0] - o[0], i[1] - o[1], j[1] - o[1]];
+  const det = a * d - b * c;
+  return { o, m: [d / det, -b / det, -c / det, a / det] };
+}
+
+function webgl(canvas: HTMLCanvasElement): Drawer | null {
+  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, powerPreference: 'low-power' });
+  if (!gl) return null;
+  const prog = gl.createProgram()!;
+  for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]] as const) {
+    const sh = gl.createShader(type)!;
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    gl.attachShader(prog, sh);
+  }
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const a = gl.getAttribLocation(prog, 'a');
+  gl.enableVertexAttribArray(a);
+  gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  const u = (n: string) => gl.getUniformLocation(prog, n);
+  const at = { cells: u('uCells'), m: u('uM'), o: u('uO'), box: u('uBox'), top: u('uTop'), time: u('uTime'), reach: u('uReach'), press: u('uPress'), line: u('uLine'), edge: u('uEdge'), core: u('uCore') };
+  const colour = (l: WebGLUniformLocation | null, c: RGB) => gl.uniform3f(l, c[0] / 255, c[1] / 255, c[2] / 255);
+  return {
+    draw(f, top, s, ink, time, p) {
+      const g = ground(s);
+      const dpr = canvas.width / s.w;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, s.plan.cols, s.plan.rows, 0, gl.RED, gl.FLOAT, f);
+      gl.uniform2f(at.cells, s.plan.cols, s.plan.rows);
+      gl.uniform4f(at.m, g.m[0], g.m[1], g.m[2], g.m[3]);
+      gl.uniform2f(at.o, g.o[0], g.o[1]);
+      gl.uniform3f(at.box, s.w, canvas.height / dpr, dpr);
+      gl.uniform1f(at.top, top);
+      gl.uniform1f(at.time, time);
+      gl.uniform1f(at.reach, s.reach);
+      gl.uniform3f(at.press, p.x, p.y, p.up);
+      colour(at.line, ink.line);
+      colour(at.edge, ink.edge);
+      colour(at.core, ink.core);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+    // a browser keeps only so many of these open, and a reader opens many players
+    end: () => gl.getExtension('WEBGL_lose_context')?.loseContext(),
+  };
+}
+
+function flat(canvas: HTMLCanvasElement): Drawer {
+  const small = document.createElement('canvas');
+  return {
+    draw(f, top, s, ink) {
+      const { cols, rows } = s.plan;
+      small.width = cols;
+      small.height = rows;
+      const px = small.getContext('2d')!;
+      const im = px.createImageData(cols, rows);
+      for (let i = 0; i < f.length; i++) {
+        const v = Math.min(1, f[i] / top);
+        for (let k = 0; k < 3; k++) im.data[i * 4 + k] = ink.edge[k] + (ink.core[k] - ink.edge[k]) * v;
+        im.data[i * 4 + 3] = Math.round(255 * 0.75 * v ** 1.2);
+      }
+      px.putImageData(im, 0, 0);
+      const ctx = canvas.getContext('2d')!;
+      const dpr = canvas.width / s.w;
+      const at = (c: number, r: number) => s.to(s.plan.x0 + ((c - 0.5) * (s.plan.x1 - s.plan.x0)) / (cols - 1), s.plan.y0 + ((r - 0.5) * (s.plan.y1 - s.plan.y0)) / (rows - 1));
+      const [o, i1, j1] = [at(0, 0), at(1, 0), at(0, 1)];
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(dpr, dpr);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.transform(i1[0] - o[0], i1[1] - o[1], j1[0] - o[0], j1[1] - o[1], o[0], o[1]);
+      ctx.drawImage(small, 0, 0);
+    },
+    end() { /* nothing held */ },
+  };
+}
+
+// ── what it does over time ──────────────────────────────────────────────
+
+const ARRIVE = 1700;
+const MORPH = 500;
+/** One line drifts to the next line's place in this long (ms): slow enough to read through. */
+const CLIMB = 14000;
+const ease = (t: number) => 1 - (1 - Math.max(0, Math.min(1, t))) ** 3;
+
+class Painter {
+  private s: Scene | null = null;
+  private hs: ReturnType<typeof hills> = [];
+  private top = 1;
+  private cur: Float32Array = new Float32Array(0);
+  private from: Float32Array = new Float32Array(0);
+  private end: Float32Array = new Float32Array(0);
+  private mode: 'arrive' | 'morph' | 'rest' = 'rest';
+  private t0 = -1;
+  private last = 0;
+  private id = 0;
+  private seen = false;
+  private ink = readInk();
+  private press: Press = { x: 0, y: 0, up: 0 };
+  private aim: [number, number] | null = null;
+  private canvas: HTMLCanvasElement;
+  private pen: Drawer;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.key();
+    this.pen = webgl(canvas) ?? flat(canvas);
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => { this.pen = webgl(canvas) ?? this.pen; this.paint(); });
+  }
+
+  set(s: Scene) {
+    const was = this.s;
+    this.s = s;
+    const size = s.plan.cols * s.plan.rows;
+    const same = was && was.spots === s.spots && was.upto === s.upto && was.spread === s.spread && was.plan === s.plan;
+    if (!same) {
+      this.hs = hills(s.spots, s.plan, s.spread);
+      // measured against the whole set, so a season replayed grows into its own picture
+      const all = pile(this.hs, s.plan, new Float32Array(size));
+      this.top = all.reduce((a, b) => Math.max(a, b), 0) || 1;
+      this.end = s.upto >= s.spots.length ? all : pile(this.hs, s.plan, new Float32Array(size), (i) => (i < s.upto ? 1 : 0));
+      const first = !was || was.plan !== s.plan;
+      this.from = first ? new Float32Array(size) : this.cur.slice();
+      this.cur = s.moves ? this.from.slice() : this.end.slice();
+      this.mode = !s.moves ? 'rest' : first ? 'arrive' : 'morph';
+      this.t0 = -1;
+    } else if (!s.moves && this.mode !== 'rest') {
+      this.cur = this.end.slice();
+      this.mode = 'rest';
+    }
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const [w, h] = [Math.max(1, Math.round(s.w * dpr)), Math.max(1, Math.round(s.h * dpr))];
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    this.paint();
+    this.run();
+  }
+
+  recolour() {
+    this.ink = readInk();
+    this.key();
+    this.paint();
+  }
+
+  /** The key under the map is in the map's own two colours. */
+  private key() {
+    const st = this.canvas.closest<HTMLElement>('.heatmap')?.style;
+    st?.setProperty('--heat-edge', `rgb(${this.ink.edge})`);
+    st?.setProperty('--heat-core', `rgb(${this.ink.core})`);
+  }
+
+  /** The ground rises here, or settles again. */
+  lift(at: [number, number] | null) {
+    if (at && this.press.up < 0.02) [this.press.x, this.press.y] = at;
+    this.aim = at;
+    this.run();
+  }
+
+  show(seen: boolean) {
+    this.seen = seen;
+    if (seen) this.run();
+    else this.stop();
+  }
+
+  stop() {
+    cancelAnimationFrame(this.id);
+    this.id = 0;
+  }
+
+  close() {
+    this.stop();
+    this.pen.end();
+  }
+
+  private run() {
+    if (this.id || !this.seen || !this.s?.moves) return;
+    const step = (now: number) => {
+      this.id = requestAnimationFrame(step);
+      // the drift alone needs no more than 24 frames a second
+      const busy = this.mode !== 'rest' || this.aim || this.press.up > 0.002;
+      if (!busy && now - this.last < 40) return;
+      const dt = Math.min(60, now - this.last);
+      this.last = now;
+      this.grow(now);
+      const p = this.press;
+      const k = 1 - Math.exp(-dt / 90);
+      if (this.aim) {
+        p.x += (this.aim[0] - p.x) * k;
+        p.y += (this.aim[1] - p.y) * k;
+      }
+      p.up += ((this.aim ? 1 : 0) - p.up) * (1 - Math.exp(-dt / 160));
+      this.paint();
+    };
+    this.id = requestAnimationFrame(step);
+  }
+
+  private grow(now: number) {
+    const s = this.s!;
+    if (this.mode === 'rest') return;
+    if (this.t0 < 0) this.t0 = now;
+    const t = now - this.t0;
+    if (this.mode === 'arrive') {
+      const n = Math.min(s.upto, s.spots.length);
+      const each = 700;
+      const gap = (ARRIVE - each) / Math.max(1, n - 1);
+      pile(this.hs, s.plan, this.cur, (i) => (i < n ? ease((t - i * gap) / each) : 0));
+      if (t < ARRIVE) return;
+    } else if (t < MORPH) {
+      const k = ease(t / MORPH);
+      for (let i = 0; i < this.cur.length; i++) this.cur[i] = this.from[i] + (this.end[i] - this.from[i]) * k;
+      return;
+    }
+    this.cur = this.end.slice();
+    this.mode = 'rest';
+  }
+
+  private paint() {
+    if (this.s) this.pen.draw(this.cur, this.top, this.s, this.ink, this.s.moves ? (this.last / CLIMB) % 1 : 0, this.press);
+  }
+}
+
+function Glow({ scene, at }: { scene: Omit<Scene, 'moves'>; at: [number, number] | null }) {
+  const host = useRef<HTMLDivElement>(null);
+  const painter = useRef<Painter | null>(null);
+  const moves = useTier() === 'full';
+  useEffect(() => {
+    // a canvas of its own each time: one that has been let go cannot be drawn on again
+    const c = document.createElement('canvas');
+    host.current!.append(c);
+    const p = (painter.current = new Painter(c));
+    // a busy page hands over several sightings at once: only the last one is still true
+    const io = new IntersectionObserver((es) => p.show(es[es.length - 1].isIntersecting), { threshold: 0.1 });
+    io.observe(c);
+    // the theme, the mode and the rotating looks all show as attributes of the page
+    const mo = new MutationObserver(() => p.recolour());
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-skin', 'data-themes'] });
+    return () => {
+      io.disconnect();
+      mo.disconnect();
+      p.close();
+      c.remove();
+      painter.current = null;
+    };
+  }, []);
+  const { w, h, plan, spots, spread, upto, reach } = scene;
+  useEffect(() => { painter.current?.set({ ...scene, moves }); }, [w, h, plan, spots, spread, upto, reach, moves]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [x, y] = at ?? [null, null];
+  useEffect(() => { painter.current?.lift(x === null || y === null ? null : [x, y]); }, [x, y]);
+  return <div ref={host} className="glow" aria-hidden="true" />;
+}
+
+// ── the map, and the lens ───────────────────────────────────────────────
+
+export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pitch, mark, on, onNear, label, said, read, less, more, note }: {
+  w: number; h: number; plan: Plan;
+  /** In metres, in the order they happened: that is how they arrive. */
+  spots: readonly Spot[];
+  spread: number;
+  /** Metres on the pitch to pixels on this drawing. */
+  to: To;
+  /** Only the first so many (a season replayed). */
+  upto?: number | null;
+  /** How far the lens sees, in metres. */
+  reach: number;
+  /** Where the arrow keys first put it, in metres: the hottest spot. */
+  start: { x: number; y: number };
+  pitch: ReactNode;
+  /** How a point is drawn when the lens finds it. */
+  mark: (i: number) => { r: number; solid: boolean };
+  /** Points another chart is asking about. */
+  on?: (i: number) => boolean;
+  /** The point nearest the middle of the lens, for the other charts. */
+  onNear?: (i: number | null) => void;
+  label: string;
+  /** Under the map: where it is hottest, until the lens has something to say. */
+  said: string;
+  read: (found: number[]) => string;
+  less: string; more: string; note?: ReactNode;
+}) {
+  const [at, setAt] = useState<[number, number] | null>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const n = upto ?? spots.length;
+  const o = to(0, 0);
+  const ix = to(1, 0);
+  const iy = to(0, 1);
+  const R = reach * Math.hypot(ix[0] - o[0], ix[1] - o[1]);
+  const found = useMemo(() => {
+    if (!at) return [];
+    const det = (ix[0] - o[0]) * (iy[1] - o[1]) - (iy[0] - o[0]) * (ix[1] - o[1]);
+    const [dx, dy] = [at[0] - o[0], at[1] - o[1]];
+    return within(spots, { x: (dx * (iy[1] - o[1]) - dy * (iy[0] - o[0])) / det, y: ((ix[0] - o[0]) * dy - (ix[1] - o[1]) * dx) / det }, reach, n);
+  }, [at, spots, reach, n, w, h]); // eslint-disable-line react-hooks/exhaustive-deps
+  const near = found[0] ?? null;
+  const tell = useRef(onNear);
+  tell.current = onNear;
+  useEffect(() => { tell.current?.(near); }, [near]);
+  const point = (e: React.PointerEvent) => {
+    const b = svg.current!.getBoundingClientRect();
+    setAt([e.clientX - b.left, e.clientY - b.top]);
+  };
+  const key = (e: React.KeyboardEvent) => {
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (e.key === 'Escape') setAt(null);
+    if (!d) return;
+    e.preventDefault();
+    const [x, y] = at ? [at[0] + d[0] * R * 0.6, at[1] + d[1] * R * 0.6] : to(start.x, start.y);
+    setAt([Math.max(0, Math.min(w, x)), Math.max(0, Math.min(h, y))]);
+  };
+  const lit = new Set(found);
+  return (
+    <figure className="heatmap">
+      <div className="heat-plot" style={{ width: w, height: h }}>
+        <Glow scene={{ w, h, plan, spots, spread, to, upto: n, reach: R }} at={at} />
+        <svg ref={svg} width={w} height={h} role="application" tabIndex={0} aria-label={`${label} ${said} The arrow keys move a lens over it, and the line below reads what is inside.`}
+          onPointerMove={point} onPointerDown={point} onPointerLeave={(e) => { if (e.pointerType !== 'touch') setAt(null); }} onKeyDown={key} onBlur={() => setAt(null)}>
+          {pitch}
+          <g className="lens-marks" aria-hidden="true">
+            {spots.slice(0, n).map((s, i) => {
+              const p = to(s.x, s.y);
+              const m = mark(i);
+              return <circle key={i} className={`${m.solid ? 'solid' : ''}${lit.has(i) || on?.(i) ? ' on' : ''}`.trim() || undefined} cx={p[0]} cy={p[1]} r={m.r} />;
+            })}
+          </g>
+          {at && <circle className="lens" cx={at[0]} cy={at[1]} r={R} aria-hidden="true" />}
+        </svg>
+      </div>
+      <p className="heat-read" aria-live="polite">{at ? read(found) : said}</p>
+      <figcaption className="heat-foot">
+        <span className="heat-key"><span>{less}</span><i aria-hidden="true" /><span>{more}</span></span>
+        {note && <span className="hint">{note}</span>}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Dots or heat, kept for the next player too. */
+export type Look = 'dots' | 'heat';
+export function useLook(id: string): [Look, (l: Look) => void] {
+  const key = `inchstone-look-${id}`;
+  const [look, set] = useState<Look>(() => {
+    try { return localStorage.getItem(key) === 'heat' ? 'heat' : 'dots'; } catch { return 'dots'; }
+  });
+  return [look, (l) => {
+    set(l);
+    try { localStorage.setItem(key, l); } catch { /* storage blocked: it holds until the player is closed */ }
+  }];
+}
+export function LookSwitch({ look, set, dots = 'Dots', label = 'Draw it as' }: { look: Look; set: (l: Look) => void; dots?: string; label?: string }) {
+  return <Segmented label={label} value={look} onChange={set} options={[{ value: 'dots', label: dots }, { value: 'heat', label: 'Heat' }]} />;
+}

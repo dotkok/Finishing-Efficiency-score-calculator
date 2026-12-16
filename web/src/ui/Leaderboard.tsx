@@ -8,6 +8,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import { setHot, useIsHot } from '../charts/link.ts';
+import { FindNote } from './Missing.tsx';
 import { FesBar, FewShots, fmt, LeagueTag, MicroBars, Segmented } from './primitives.tsx';
 
 type SortKey = 'rank' | 'name' | 'gls' | 'xg' | 'sh' | 'gmx' | 'pct';
@@ -136,7 +137,10 @@ export function Leaderboard({ rows, query, selected, onSelect, live: hasTotals, 
   pick.current = onSelect;
   const [select] = useState(() => (key: string) => pick.current(key));
 
-  if (!rows.length) return <p className="empty">{query?.trim() ? `Nobody in this view matches “${query.trim()}”.` : 'No players match these filters.'}</p>;
+  if (!rows.length) {
+    const t = query?.trim();
+    return t ? <div className="empty"><FindNote q={t} lead={`Nobody in this view matches “${t}”.`} /></div> : <p className="empty">No players match these filters.</p>;
+  }
 
   return (
     <div className="board">

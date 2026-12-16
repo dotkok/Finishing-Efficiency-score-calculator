@@ -1,0 +1,29 @@
+/* The heatmap (charts/Heat.tsx): the glow on a canvas, the pitch and the lens
+ * in an SVG over it. It sits on the card itself, with no box of its own. */
+.heatmap { margin: 0; }
+.heat-plot { position: relative; max-width: 100%; margin-inline: auto; }
+.heat-plot .glow, .heat-plot .glow canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.heat-plot > svg { position: relative; display: block; overflow: hidden; cursor: crosshair; touch-action: pan-y; }
+.heat-plot .pitch *, .heat-plot .pbg * { fill: none; stroke: color-mix(in srgb, var(--ink) 20%, transparent); stroke-width: 1; }
+.heat-plot .pitch .goal, .heat-plot .pbg .goal { stroke: color-mix(in srgb, var(--ink) 60%, transparent); stroke-width: 2.5; stroke-linecap: round; }
+.heat-plot .pitch .spot { fill: color-mix(in srgb, var(--ink) 30%, transparent); stroke: none; }
+
+.lens { fill: color-mix(in srgb, var(--ink) 4%, transparent); stroke: var(--ink); stroke-opacity: 0.55; stroke-width: 1; pointer-events: none; }
+.lens-marks circle { fill: var(--paper); fill-opacity: 0.55; stroke: var(--ink); stroke-width: 1.2; opacity: 0; transition: opacity 0.18s ease; pointer-events: none; }
+.lens-marks circle.solid { fill: var(--ink); fill-opacity: 1; stroke: var(--paper); stroke-width: 1; }
+.lens-marks circle.on { opacity: 1; }
+[data-quality] .lens-marks circle { transition: none; }
+
+/* two lines kept for it, so reading the map moves nothing */
+.heat-read { margin: 12px 0 8px; min-height: 2.9em; max-width: 62ch; color: var(--ink); font-size: 0.9375rem; line-height: 1.45; }
+/* the chances, at most as big as the shot map they take turns with */
+.chance-map { max-width: 460px; }
+.shots .chance-map { max-width: 560px; margin-inline: auto; }
+.heat-foot { display: grid; gap: 6px; }
+.heat-foot .hint { margin: 0; }
+.heat-key { display: inline-flex; align-items: center; gap: 9px; font-size: var(--text-floor); color: var(--ink-soft); }
+.heat-key i { width: 96px; height: 5px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--heat-edge, var(--gold)) 12%, transparent), color-mix(in srgb, var(--heat-edge, var(--gold)) 60%, transparent) 55%, var(--heat-core, var(--gold-2))); }
+
+/* the heading, and how it is drawn */
+.look-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin-bottom: 10px; }
+.look-head :is(h2, h3) { margin: 0; }

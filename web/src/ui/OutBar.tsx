@@ -4,9 +4,12 @@
  * so choosing it hands the bar back to FES's own filters (Shell.tsx).
  */
 import { useEffect, useRef } from 'react';
+import { NEED } from '../find.ts';
 import type { Filters } from '../model.ts';
 import type { LensId, Role } from '../out.ts';
 import { LENSES } from '../out.ts';
+import { OUT_MINS } from '../state.ts';
+import { FindNote } from './Missing.tsx';
 import { Segmented } from './primitives.tsx';
 
 /** Whatever sticks under the bar reads its real height from --filters-h. */
@@ -34,11 +37,15 @@ export function ScoreSwitch({ by, set, only }: { by: LensId; set: (l: LensId) =>
 
 export interface Hit { key: string; name: string; where: string; go: () => void }
 
-export function OutBar({ filters, leagues, roles, set, search, setSearch, searchLabel, found, hits, showLeagues = true, showScore = true, only }: {
+export function OutBar({ filters, leagues, roles, set, search, setSearch, searchLabel, found, hits, showLeagues = true, showScore = true, only, low, noted }: {
   filters: Filters; leagues: string[]; roles: readonly Role[]; set: (f: Partial<Filters>) => void;
   search: string; setSearch: (s: string) => void; searchLabel?: string; found?: number | null; showLeagues?: boolean; showScore?: boolean; only?: LensId[];
   /** What the search finds, listed under the bar on a phone (the board itself is out of sight there). */
   hits?: { list: Hit[]; more: number } | null;
+  /** This page can show those under 450 minutes, so the filter goes down to 0. */
+  low?: boolean;
+  /** There is no board here to say it: an empty search is answered under the bar on any screen. */
+  noted?: boolean;
 }) {
   const bar = useBarHeight();
   const toggle = (lg: string) => {
@@ -46,6 +53,7 @@ export function OutBar({ filters, leagues, roles, set, search, setSearch, search
     const next = on ? filters.leagues.filter((x) => x !== lg) : [...filters.leagues, lg];
     set({ leagues: next.length === leagues.length ? [] : next });
   };
+  const floors = low ? OUT_MINS : OUT_MINS.filter((n) => n >= NEED);
   return (
     <div ref={bar} className="filters outbar" role="search" aria-label="Filters">
       <div className="wrap filters-row">
@@ -60,9 +68,9 @@ export function OutBar({ filters, leagues, roles, set, search, setSearch, search
         <div className="f-rest">
           <Segmented label="Position" value={String(filters.role)} onChange={(v) => set({ role: Number(v) })}
             options={roles.map((r, i) => ({ value: String(i), label: r.name }))} />
-          <select className="input mins" aria-label="Minimum minutes played" value={String(filters.mins)}
-            title="Keep players with at least this many minutes" onChange={(e) => set({ mins: Number(e.target.value) })}>
-            {[450, 900, 1200].map((n) => <option key={n} value={n}>{`≥ ${n} min`}</option>)}
+          <select className="input mins" aria-label="Minimum minutes played" value={String(low ? filters.mins : Math.max(NEED, filters.mins))}
+            title={low ? `Keep players with at least this many minutes. More than 0 also lists everyone under ${NEED}, with their numbers but no rank` : `Keep players with at least this many minutes. This page is drawn from ${NEED} up`} onChange={(e) => set({ mins: Number(e.target.value) })}>
+            {floors.map((n) => <option key={n} value={n}>{n ? `≥ ${n} min` : '> 0 min'}</option>)}
           </select>
         </div>
         {searchLabel && (
@@ -73,14 +81,14 @@ export function OutBar({ filters, leagues, roles, set, search, setSearch, search
         )}
       </div>
       {hits && (
-        <div className="wrap hits">
+        <div className={`wrap hits${noted && !hits.list.length ? ' noted' : ''}`}>
           {hits.list.length ? (
             <ul aria-label="Players found">
               {hits.list.map((h) => (
                 <li key={h.key}><button type="button" onClick={h.go}><span>{h.name}</span><span className="why">{h.where}</span></button></li>
               ))}
             </ul>
-          ) : <p className="hint">Nobody called that, in any position.</p>}
+          ) : <FindNote q={search} lead="Nobody with that name is on this list." />}
           {hits.more > 0 && <p className="hint">And {hits.more} more on the board below.</p>}
         </div>
       )}

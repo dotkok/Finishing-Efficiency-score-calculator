@@ -75,6 +75,8 @@ export interface Ranked {
   sn?: string;
   o?: OutRow;
   all?: number;
+  /** Inchstone: too few minutes to rank. Shown with their numbers, `rank` 0, and never among the ranked. */
+  few?: boolean;
 }
 
 export interface SbBoards {
@@ -111,11 +113,35 @@ export const keyOf = (name: string, squad: string, league: string) => `${name}|$
 /** Lower case, accents off: "Mbappe" finds Mbappé, "muller" finds Müller. */
 export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/đ/g, 'd').replace(/ı/g, 'i');
+/** As people type it: no accents, no apostrophes, a hyphen as a space. */
+export const flat = (s: string) => fold(s).replace(/['’`.]/g, '').replace(/[-\s]+/g, ' ').trim();
+/**
+ * How well a player answers what was typed: 0 best, -1 not at all. People add
+ * the club ("barco chelsea") and the feed leaves names out ("Estêvão Willian"
+ * is only "Estêvão" in it), so both of those still count, last.
+ */
+export function nameMatch(name: string, q: string, club = ''): number {
+  const nm = flat(name);
+  const f = flat(q);
+  if (!f) return -1;
+  if (nm === f) return 0;
+  const words = nm.split(' ');
+  const typed = f.split(' ');
+  if (typed.length === 1 && words.includes(f)) return 1;
+  if (nm.startsWith(f)) return 2;
+  const inName = (t: string) => words.some((w) => w.startsWith(t));
+  if (typed.every(inName)) return 3;
+  if (nm.includes(f)) return 4;
+  if (typed.length < 2) return -1;
+  const home = flat(club).split(' ');
+  if (typed.some(inName) && typed.every((t) => inName(t) || home.some((w) => w.startsWith(t)))) return 5;
+  return words.join('').length >= 4 && words.every((w) => typed.includes(w)) ? 6 : -1;
+}
 /** Does a typed name find this player (by name, club or league)? */
 export const findsPlayer = (q: string) => {
-  const f = fold(q.trim());
+  const f = flat(q);
   return (r: { name: string; squad: string; league: string }) =>
-    fold(r.name).includes(f) || fold(r.squad).includes(f) || fold(r.league).includes(f);
+    nameMatch(r.name, q, r.squad) >= 0 || flat(r.squad).includes(f) || flat(r.league).includes(f);
 };
 
 const num = (v: number) => (Number.isFinite(v) ? v : NaN);

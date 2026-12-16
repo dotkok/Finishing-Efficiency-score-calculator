@@ -2,7 +2,7 @@
  * A player's bust. Bzzoiro's picture service serves a cut-out by the player's
  * id and asks sites to link to it rather than copy it; a player without one
  * (or a page that may not load outside pictures) shows their initials.
- * Grey until you point at it, so many photographers' pictures read as one set.
+ * In colour always (2026-12-15: they used to be grey until pointed at).
  */
 import { useEffect, useState } from 'react';
 

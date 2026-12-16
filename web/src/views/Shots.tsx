@@ -22,9 +22,11 @@ import { isEurope, isLive, SEASON_LABEL } from '../model.ts';
 import type { ShotsMode } from '../state.ts';
 import { FesBar, fmt, LeagueTag, Segmented } from '../ui/primitives.tsx';
 import { Picker } from '../ui/Picker.tsx';
+import { ChanceMap } from '../ui/ChanceMap.tsx';
 import { byDate, ShotMap } from '../ui/ShotMap.tsx';
 import { BODY_ORDER, bodyOf, DIST, distOf, minOf, MINS, SIT_ORDER, sitOf } from '../ui/shotwords.tsx';
 import { Measure, useWidth } from '../charts/kit.tsx';
+import { LookSwitch, useLook } from '../charts/Heat.tsx';
 import type { ZoneMetric } from '../charts/ShotCharts.tsx';
 import {
   Breakdown, Cumulative, GoalMouth, pctFmt, PlayerMouth, ReplayControls, rowsFrom, useReplay, ZONE_METRICS, ZoneKey, ZoneMap, zoneMax,
@@ -120,6 +122,8 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
   const kept = useMemo(() => base.filter((s) => passes(s, x)), [base, x]);
   const r = useReplay(kept.length);
   const [mapRef, mw] = useWidth<HTMLDivElement>();
+  const [look, setLook] = useLook('shots');
+  const Shown = look === 'heat' ? ChanceMap : ShotMap;
   if (!p) return <p className="empty">No players match these filters.</p>;
 
   const crossed = Object.keys(x) as Dim[];
@@ -190,11 +194,17 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
 
       <div className="shots-grid">
         <section className="plate pad" aria-label={`${p.name}'s shot map`}>
+          {shots && kept.length > 0 && (
+            <div className="look-head">
+              <h2 className="kicker">{look === 'heat' ? 'Where their chances come' : 'Every shot'}</h2>
+              <LookSwitch look={look} set={setLook} dots="Shots" label="Draw the shots as" />
+            </div>
+          )}
           <div ref={mapRef} className="map-box">
             {shots === undefined && <p className="hint">Loading the shots…</p>}
             {shots === null && <p className="hint">No shot record for this player.</p>}
             {shots && mw > 0 && (
-              <ShotMap key={`${p.key}|${f.sit}|${f.out}|${f.body}|${JSON.stringify(x)}`} shots={kept} width={Math.min(mw, 560)} upto={r.upto}
+              <Shown key={`${p.key}|${f.sit}|${f.out}|${f.body}|${JSON.stringify(x)}`} shots={kept} width={Math.min(mw, 560)} upto={r.upto}
                 lit={peek ? (s) => DIMS[peek.d].of(s) === peek.v : null}
                 caption={movers.has(p.key) ? 'Covers both of their leagues this season' : undefined} />
             )}
@@ -219,7 +229,7 @@ function PlayerShots({ board, player, setPlayer, meta, movers, onProfile }: {
           )}
           {meta?.goalFrame && got.length > 0 && (
             <>
-              <h4 className="kicker">Where in the goal</h4>
+              <h3 className="kicker">Where in the goal</h3>
               <Measure>{(w) => <PlayerMouth width={w} shots={kept} frame={meta.goalFrame!} />}</Measure>
             </>
           )}

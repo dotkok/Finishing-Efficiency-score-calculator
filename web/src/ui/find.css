@@ -1,0 +1,45 @@
+/* Why a player is not on the board (ui/Missing.tsx), and those with too few
+ * minutes to rank (ui/FewBoard.tsx). */
+.find-note { display: grid; gap: 10px; justify-items: start; text-align: left; max-width: 62ch; }
+.empty .find-note { margin: 0 auto; padding-inline: 14px; }
+.find-note > * { margin: 0; }
+.find-lead { color: var(--ink-soft); }
+.find-miss { display: grid; gap: 8px; justify-items: start; padding-left: 12px; border-left: 2px solid var(--gold); color: var(--ink-soft); font-size: 0.9375rem; line-height: 1.45; }
+.find-miss b { color: var(--ink); font-weight: 600; }
+.find-miss .club { color: var(--ink-faint); font-size: 0.8125rem; }
+/* the button says the whole change, so it may need two lines on a phone */
+.find-miss .pill { height: auto; min-height: 34px; padding-block: 7px; white-space: normal; text-align: left; line-height: 1.35; }
+.find-near { color: var(--ink-soft); line-height: 1.5; }
+.find-more { align-items: center; }
+.find-more .why { color: var(--ink-faint); font-size: 0.75rem; margin-left: 4px; }
+.combo-none .find-note { max-width: none; }
+.hits .find-note { padding: 8px 2px 2px; }
+
+.fewmin { margin-top: 4px; border-top: 1px solid var(--line); scroll-margin-top: calc(var(--head-h) + var(--filters-h, 96px) + 14px); }
+.fewmin-head { padding: 18px 14px 10px; max-width: 78ch; }
+.fewmin-head p { margin: 6px 0 0; color: var(--ink-soft); font-size: 0.8125rem; line-height: 1.5; }
+/* minutes run to three figures and are not a place: quieter than a rank, and the bars step back */
+.fewmin .fesbar .track > span { opacity: 0.5; }
+.ov-board > .fewmin:first-child { margin-top: 0; border-top: 0; }
+
+.few-bar { display: grid; gap: 6px; margin-top: 10px; max-width: 320px; }
+.few-bar .track { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.few-bar .track > span { display: block; height: 100%; background: var(--gold); }
+.few-note { margin: 0; padding-left: 12px; border-left: 2px solid var(--gold); color: var(--ink-soft); font-size: 0.875rem; line-height: 1.5; max-width: 78ch; }
+
+.find-also { align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
+.find-also .why { color: var(--ink-faint); font-size: 0.75rem; margin-left: 4px; }
+/* a page without a board says it under the bar, on any screen */
+.hits.noted { display: block; padding-block: 4px 12px; }
+
+.small-only { display: none; }
+@media (max-width: 767px) {
+  /* the bar is already saying why, above the keyboard */
+  .outboard-none .find-note { display: none; }
+  .small-only { display: block; }
+  /* the filter bar scrolls away on a phone, so nothing has to clear it */
+  .fewmin { scroll-margin-top: calc(var(--head-h) + 14px); }
+}
+@media (pointer: coarse) {
+  .find-miss .pill, .find-near .link, .find-note .chip { min-height: 44px; }
+}

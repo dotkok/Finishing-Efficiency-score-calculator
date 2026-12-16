@@ -120,7 +120,7 @@ export function Compare({ board, population, a, b, setAB, meta }: {
   const draw = (ls: Line[], caption: string) => (
     view === 'table' ? <DuelTable lines={sorted(ls)} A={A} B={B} caption={caption} />
       : view === 'field' ? <Measure>{(w) => <FieldStrips w={w} lines={sorted(ls)} board={board} A={A} B={B} onPick={pickB} />}</Measure>
-        : <DuelBars lines={sorted(ls)} />
+        : <DuelBars lines={sorted(ls)} A={A} B={B} />
   );
 
   return (

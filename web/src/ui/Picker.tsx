@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import { fold } from '../model.ts';
+import { FindAlso, FindNote } from './Missing.tsx';
 import { say } from './primitives.tsx';
 
 export interface Option { key: string; name: string; sub: string; lead?: string; tail?: string }
@@ -36,7 +37,7 @@ function search(options: readonly Option[], q: string): Option[] {
   return hits.sort((a, b) => a.s - b.s || a.i - b.i).map((h) => h.o);
 }
 
-export function Combo({ id, label, options, value, onChange, placeholder = 'Search a player…', tone, onOpen, note, busy, finder, among = 'in this view' }: {
+export function Combo({ id, label, options, value, onChange, placeholder = 'Search a player…', tone, onOpen, note, busy, finder, among = 'in this view', misses }: {
   id: string;
   label: string;
   options: readonly Option[];
@@ -55,6 +56,8 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
   finder?: boolean;
   /** Who the list covers, for when nobody in it matches. */
   among?: string;
+  /** The names are a filtered view: say why someone is not in it, and offer to change that. */
+  misses?: boolean;
 }) {
   /** What has been typed since it opened; null = nothing yet, so the whole list shows. */
   const [typed, setTyped] = useState<string | null>(null);
@@ -105,11 +108,17 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
       e.preventDefault();
       e.stopPropagation();
       close();
-    } else if (e.key === 'Tab') close();
+    } else if (e.key === 'Tab' && !misses) close();   // with misses, Tab may go on to the notice's buttons
+  };
+  /** Chosen from the notice: the filters have moved for them already. */
+  const brought = (k: string) => {
+    close();
+    onChange(k);
   };
 
   return (
-    <div ref={box} className={`field grow combo${tone ? ` ${tone}` : ''}`}>
+    <div ref={box} className={`field grow combo${tone ? ` ${tone}` : ''}`}
+      onBlur={(e) => { if (misses && open && !e.currentTarget.contains(e.relatedTarget)) close(); }}>
       <label htmlFor={id} className="kicker">{label}</label>
       <div className="combo-box">
         <input id={id} className="input" type="text" role="combobox" aria-expanded={open} aria-controls={`${id}-l`} aria-autocomplete="list"
@@ -127,7 +136,12 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
           <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </span>
         {open && (
-          <div className="combo-pop">
+          <div className="combo-pop" onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation();
+            close();
+            box.current?.querySelector('input')?.focus();
+          }}>
             <ul ref={list} id={`${id}-l`} role="listbox" aria-label={label}>
               {found.map((o, k) => (
                 <li key={o.key} id={`${id}-o${k}`} role="option" aria-selected={o.key === value?.key} className={`${k === at ? 'at' : ''}${o.lead === undefined ? ' nolead' : ''}`.trim() || undefined}
@@ -138,7 +152,10 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
                 </li>
               ))}
             </ul>
-            {!found.length && !busy && <p className="combo-none">Nobody {among} matches “{typed}”.</p>}
+            {!found.length && !busy && (misses
+              ? <div className="combo-none"><FindNote q={typed ?? ''} lead={`Nobody ${among} matches “${typed}”.`} onPick={brought} onSearch={(n) => { setTyped(n); setAt(0); }} /></div>
+              : <p className="combo-none">Nobody {among} matches “{typed}”.</p>)}
+            {misses && found.length > 0 && typed && <FindAlso q={typed} onPick={brought} />}
             {all.length > found.length && <p className="combo-none">{all.length - found.length} more: type to narrow them.</p>}
             {note && <p className="combo-none">{note}</p>}
           </div>
@@ -149,13 +166,13 @@ export function Combo({ id, label, options, value, onChange, placeholder = 'Sear
 }
 
 const option = (r: Ranked): Option => ({
-  key: r.key, name: r.name, sub: `${r.squad} · ${r.league}`, lead: `${r.rank}`, tail: say(r),
+  key: r.key, name: r.name, sub: `${r.squad} · ${r.league}${r.few ? ` · ${Math.round(r.o!.c.min)} min` : ''}`, lead: r.few ? '–' : `${r.rank}`, tail: say(r),
 });
 
-/** The board's players, in rank order. */
-export function Picker({ id, label, board, value, onChange, tone }: {
-  id: string; label: string; board: readonly Ranked[]; value: Ranked | null; onChange: (key: string) => void; tone?: 'a' | 'b';
+/** The board's players, in rank order; then, where the page shows them, those with too few minutes to have a rank. */
+export function Picker({ id, label, board, few, value, onChange, tone }: {
+  id: string; label: string; board: readonly Ranked[]; few?: readonly Ranked[] | null; value: Ranked | null; onChange: (key: string) => void; tone?: 'a' | 'b';
 }) {
-  const options = useMemo(() => [...board].sort((a, b) => a.rank - b.rank).map(option), [board]);
-  return <Combo id={id} label={label} options={options} value={value ? option(value) : null} onChange={onChange} tone={tone} />;
+  const options = useMemo(() => [...[...board].sort((a, b) => a.rank - b.rank), ...(few ?? [])].map(option), [board, few]);
+  return <Combo id={id} label={label} options={options} value={value ? option(value) : null} onChange={onChange} tone={tone} misses />;
 }

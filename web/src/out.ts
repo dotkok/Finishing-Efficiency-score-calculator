@@ -65,22 +65,40 @@ const get = <T,>(f: string): Promise<T> => loadMeta('2026').then((m) => m.base ?
   throw new Error(`${f}: not found`);
 });
 
+const readRows = (head: any, recs: any[]): OutRow[] => recs.map((r) => {
+  const [name, squad, league] = (r.k as string).split('|');
+  const c: Record<string, number> = {};
+  head.cols.forEach((k: string, i: number) => { c[k] = r.c[i] ?? NaN; });
+  return { key: r.k, pid: r.i, name, squad, league, role: r.r, tag: r.tag, also: r.also, guess: !!r.g, s: r.s, p: r.p, c };
+});
 let outP: Promise<OutData> | null = null;
 export function loadOut(): Promise<OutData> {
   outP ??= get<any[]>('outfield.json').then(([head, ...recs]) => {
-    const rows: OutRow[] = recs.map((r) => {
-      const [name, squad, league] = (r.k as string).split('|');
-      const c: Record<string, number> = {};
-      head.cols.forEach((k: string, i: number) => { c[k] = r.c[i] ?? NaN; });
-      return { key: r.k, pid: r.i, name, squad, league, role: r.r, tag: r.tag, also: r.also, guess: !!r.g, s: r.s, p: r.p, c };
-    });
+    const rows = readRows(head, recs);
     return { roles: head.roles, rows, byKey: new Map(rows.map((r) => [r.key, r])), byPid: new Map(rows.map((r) => [r.pid, r])) };
   });
   return outP;
 }
 
+/** Everyone who has played, but under 450 minutes: the same numbers, worked out against the ranked, who do not move for them. */
+export interface Few { rows: OutRow[]; byKey: Map<string, OutRow>; byPid: Map<number, OutRow> }
+let fewP: Promise<Few> | null = null;
+/** About 120 KB on the wire, so only when someone asks to see them. */
+export function loadFew(out: OutData): Promise<Few> {
+  fewP ??= get<any[]>('few.json').then(([head, ...recs]) => {
+    // the two files can come from different days: whoever has since been ranked is ranked
+    const rows = readRows(head, recs).filter((r) => !out.byPid.has(r.pid));
+    return { rows, byKey: new Map(rows.map((r) => [r.key, r])), byPid: new Map(rows.map((r) => [r.pid, r])) };
+  });
+  fewP.catch(() => { fewP = null; });   // let a later look try again
+  return fewP;
+}
+
 /** One match: [MM-DD, opponent, home, minutes, x, y, overall, ball, duel, pass, crea, drib, chances, goals, assists]. */
 export interface Game { day: string; opp: string; home: boolean; mins: number; x: number | null; y: number | null; s: Record<string, number>; g: number; a: number }
+/** A match keeps its month and day; a season runs from July. */
+export const dateOf = (g: Game) => Date.parse(`${Number(g.day.slice(0, 2)) < 7 ? 2027 : 2026}-${g.day}T00:00:00Z`);
+export const dayOf = (g: Game) => new Date(dateOf(g)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 let gamesP: Promise<Map<number, Game[]>> | null = null;
 export function loadGames(): Promise<Map<number, Game[]>> {
   gamesP ??= get<any[]>('matches.json').then(([head, ...recs]) => new Map(recs.map((r) => [r.i as number, (r.m as any[]).map((m) => ({
@@ -175,12 +193,17 @@ export const plain = (o: OutRow, w: readonly number[]) => {
   });
   return t ? s / t : 5;
 };
+/** What a position's players are measured against: their average, and how far they spread. */
+const scaleOf = (v: readonly number[]) => {
+  const m = v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
+  return { m, sd: Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, v.length)) || 1 };
+};
+const onScale = (v: number, { m, sd }: { m: number; sd: number }) => Math.max(0, Math.min(10, 5 + 1.4 * (v - m) / sd));
 /** Everyone in a position on one 0-10 scale: 5 is the position's average. */
 export function overall(rows: readonly OutRow[], w: readonly number[]): Map<string, number> {
   const v = rows.map((r) => plain(r, w));
-  const m = v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
-  const sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, v.length)) || 1;
-  return new Map(rows.map((r, i) => [r.key, Math.max(0, Math.min(10, 5 + 1.4 * (v[i] - m) / sd))]));
+  const s = scaleOf(v);
+  return new Map(rows.map((r, i) => [r.key, onScale(v[i], s)]));
 }
 
 const toRanked = (o: OutRow, v: number, name: string): Ranked => ({
@@ -219,6 +242,22 @@ export function rankOut(d: OutData, f: OutFilters): Ranked[] {
     r.pct = out.length > 1 ? 100 * (1 - i / (out.length - 1)) : 100;
   });
   return out;
+}
+
+/**
+ * A position's players with too few minutes to rank, the most played first.
+ * Each is read off the ranked players' own scale, so nobody's score, place or
+ * average changes because they are shown.
+ */
+export function listFew(d: OutData, few: Few, f: OutFilters): Ranked[] {
+  const l = lensOf(f.by);
+  const { w } = d.roles[f.role];
+  const s = scaleOf(d.rows.filter((r) => r.role === f.role).map((r) => plain(r, w)));
+  return few.rows.filter((o) => o.role === f.role && (!f.leagues.length || f.leagues.includes(o.league))).map((o) => {
+    const all = onScale(plain(o, w), s);
+    const v = l.id === 'all' ? all : l.id === 'fin' ? o.c.fes : o.s[l.i];
+    return { ...toRanked(o, v ?? NaN, l.id === 'fin' ? 'FES' : l.name), all, few: true };
+  }).sort((a, b) => b.o!.c.min - a.o!.c.min);
 }
 
 // ── the measures a chart can be drawn from ──────────────────────────────

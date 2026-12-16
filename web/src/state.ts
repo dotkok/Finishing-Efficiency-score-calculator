@@ -6,6 +6,7 @@
  *   #/charts?p=<key>    #/shots?p=<key>    #/shots?k=league
  *   #/charts?ex=sh.xgps.gls.top.med   (the explorer: across.up.size.colour.lines)
  *   &mins=900 (FES's minimum minutes)   &om=900 (Inchstone's)   ?s=2026e (Europe)
+ *   &om=0 (Inchstone, with everyone under 450 minutes listed too, unranked)
  * The season is 2026/27 when the link names none. A link from the FES app
  * (some setting but no season) meant 2025/26, so it still opens 2025/26; new
  * links always name the season when they carry anything else.
@@ -37,7 +38,8 @@ export interface AppState {
 }
 
 const LENS_IDS: LensId[] = ['all', 'ball', 'duel', 'pass', 'crea', 'drib', 'chan', 'fin'];
-const OUT_MINS = [450, 900, 1200];
+/** 0 lists everyone who has played; the ranking itself still starts at 450. */
+export const OUT_MINS = [0, 450, 900, 1200];
 const DEFAULTS = { role: 2, by: 'all' as LensId, mins: 450 };
 
 export function parse(hash = window.location.hash): AppState {
@@ -53,7 +55,8 @@ export function parse(hash = window.location.hash): AppState {
   const mins = Number(q.get('mins'));
   const role = Number(q.get('role'));
   const by = q.get('by') as LensId | null;
-  const om = Number(q.get('om'));
+  // an absent or empty one is not a nought: 450 is where it starts
+  const om = q.get('om') ? Number(q.get('om')) : NaN;
   return {
     view,
     filters: {

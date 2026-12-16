@@ -16,7 +16,9 @@ import { percentileOf } from '../model.ts';
 import { WEIGHTS } from '../engine/fes.ts';
 import { CloseButton, FesBar, fmt, LeagueTag, ord } from './primitives.tsx';
 import { Bust, pidOf } from './Bust.tsx';
+import { ChanceMap } from './ChanceMap.tsx';
 import { ShotMap } from './ShotMap.tsx';
+import { LookSwitch, useLook } from '../charts/Heat.tsx';
 import { Radar } from '../charts/Shapes.tsx';
 import { Measure, median } from '../charts/kit.tsx';
 import { measure } from '../charts/measures.ts';
@@ -61,6 +63,8 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
   }) : []), [t, board, p]);
   /** The bar opened into the field it is measured against. */
   const [field, setField] = useState<string | null>(null);
+  const [look, setLook] = useLook('shots');
+  const Shown = look === 'heat' ? ChanceMap : ShotMap;
   const ticks = useMemo(() => {
     const m = field ? measure(field, true) : null;
     return m ? board.filter((r) => Number.isFinite(m.get(r))).map((r) => ({ key: r.key, name: r.name, sub: `${r.squad} · ${r.league}`, v: m.get(r) })) : [];
@@ -179,10 +183,13 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
 
       {p.row && (
         <section className="reveal" style={step()} aria-labelledby="pp-shots">
-          <h3 id="pp-shots" className="kicker">The season's shots</h3>
+          <div className="look-head">
+            <h3 id="pp-shots" className="kicker">{look === 'heat' ? 'Where their chances come' : 'The season’s shots'}</h3>
+            {shots && shots.length > 0 && <LookSwitch look={look} set={setLook} dots="Shots" label="Draw the shots as" />}
+          </div>
           {shots === undefined && <p className="hint">Loading the shots…</p>}
           {shots === null && <p className="hint">No shot record for this player.</p>}
-          {shots && <ShotMap shots={shots} width={300} caption={mover ? 'Covers both of their leagues this season' : undefined} />}
+          {shots && <Shown shots={shots} width={300} caption={mover ? 'Covers both of their leagues this season' : undefined} />}
         </section>
       )}
 

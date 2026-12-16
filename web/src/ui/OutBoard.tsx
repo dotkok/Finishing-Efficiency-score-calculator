@@ -2,12 +2,15 @@
  * The board of Inchstone: FES's leaderboard (Leaderboard.tsx) with a
  * column for each score. Press a heading to rank by that score, again to turn
  * the list over; a row lights its player up in every chart beside it.
+ * Those with too few minutes to rank have a list of their own under it
+ * (FewBoard.tsx), in the same rows.
  */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { LensId } from '../out.ts';
 import { LENSES, SKILLS } from '../out.ts';
 import { setHot, useIsHot } from '../charts/link.ts';
+import { FindNote } from './Missing.tsx';
 import { FesBar, LeagueTag, Segmented } from './primitives.tsx';
 
 const SHORT = ['CB', 'FB', 'MF', 'FW'];
@@ -21,7 +24,11 @@ export function Tag({ r }: { r: Ranked }) {
 const num = (v: number | null | undefined, dp = 1) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(dp));
 const val = (r: Ranked, l: (typeof LENSES)[number]) => (l.id === 'all' ? r.all : r.o!.s[l.i]);
 
-const Row = memo(function Row({ r, on, by, onSelect }: { r: Ranked; on: boolean; by: LensId; onSelect: (key: string) => void }) {
+/** The first figure on a row: their place, or their minutes where there is no place to give. */
+const First = ({ r }: { r: Ranked }) => (r.few ? <>{Math.round(r.o!.c.min)}<span className="sr"> minutes</span></> : <>{r.rank}</>);
+const top = (r: Ranked) => !r.few && r.rank <= 10;
+
+export const Row = memo(function Row({ r, on, by, onSelect }: { r: Ranked; on: boolean; by: LensId; onSelect: (key: string) => void }) {
   const hot = useIsHot(r.key);
   const move = (e: React.KeyboardEvent<HTMLTableRowElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -34,10 +41,10 @@ const Row = memo(function Row({ r, on, by, onSelect }: { r: Ranked; on: boolean;
     }
   };
   return (
-    <tr tabIndex={0} aria-selected={on} className={`${r.rank <= 10 ? 'top' : ''}${hot ? ' hot' : ''}`.trim() || undefined}
+    <tr tabIndex={0} aria-selected={on} className={`${top(r) ? 'top' : ''}${hot ? ' hot' : ''}`.trim() || undefined}
       onClick={() => onSelect(r.key)} onKeyDown={move} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); }}
       onPointerLeave={() => setHot(null)} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setHot(r.key); }} onBlur={() => setHot(null)}>
-      <td className="n rank">{r.rank}</td>
+      <td className="n rank"><First r={r} /></td>
       <td className="l">
         <div className="who">
           <span className="name">{r.name}</span>
@@ -54,9 +61,26 @@ const Row = memo(function Row({ r, on, by, onSelect }: { r: Ranked; on: boolean;
   );
 });
 
+/** The same row on a phone. */
+export function Item({ r, on, by, onSelect }: { r: Ranked; on: boolean; by: LensId; onSelect: (key: string) => void }) {
+  return (
+    <li>
+      <button type="button" aria-current={on ? 'true' : undefined} onClick={() => onSelect(r.key)}>
+        <span className="num rank"><First r={r} /></span>
+        <span className="who">
+          <span className="name">{r.name}</span>
+          <span className="club"><Tag r={r} />{r.squad} · <LeagueTag league={r.league} short /></span>
+          <span className="six" aria-hidden="true">{SKILLS.map((l) => <i key={l.id} className={l.id === by ? 'on' : undefined} style={{ height: `${Math.max(1, (r.o!.s[l.i] ?? 0) * 1.6)}px` }} />)}</span>
+        </span>
+        <FesBar v={r.fes} dp={by === 'fin' ? 2 : 1} />
+      </button>
+    </li>
+  );
+}
+
 export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by, setBy }: {
   rows: readonly Ranked[]; query?: string;
-  /** Whom the search finds in other positions. */
+  /** Whom the search finds that this list leaves out. */
   elsewhere?: { key: string; name: string; where: string; go: () => void }[];
   /** What the search itself has to say. */
   word?: string;
@@ -87,9 +111,19 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
   const [select] = useState(() => (key: string) => pick.current(key));
   const visible = sorted.slice(0, shown);
   const other = elsewhere?.length ? (
-    <p className="elsewhere hint">Playing elsewhere: {elsewhere.map((e) => <button key={e.key} type="button" className="chip" onClick={e.go}>{e.name} <span className="why">{e.where}</span></button>)}</p>
+    <p className="elsewhere hint">Not on this list: {elsewhere.map((e) => <button key={e.key} type="button" className="chip" onClick={e.go}>{e.name} <span className="why">{e.where}</span></button>)}</p>
   ) : null;
-  if (!rows.length) return <div className="empty"><p>{query?.trim() ? `Nobody in this position matches “${query.trim()}”.` : 'No players match these filters.'}</p>{word && <p className="word">{word}</p>}{other}</div>;
+  if (!rows.length) {
+    const t = query?.trim();
+    return (
+      <div className="empty outboard-none">
+        {!t && <p>No players match these filters.</p>}
+        {t && !word && <FindNote q={t} lead={`Nobody on this list matches “${t}”.`} />}
+        {t && !word && <p className="small-only hint">Nobody on this list matches “{t}”.</p>}
+        {word && <p className="word">{word}</p>}
+      </div>
+    );
+  }
   const arrow = flip ? ' ↑' : ' ↓';
   const head = (l: (typeof LENSES)[number]) => {
     const on = l.id === by && !byName;
@@ -117,19 +151,7 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
         </tbody>
       </table>
       <ol className="lb-list" aria-label="Players">
-        {visible.map((r) => (
-          <li key={r.key}>
-            <button type="button" aria-current={r.key === selected ? 'true' : undefined} onClick={() => onSelect(r.key)}>
-              <span className="num rank">{r.rank}</span>
-              <span className="who">
-                <span className="name">{r.name}</span>
-                <span className="club"><Tag r={r} />{r.squad} · <LeagueTag league={r.league} short /></span>
-                <span className="six" aria-hidden="true">{SKILLS.map((l) => <i key={l.id} className={l.id === by ? 'on' : undefined} style={{ height: `${Math.max(1, (r.o!.s[l.i] ?? 0) * 1.6)}px` }} />)}</span>
-              </span>
-              <FesBar v={r.fes} dp={by === 'fin' ? 2 : 1} />
-            </button>
-          </li>
-        ))}
+        {visible.map((r) => <Item key={r.key} r={r} on={r.key === selected} by={by} onSelect={onSelect} />)}
       </ol>
       {word && <p className="word">{word}</p>}
       {other}

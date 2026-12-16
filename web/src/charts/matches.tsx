@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { scaleLinear, scaleUtc, line, curveMonotoneX } from 'd3';
 import type { Ranked } from '../model.ts';
 import type { Game, LensId } from '../out.ts';
-import { LENSES, lensOf, loadGames } from '../out.ts';
+import { dateOf, dayOf, LENSES, lensOf, loadGames } from '../out.ts';
 import { Segmented } from '../ui/primitives.tsx';
 import { Picker } from '../ui/Picker.tsx';
 import { Measure, Tip } from './kit.tsx';
@@ -20,8 +20,7 @@ export function useGames(pid: number | null | undefined): Game[] | null {
   }, []);
   return m ? (pid ? m.get(pid) ?? [] : []) : null;
 }
-const dateOf = (g: Game) => Date.parse(`${Number(g.day.slice(0, 2)) < 7 ? 2027 : 2026}-${g.day}T00:00:00Z`);
-export const dayOf = (g: Game) => new Date(dateOf(g)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export { dayOf };
 const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN);
 /** The lenses a match can be scored on (finishing needs a season). */
 export const MATCH_LENSES = LENSES.filter((l) => l.id !== 'fin');

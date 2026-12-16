@@ -21,6 +21,7 @@ import type { Mode } from '../theme/theme.ts';
 import { Dagger, FooterWave, ScallopBand } from '../components/glyphs.tsx';
 import { OrnamentDraw } from '../components/OrnamentDraw.tsx';
 import { Seal } from '../components/Seal.tsx';
+import { FindNote } from './Missing.tsx';
 import { CloseButton, Segmented, Sheet } from './primitives.tsx';
 
 export const CASE_STUDY = '/work/inchstone/';
@@ -146,7 +147,7 @@ export function TabBar({ view, go, season, empty }: { view: View; go: (v: View) 
   );
 }
 
-export function FilterBar({ filters, leagues, set, search, setSearch, searchLabel, found, showLeagues = true, under, bare }: {
+export function FilterBar({ filters, leagues, set, search, setSearch, searchLabel, found, showLeagues = true, under, bare, noted }: {
   filters: Filters; leagues: string[]; set: (f: Partial<Filters>) => void;
   search: string; setSearch: (s: string) => void;
   /** What the search box does in this view; none = no box. */
@@ -158,6 +159,8 @@ export function FilterBar({ filters, leagues, set, search, setSearch, searchLabe
   under?: React.ReactNode;
   /** That row alone. */
   bare?: boolean;
+  /** There is no board here to say it: an empty search is answered under the bar. */
+  noted?: boolean;
 }) {
   const sb = filters.season === '2015';
   // the bar wraps to two rows on narrower screens; whatever sticks under it
@@ -212,6 +215,7 @@ export function FilterBar({ filters, leagues, set, search, setSearch, searchLabe
           </div>
         )}
       </div>}
+      {noted && found === 0 && <div className="wrap hits noted"><FindNote q={search} lead="Nobody with that name is in this view." /></div>}
       {under}
     </div>
   );
