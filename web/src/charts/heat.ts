@@ -59,6 +59,23 @@ export function peakOf(f: Float32Array, p: Plan): { x: number; y: number; v: num
   return { x: p.x0 + ((p.x1 - p.x0) * c) / (p.cols - 1), y: p.y0 + ((p.y1 - p.y0) * r) / (p.rows - 1), v: f[at] };
 }
 
+/**
+ * The height, as a share of `top`, inside which half of everything lies: the
+ * map's firmer line. One sort of the grid, only when the numbers change.
+ */
+export function halfway(f: Float32Array, top: number): number {
+  let total = 0;
+  for (let i = 0; i < f.length; i++) total += f[i];
+  if (!total) return 0;
+  const sorted = Float32Array.from(f).sort();
+  let sum = 0;
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    sum += sorted[i];
+    if (sum >= total / 2) return sorted[i] / top;
+  }
+  return 0;
+}
+
 /** Which of the first `upto` points lie within `reach` metres of a place, nearest first: what the lens sees there. */
 export function within(spots: readonly Spot[], at: { x: number; y: number }, reach: number, upto = spots.length): number[] {
   const off = (i: number) => Math.hypot(spots[i].x - at.x, spots[i].y - at.y);

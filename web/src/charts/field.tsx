@@ -192,7 +192,7 @@ export function MatchHeat({ w, games, by, about }: { w: number; games: readonly 
     <HeatMap w={w} h={fieldH(w)} plan={WHOLE} spots={spots} spread={spread} reach={7} start={peak}
       to={(x, y) => [(x / PITCH.long) * w, (1 - y / PITCH.wide) * fieldH(w)]} pitch={<Field w={w} />} mark={() => ({ r: 3.6, solid: true })}
       label="A heatmap of where they play, attacking to the right." said={playedAt(peak)} read={read}
-      less="Less often" more="Most often" note={about && PLAYED_NOTE} />
+      less="Less often" more="Most often" half="Half their minutes inside this line" note={about && PLAYED_NOTE} />
   );
 }
 

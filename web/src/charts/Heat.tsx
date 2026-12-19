@@ -12,24 +12,30 @@
  *   drift. Lighter and Still: the finished picture, unmoving; the lens works.
  *   Nothing runs while the map is off the screen.
  * - The rise under the lens bends the lines only. The glow is the numbers.
- * - Colours are the theme's pair, read from the page. Whichever of the two
- *   stands out more from the paper is the core, so hotter is always stronger.
+ * - Colours come from the theme's accent, read from the page: whichever of
+ *   its pair stands out more from the paper gives the hue of one strip of
+ *   colour that climbs evenly from faint to hottest (ramp.ts), so hotter is
+ *   always stronger and the map never outshouts the text.
+ * - One line is firmer than the rest: half of everything lies inside it.
  * - Without colour: the lines close in towards the hottest spot, and the
  *   sentence under the map says where that is (heat.ts).
- * - Without WebGL: the glow alone, from a small canvas stretched.
+ * - Without WebGL: the glow alone, from a small canvas stretched; the key
+ *   leaves out the firmer line, which is not drawn there.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTier } from '../theme/quality.ts';
 import { Segmented } from '../ui/primitives.tsx';
 import type { Plan, Spot } from './heat.ts';
-import { hills, pile, within } from './heat.ts';
+import { halfway, hills, pile, within } from './heat.ts';
 import './heat.css';
+import type { RGB } from './ramp.ts';
+import { body, gradient, ramp } from './ramp.ts';
 
-type RGB = [number, number, number];
-interface Ink { line: RGB; edge: RGB; core: RGB }
+/** The theme's ink, and the strip of colour the glow climbs through. */
+interface Ink { line: RGB; ramp: Uint8Array }
 
-/** The theme's ink and two accents as numbers, the accent stronger on this paper as the core. */
+/** Read from the page: the accent that stands out more on this paper gives the strip its hue. */
 function readInk(): Ink {
   const css = getComputedStyle(document.documentElement);
   const pen = document.createElement('canvas').getContext('2d')!;
@@ -46,14 +52,20 @@ function readInk(): Ink {
   const paper = lum(rgb('--paper'));
   const contrast = (c: RGB) => (Math.max(lum(c), paper) + 0.05) / (Math.min(lum(c), paper) + 0.05);
   const [a, b] = [rgb('--gold'), rgb('--gold-2')];
-  return { line: rgb('--ink'), ...(contrast(b) >= contrast(a) ? { edge: a, core: b } : { edge: b, core: a }) };
+  return { line: rgb('--ink'), ramp: ramp(contrast(b) >= contrast(a) ? b : a, paper < 0.25) };
 }
 
 type To = (x: number, y: number) => [number, number];
 interface Scene { w: number; h: number; plan: Plan; spots: readonly Spot[]; spread: number; upto: number; to: To; moves: boolean; reach: number }
 /** Where the ground is lifted, in pixels, and how much of it has risen. */
 interface Press { x: number; y: number; up: number }
-interface Drawer { draw: (f: Float32Array, top: number, s: Scene, ink: Ink, time: number, p: Press) => void; end: () => void }
+interface Drawer {
+  /** `half`: the height, as a share of the top, inside which half of everything lies. */
+  draw: (f: Float32Array, top: number, s: Scene, ink: Ink, time: number, p: Press, half: number) => void;
+  end: () => void;
+  /** Whether it draws the contour lines, the firmer one among them. */
+  lines: boolean;
+}
 
 // ── the picture ─────────────────────────────────────────────────────────
 
@@ -66,9 +78,10 @@ uniform vec2 uCells;   // the grid's columns and rows
 uniform vec4 uM;       // a drawing's pixel to a place on the grid: m * (p - uO)
 uniform vec2 uO;
 uniform vec3 uBox;     // width and height in pixels, and how many of the screen's go to one
-uniform float uTop, uTime, uReach;
+uniform float uTop, uTime, uReach, uHalf;
 uniform vec3 uPress;
-uniform vec3 uLine, uEdge, uCore;
+uniform vec3 uLine;
+uniform sampler2D uRamp; // 256 colours, faintest to hottest (ramp.ts)
 out vec4 o;
 
 vec4 cubic(float v) {
@@ -99,18 +112,26 @@ void main() {
   float k = (v + lift * 0.2) * 7.0;
   float there = smoothstep(0.02, 0.16, v);
   float climb = smoothstep(0.0, 1.0, fract(k - uTime + 0.5));
-  float glow = there * pow(v, 0.8) * (0.93 + 0.4 * climb * v * (1.0 - v));
+  float glow = there * (0.28 + 0.6 * pow(v, 0.85)) * (0.93 + 0.4 * climb * v * (1.0 - v));
   // the lines over it, hair-thin: they say which way is up, not where the edge is
   float px = abs(fract(k - uTime) - 0.5) / max(fwidth(k), 1e-4);
   float thread = 1.0 - smoothstep(0.1 + 0.3 * v, 1.0 + 0.5 * v, px);
   float line = smoothstep(0.03, 0.2, v + lift * 0.14) * thread * (0.16 + 0.34 * v + 0.2 * lift);
-  // three steps of colour, so the middle burns: the edge's, the core's, and the core lifted towards the ink
-  vec3 warm = mix(mix(uEdge, uCore, smoothstep(0.3, 0.8, v)), uLine, 0.3 * smoothstep(0.7, 1.0, v));
-  vec3 c = mix(warm, mix(uCore, uLine, 0.45), line);
+  // the colour is looked up, not mixed: the strip climbs evenly from faint to hottest
+  vec3 warm = texture(uRamp, vec2(clamp(v, 0.002, 0.998), 0.5)).rgb;
+  vec3 c = mix(warm, mix(warm, uLine, 0.35), line);
   float a = 1.0 - (1.0 - glow) * (1.0 - line);
+  // one line firmer than the rest, still: half of everything lies inside it
+  if (uHalf > 0.0) {
+    float hl = (1.0 - smoothstep(0.3, 1.1, abs(v - uHalf) / max(fwidth(v), 1e-4))) * 0.5;
+    c = mix(c, uLine, hl);
+    a = max(a, hl);
+  }
   // nothing ends on a hard edge
   vec2 e = min(p, uBox.xy - p);
   a *= smoothstep(0.0, 14.0, min(e.x, uBox.y - p.y));
+  // a grain finer than one step of colour, so the long soft slopes show no bands
+  c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
   o = vec4(c * a, a);
 }`;
 
@@ -144,14 +165,33 @@ function webgl(canvas: HTMLCanvasElement): Drawer | null {
   const a = gl.getAttribLocation(prog, 'a');
   gl.enableVertexAttribArray(a);
   gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  const smooth = () => {
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  };
+  // the strip of colour waits on the second unit and changes only with the theme
+  gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  smooth();
+  let strip: Uint8Array | null = null;
+  // the numbers on the first, sent again with every picture
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  smooth();
   const u = (n: string) => gl.getUniformLocation(prog, n);
-  const at = { cells: u('uCells'), m: u('uM'), o: u('uO'), box: u('uBox'), top: u('uTop'), time: u('uTime'), reach: u('uReach'), press: u('uPress'), line: u('uLine'), edge: u('uEdge'), core: u('uCore') };
+  const at = { cells: u('uCells'), m: u('uM'), o: u('uO'), box: u('uBox'), top: u('uTop'), time: u('uTime'), reach: u('uReach'), half: u('uHalf'), press: u('uPress'), line: u('uLine') };
+  gl.uniform1i(u('uField'), 0);
+  gl.uniform1i(u('uRamp'), 1);
   const colour = (l: WebGLUniformLocation | null, c: RGB) => gl.uniform3f(l, c[0] / 255, c[1] / 255, c[2] / 255);
   return {
-    draw(f, top, s, ink, time, p) {
+    lines: true,
+    draw(f, top, s, ink, time, p, half) {
       const g = ground(s);
+      if (ink.ramp !== strip) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, ink.ramp);
+        gl.activeTexture(gl.TEXTURE0);
+        strip = ink.ramp;
+      }
       const dpr = canvas.width / s.w;
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, s.plan.cols, s.plan.rows, 0, gl.RED, gl.FLOAT, f);
@@ -162,10 +202,9 @@ function webgl(canvas: HTMLCanvasElement): Drawer | null {
       gl.uniform1f(at.top, top);
       gl.uniform1f(at.time, time);
       gl.uniform1f(at.reach, s.reach);
+      gl.uniform1f(at.half, half);
       gl.uniform3f(at.press, p.x, p.y, p.up);
       colour(at.line, ink.line);
-      colour(at.edge, ink.edge);
-      colour(at.core, ink.core);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -178,6 +217,7 @@ function webgl(canvas: HTMLCanvasElement): Drawer | null {
 function flat(canvas: HTMLCanvasElement): Drawer {
   const small = document.createElement('canvas');
   return {
+    lines: false,
     draw(f, top, s, ink) {
       const { cols, rows } = s.plan;
       small.width = cols;
@@ -186,8 +226,10 @@ function flat(canvas: HTMLCanvasElement): Drawer {
       const im = px.createImageData(cols, rows);
       for (let i = 0; i < f.length; i++) {
         const v = Math.min(1, f[i] / top);
-        for (let k = 0; k < 3; k++) im.data[i * 4 + k] = ink.edge[k] + (ink.core[k] - ink.edge[k]) * v;
-        im.data[i * 4 + 3] = Math.round(255 * 0.75 * v ** 1.2);
+        const j = Math.round(v * 255) * 4;
+        for (let k = 0; k < 3; k++) im.data[i * 4 + k] = ink.ramp[j + k];
+        const u = Math.max(0, Math.min(1, (v - 0.02) / 0.14));
+        im.data[i * 4 + 3] = Math.round(255 * u * u * (3 - 2 * u) * body(v));
       }
       px.putImageData(im, 0, 0);
       const ctx = canvas.getContext('2d')!;
@@ -217,6 +259,7 @@ class Painter {
   private s: Scene | null = null;
   private hs: ReturnType<typeof hills> = [];
   private top = 1;
+  private half = 0;
   private cur: Float32Array = new Float32Array(0);
   private from: Float32Array = new Float32Array(0);
   private end: Float32Array = new Float32Array(0);
@@ -233,10 +276,10 @@ class Painter {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.key();
     this.pen = webgl(canvas) ?? flat(canvas);
+    this.key();
     canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
-    canvas.addEventListener('webglcontextrestored', () => { this.pen = webgl(canvas) ?? this.pen; this.paint(); });
+    canvas.addEventListener('webglcontextrestored', () => { this.pen = webgl(canvas) ?? this.pen; this.key(); this.paint(); });
   }
 
   set(s: Scene) {
@@ -250,6 +293,8 @@ class Painter {
       const all = pile(this.hs, s.plan, new Float32Array(size));
       this.top = all.reduce((a, b) => Math.max(a, b), 0) || 1;
       this.end = s.upto >= s.spots.length ? all : pile(this.hs, s.plan, new Float32Array(size), (i) => (i < s.upto ? 1 : 0));
+      // of what is shown, so a season replayed has its own
+      this.half = halfway(this.end, this.top);
       const first = !was || was.plan !== s.plan;
       this.from = first ? new Float32Array(size) : this.cur.slice();
       this.cur = s.moves ? this.from.slice() : this.end.slice();
@@ -275,11 +320,11 @@ class Painter {
     this.paint();
   }
 
-  /** The key under the map is in the map's own two colours. */
+  /** The key under the map is in the map's own colours, and names the firmer line only where it is drawn. */
   private key() {
-    const st = this.canvas.closest<HTMLElement>('.heatmap')?.style;
-    st?.setProperty('--heat-edge', `rgb(${this.ink.edge})`);
-    st?.setProperty('--heat-core', `rgb(${this.ink.core})`);
+    const fig = this.canvas.closest<HTMLElement>('.heatmap');
+    fig?.style.setProperty('--heat-grad', gradient(this.ink.ramp));
+    fig?.classList.toggle('no-lines', !this.pen.lines);
   }
 
   /** The ground rises here, or settles again. */
@@ -348,7 +393,7 @@ class Painter {
   }
 
   private paint() {
-    if (this.s) this.pen.draw(this.cur, this.top, this.s, this.ink, this.s.moves ? (this.last / CLIMB) % 1 : 0, this.press);
+    if (this.s) this.pen.draw(this.cur, this.top, this.s, this.ink, this.s.moves ? (this.last / CLIMB) % 1 : 0, this.press, this.half);
   }
 }
 
@@ -384,7 +429,7 @@ function Glow({ scene, at }: { scene: Omit<Scene, 'moves'>; at: [number, number]
 
 // ── the map, and the lens ───────────────────────────────────────────────
 
-export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pitch, mark, on, onNear, label, said, read, less, more, note }: {
+export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pitch, mark, on, onNear, label, said, read, less, more, half, note }: {
   w: number; h: number; plan: Plan;
   /** In metres, in the order they happened: that is how they arrive. */
   spots: readonly Spot[];
@@ -408,7 +453,10 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
   /** Under the map: where it is hottest, until the lens has something to say. */
   said: string;
   read: (found: number[]) => string;
-  less: string; more: string; note?: ReactNode;
+  less: string; more: string;
+  /** What the firmer line holds half of, for the key. */
+  half: string;
+  note?: ReactNode;
 }) {
   const [at, setAt] = useState<[number, number] | null>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -459,7 +507,10 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
       </div>
       <p className="heat-read" aria-live="polite">{at ? read(found) : said}</p>
       <figcaption className="heat-foot">
-        <span className="heat-key"><span>{less}</span><i aria-hidden="true" /><span>{more}</span></span>
+        <span className="heat-keys">
+          <span className="heat-key"><span>{less}</span><i aria-hidden="true" /><span>{more}</span></span>
+          <span className="heat-key heat-half"><b aria-hidden="true" /><span>{half}</span></span>
+        </span>
         {note && <span className="hint">{note}</span>}
       </figcaption>
     </figure>

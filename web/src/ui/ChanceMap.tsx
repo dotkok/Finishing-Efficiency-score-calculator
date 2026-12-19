@@ -67,7 +67,7 @@ export function ChanceMap(props: Omit<ComponentProps<typeof ShotMap>, 'rival' | 
             mark={(i) => ({ r: 2.5 + Math.sqrt(spots[i].w) * 8, solid: list[i].outcome === 'goal' })}
             on={(i) => list[i] === hot || (!!lit && lit(list[i]))} onNear={(i) => setHotShot(i === null ? null : list[i])}
             label={`Where their chances come from, ${some(spots.length, 'shot')} on a half pitch with the goal at the top.`}
-            said={chancesAt(peak, spots)} read={read} less="Few chances" more="Most of them"
+            said={chancesAt(peak, spots)} read={read} less="Few chances" more="Most of them" half="Half their xG inside this line"
             note={<>Point, tap or drag to bring the shots back: a filled one is a goal, and bigger is a better chance. Each counts by its xG{pens > 0 && `; ${some(pens, 'penalty').replace('penaltys', 'penalties')} left out`}.{caption && ` ${caption}.`}</>} />
         );
       }}
