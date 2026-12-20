@@ -883,7 +883,6 @@ figure svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; 
 /* ── Narrower screens ────────────────────────────────────────────────── */
 @media (max-width: 1100px) {
   .views { gap: 14px; }
-  .top-tools .pill:first-child { display: none; }
 }
 @media (max-width: 899px) {
   /* minmax(0, ...): a column must never grow to its content (the chart
@@ -1017,10 +1016,11 @@ figure svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; 
 
 /* ── Four seasons in the switch (plan §9.15) ──────────────────────────
    A fourth entry needs about 70 px: the views close up, and on a phone the
-   switch takes the wordmark's place and the theme button keeps its mark. */
+   switch takes the wordmark's place and the theme button keeps its mark.
+   Above 1040 px the header now gives way by measure (outfield.css). */
 .back, .top-tools { flex: none; }
 .views { gap: 14px; }
-@media (max-width: 1150px) and (min-width: 961px) {
+@media (max-width: 1040px) and (min-width: 961px) {
   .top-row { gap: 12px; }
   .views { gap: 9px; }
 }
@@ -1029,7 +1029,7 @@ figure svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; 
   .top-row { gap: 6px; }
   .top .seg button { padding: 0 7px; }
 }
-@media (max-width: 520px), (max-width: 1150px) and (min-width: 961px) {
+@media (max-width: 520px), (max-width: 1040px) and (min-width: 961px) {
   .top-tools .pill:last-child { width: 44px; padding: 0; justify-content: center; }
   .top-tools .mode-word { display: none; }
   .top-tools .pill .dot { width: 16px; height: 16px; border: 1.5px solid currentColor; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }

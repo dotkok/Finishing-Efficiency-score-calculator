@@ -9,7 +9,7 @@
  * page and the switch's "no data" mark show only while nothing is published.
  * Europe 2026/27 (plan §9.15): its competitions are a season of their own here.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Meta } from '../data.ts';
 import { starlight, updatedLabel } from '../data.ts';
 import type { Filters, LiveSeason, SbBoards } from '../model.ts';
@@ -39,6 +39,58 @@ const VIEWS: { id: View; label: string; tab: string }[] = [
 export const viewOff = (v: View, season: Filters['season'], empty = false) =>
   v !== 'about' && (((v === 'overview' || v === 'goals') && season !== '2026') || (season === '2015' && v === 'calculator') || (empty && v !== 'finishing'));
 
+/**
+ * The header fits what is in it at any width. Rather than guess at screen
+ * widths (four seasons, eight views and the wordmark outgrew every guess), it
+ * measures its own row and gives way one step at a time until nothing spills
+ * over the page's edge, marking .app with each step it took (outfield.css):
+ * closer spacing, the theme button's mark without its word (as on a phone),
+ * short season names, the seal without its word, and last the views and
+ * About in the bottom bar. Below 1041 px the stylesheet has put the views in
+ * the bottom bar already.
+ */
+const GIVE = ['data-tight', 'data-icon', 'data-short', 'data-seal', 'data-bar'] as const;
+function useFit(row: React.RefObject<HTMLElement | null>, again: unknown[]) {
+  useLayoutEffect(() => {
+    const el = row.current;
+    const app = el?.closest<HTMLElement>('.app');
+    if (!el || !app) return;
+    // the last thing in the row (the theme button) may not pass the page's edge,
+    // which is the row's padding in from its own: overflow alone misses that
+    const spills = () => {
+      const last = el.lastElementChild;
+      const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+      return el.scrollWidth > el.clientWidth || (!!last && last.getBoundingClientRect().right > edge + 0.5);
+    };
+    const fit = () => {
+      for (const a of GIVE) app.removeAttribute(a);
+      const took: string[] = [];
+      for (const a of GIVE) {
+        if (!spills()) break;
+        app.setAttribute(a, '');
+        took.push(a);
+      }
+      // a later step can make room enough to take back an earlier one: once
+      // the views are in the bottom bar the header is half empty
+      for (const a of took.slice(0, -1).reverse()) {
+        app.removeAttribute(a);
+        if (spills()) app.setAttribute(a, '');
+      }
+    };
+    fit();
+    // the width changes it, and so does the type arriving
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    let live = true;
+    document.fonts?.ready.then(() => { if (live) fit(); });
+    return () => {
+      live = false;
+      ro.disconnect();
+      for (const a of GIVE) app.removeAttribute(a);
+    };
+  }, again); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 export function Header({ view, filters, go, setSeason, mode, setMode, absent, lit, press, inside }: {
   view: View; filters: Filters; go: (v: View) => void; setSeason: (s: Filters['season']) => void;
   mode: Mode; setMode: (m: Mode) => void;
@@ -52,9 +104,12 @@ export function Header({ view, filters, go, setSeason, mode, setMode, absent, li
   const empty26 = !!absent['2026'];
   const emptyEu = !!absent['2026e'];
   const ink = mode === 'dark';
+  const row = useRef<HTMLDivElement>(null);
+  // what can change the row's width besides the screen: the theme's word, the seasons' marks
+  useFit(row, [ink, empty26, emptyEu]);
   return (
     <header className="top">
-      <div className="wrap top-row">
+      <div className="wrap top-row" ref={row}>
         <a className="back" href={CASE_STUDY} aria-label="Back to the case study on the portfolio" title="Back to the case study"><Dagger /></a>
         <a className="brand" href="#/" aria-label="Inchstone: overview" onClick={(e) => { e.preventDefault(); press(); if (view !== 'overview' || inside) go('overview'); else window.scrollTo(0, 0); }}>
           <Seal lit={lit} /><span className="wm">Inch<em>stone</em></span>
