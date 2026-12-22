@@ -8,8 +8,14 @@
  * someone chosen among the goals is followed there without leaving (`listed`).
  * It starts on every position at once (2026-12-16): four boards laid into
  * one, each player scored and placed among their own.
+ *
+ * Depth (2026-12-22, src/spatial): whoever is pointed at, on the board or in
+ * the chart, lifts in both and has a card. Pressing a row or a dot pins them
+ * to the shelf, where a second can join them; pressing again opens their page,
+ * which carries on from the card. The first one pinned is the one the address
+ * already names (`p` with `list`), so a link brings them back.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { LensId, OutData } from '../out.ts';
 import { ALL, lensOf, roleOf } from '../out.ts';
@@ -21,7 +27,11 @@ import { SpotContext } from '../charts/link.ts';
 import { NEED } from '../find.ts';
 import { FewBoard } from '../ui/FewBoard.tsx';
 import { OutBoard } from '../ui/OutBoard.tsx';
-import { say } from '../ui/primitives.tsx';
+import { peek } from '../ui/preview/peek.ts';
+import { Peek } from '../ui/preview/Peek.tsx';
+import { Shelf } from '../ui/preview/Shelf.tsx';
+import { say, useNarrow } from '../ui/primitives.tsx';
+import { pickUp } from '../spatial/core/carry.ts';
 import { readTier } from '../theme/quality.ts';
 
 /** Good without the ball and with it: the lower of the two ends. */
@@ -33,7 +43,16 @@ const ends = (r: Ranked) => {
   return Math.min(m([0, 1]), m([2, 3, 4]));
 };
 
-export function OutOverview({ out, board, few, retry, goals, role, by, setBy, selected, onOpen, onFollow, onClear, onPick, onProfile, search, spot, elsewhere, word, population, page }: {
+/** The card, the row, or whatever else is showing a player, and the parts of it that travel. */
+function partsOf(key: string) {
+  const k = CSS.escape(key);
+  const card = document.querySelector<HTMLElement>(`.shelf [data-who="${k}"]`) ?? document.querySelector<HTMLElement>(`.sp-pop [data-who="${k}"]`);
+  if (card) return { card, face: card.querySelector('.bust'), name: card.querySelector('.pc-name'), score: card.querySelector('.pc-score b') };
+  const row = [...document.querySelectorAll<HTMLElement>(`.ov-board [data-k="${k}"]`)].find((el) => el.offsetParent);
+  return row ? { card: row, name: row.querySelector('.name') } : null;
+}
+
+export function OutOverview({ out, board, few, retry, goals, role, by, setBy, selected, onOpen, onFollow, onClear, onCompare, onPick, onProfile, search, spot, elsewhere, word, population, page }: {
   out: OutData; board: readonly Ranked[];
   /** Those under 450 minutes, where the filter asks for them; null where it does not. */
   few: readonly Ranked[] | 'loading' | 'failed' | null; retry: () => void;
@@ -44,6 +63,8 @@ export function OutOverview({ out, board, few, retry, goals, role, by, setBy, se
   onOpen: (key: string, list?: string[]) => void;
   /** Choose someone and stay: they are lit on the board and in the charts. */
   onFollow: (key: string) => void; onClear: () => void;
+  /** Two players side by side, on a page of their own. */
+  onCompare: (a: string, b: string) => void;
   onPick: (pid: number) => void; onProfile: (pid: number) => void;
   search: string; spot: ReadonlySet<string> | null; elsewhere: { key: string; name: string; where: string; go: () => void }[]; word?: string; population: string;
   /** The page of whoever is open, in the board's place. */
@@ -64,6 +85,57 @@ export function OutOverview({ out, board, few, retry, goals, role, by, setBy, se
   const L = lensOf(by);
   const every = role === ALL;
   const list = (first: readonly string[]) => [...first, ...fewRows.map((r) => r.key)];
+  // ── pinned: the one the address names, and one beside them ──
+  const narrow = useNarrow();
+  const [second, setSecond] = useState<string | null>(null);
+  const q = second && second !== selected ? board.find((r) => r.key === second) ?? low?.find((r) => r.key === second) ?? null : null;
+  // a phone's list opens people outright: it has a card only for whoever was pressed in the chart
+  const [docked, setDocked] = useState(false);
+  // someone pressed in the chart can be hundreds of rows down: the list is not unrolled to reach them until their page has been open
+  const [far, setFar] = useState<string | null>(null);
+  const open = useCallback((k: string, order?: string[]) => {
+    const parts = partsOf(k);
+    if (parts) pickUp('player', parts);
+    peek.cancel();
+    setFar(null);
+    onOpen(k, order);
+  }, [onOpen]);
+  const press = (k: string, order?: string[]) => {
+    if (k === p?.key || k === q?.key) return open(k, order);
+    const card = document.querySelector<HTMLElement>(`.sp-pop [data-who="${CSS.escape(k)}"]`);
+    if (card) pickUp('pin', { card });
+    peek.cancel();
+    if (!order) setFar(k);
+    setDocked(!order);
+    // a third takes the second one's place: the first stays what everything is measured against
+    if (p) setSecond(k);
+    else onFollow(k);
+  };
+  const letGo = (k: string) => {
+    if (k === q?.key) return setSecond(null);
+    if (!q) return onClear();
+    setSecond(null);
+    onFollow(q.key);
+  };
+  const undo = useRef<() => boolean>(() => false);
+  undo.current = () => {
+    if (page || !p) return false;
+    letGo(q?.key ?? p.key);
+    return true;
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"]') || (document.activeElement as HTMLElement | null)?.closest('input, textarea, select, [role="combobox"]')) return;
+      // one step back at a time: the card, then the last one pinned
+      if (peek.open()) peek.cancel();
+      else if (!undo.current()) return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+  const manyOf = (r: Ranked) => roleOf(out, r.o!.role).many;
+  const shelf = p && !page && (!narrow || docked) && <Shelf a={p} b={q} manyOf={manyOf} by={by} docked={narrow} onOpen={(k) => open(k)} onDrop={letGo} onCompare={() => q && onCompare(p.key, q.key)} />;
   // a link straight to someone's page never draws the board until it is asked for
   const drawn = useRef(false);
   if (!page) drawn.current = true;
@@ -104,17 +176,21 @@ export function OutOverview({ out, board, few, retry, goals, role, by, setBy, se
                 ? 'Every position together. Finishing (FES) is the one score measured on everybody at once, whatever their position. The number on the left is still a player’s place in their own.'
                 : 'Every position together. Each player is scored against the others in their own position, where 5 is average, so a centre-back’s 7 and a forward’s 7 are equally far ahead. The number on the left is their place in that position, so there are four firsts.'}</p>
             )}
-            {(rows.length > 0 || !fewRows.length) && <OutBoard rows={rows} query={search} elsewhere={elsewhere} word={word} selected={selected} onSelect={(k, order) => onOpen(k, list(order))} by={by} setBy={setBy} />}
-            {fewRows.length > 0 && <FewBoard rows={fewRows} role={roleOf(out, role)} searching={!!spot || keeping} selected={selected} onSelect={(k) => onOpen(k)} by={by} />}
+            {(rows.length > 0 || !fewRows.length) && <OutBoard rows={rows} query={search} elsewhere={elsewhere} word={word} selected={selected} second={q?.key} reach={!!page || far !== selected} onSelect={(k, order) => open(k, list(order))} onPress={(k, order) => press(k, list(order))} by={by} setBy={setBy} />}
+            {fewRows.length > 0 && <FewBoard rows={fewRows} role={roleOf(out, role)} searching={!!spot || keeping} selected={selected} second={q?.key} onSelect={(k) => open(k)} onPress={(k) => press(k, [])} by={by} />}
+            {!narrow && shelf}
           </section>
           <aside className="ov-side" aria-label="The whole pitch">
             <div className="plate chart-plate">
               <h2 className="ctitle">The whole <em>pitch</em></h2>
-              <p className="cguide">A row for each score, a dot for each player{every && ', set against their own position'}{(p ?? leader) ? `; the line is ${(p ?? leader)!.name}` : ''}. Point at anyone to follow them through.{p && <> <button type="button" className="link" onClick={onClear}>Let go of {p.name}</button></>}</p>
-              <Measure>{(w) => <WholePitch w={w} board={board} a={p ?? leader ?? null} by={by} setBy={setBy} onSelect={(k) => onOpen(k)} keep={keep} setKeep={setKeep} />}</Measure>
+              <p className="cguide">A row for each score, a dot for each player{every && ', set against their own position'}{(p ?? leader) ? `; the line is ${(p ?? leader)!.name}` : ''}. {narrow ? 'Press a dot to pin whoever it is, and a second to see the two together.' : 'Point at anyone to follow them through, and press to pin them.'}{p && <> <button type="button" className="link" onClick={() => letGo(p.key)}>Let go of {p.name}</button></>}</p>
+              <Measure>{(w) => <WholePitch w={w} board={board} a={p ?? leader ?? null} b={q} by={by} setBy={setBy} onSelect={(k) => onOpen(k)} keep={keep} setKeep={setKeep} pins={{ press: (k) => press(k), held: !!p }} />}</Measure>
             </div>
           </aside>
         </div>
+
+        {narrow && shelf}
+        {!page && <Peek out={out} board={board} few={low} by={by} a={p} b={q} lead={leader ?? null} />}
 
         <div className="ov-goals">
           <ChartPlate id="goals" wide title={<>The goals behind the <em>goals</em></>} minH={520}

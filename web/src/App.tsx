@@ -476,7 +476,7 @@ export function App() {
         {!isAbout && none && <NoSeason season={f.season} setSeason={(season) => update({ filters: { season }, p: null })} />}
         {!isAbout && !none && !error && !shownBoard && (outMode || (view !== 'calculator' && !shotsLeague)) && <p className="empty">Loading the season…</p>}
         {outMode && out && oboard && view === 'overview' && (
-          <OutOverview out={out} board={oboard} few={wantFew ? fboard ?? (few === 'failed' ? 'failed' : 'loading') : null} retry={() => setFew(null)} goals={gboard ?? oboard} role={f.role} by={f.by} setBy={setBy} selected={s.p} onOpen={openPlayer} onFollow={(k) => update({ p: k, list: true })} onClear={() => update({ p: null, list: false })} onPick={pickPid} onProfile={profilePid}
+          <OutOverview out={out} board={oboard} few={wantFew ? fboard ?? (few === 'failed' ? 'failed' : 'loading') : null} retry={() => setFew(null)} goals={gboard ?? oboard} role={f.role} by={f.by} setBy={setBy} selected={s.p} onOpen={openPlayer} onFollow={(k) => update({ p: k, list: true })} onClear={() => update({ p: null, list: false })} onCompare={(a, b) => { update({ view: 'compare', a, b }, true); window.scrollTo(0, 0); }} onPick={pickPid} onProfile={profilePid}
             page={outPage} search={search} spot={spot} elsewhere={elsewhere} word={word} population={opop} />
         )}
         {outMode && out && oboard && view === 'charts' && f.by !== 'fin' && (

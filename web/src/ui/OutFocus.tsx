@@ -6,7 +6,7 @@
  * the goals they were in, which lived on other pages, are here as well.
  * On a phone the same things come one after another.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Shot } from '../data.ts';
 import type { Ranked } from '../model.ts';
 import type { LensId, OutData } from '../out.ts';
@@ -16,6 +16,7 @@ import { LookSwitch, useLook } from '../charts/Heat.tsx';
 import { Measure } from '../charts/kit.tsx';
 import { Season, useGames, useRun, WhichMatches } from '../charts/matches.tsx';
 import { MiniStrip } from '../charts/MiniStrip.tsx';
+import { isHeld, putDown } from '../spatial/core/carry.ts';
 import { Bust } from './Bust.tsx';
 import { ChanceMap } from './ChanceMap.tsx';
 import { CopyLink } from './Focus.tsx';
@@ -98,6 +99,23 @@ function Chances({ p, board, many, onSelect }: { p: Ranked; board: Board; many: 
   );
 }
 
+/** Opened from a card or a row (views/OutOverview.tsx), the page's heading starts from where they were on it. */
+function useCarried() {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !isHeld('player')) return;
+    el.dataset.carried = '';
+    // a frame on: the window has been put at the top by then, and nothing has been painted
+    const id = requestAnimationFrame(() => {
+      const find = (s: string) => el.querySelector(s);
+      if (!putDown('player', { card: find('.pf-who'), face: find('.pf-id .bust'), name: find('#pf-name'), score: find('.pf-id .big .num') }, { words: ['name', 'score'], surface: 'card' })) delete el.dataset.carried;
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return ref;
+}
+
 export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare, onFinishing, onGoals, onProfile }: {
   p: Ranked;
   /** Their own position in order of the score chosen; it leaves out whoever has none. */
@@ -107,6 +125,7 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
   onSelect: (key: string) => void; onCompare: (key: string) => void; onFinishing: (key: string) => void; onGoals: (key: string) => void; onProfile: (pid: number) => void;
 }) {
   const narrow = useNarrow();
+  const carried = useCarried();
   const o = p.o!;
   const role = out.roles[o.role];
   const games = useGames(o.pid);
@@ -145,7 +164,7 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
     </section>
   );
   return (
-    <article className="focus" aria-label={`${p.name}, player page`}>
+    <article ref={carried} className="focus" aria-label={`${p.name}, player page`}>
       <div className={`pf-top${near ? '' : ' alone'}`}>
         <header className="plate pad pf-who reveal" style={step()}>
           <div className="pf-id">

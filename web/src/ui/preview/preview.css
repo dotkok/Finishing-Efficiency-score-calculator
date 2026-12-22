@@ -1,0 +1,99 @@
+/* The board page's depth (views/OutOverview.tsx): the slip under a row, a
+ * player's card, the shelf, and what a score is made of. The chart's own is
+ * charts/whole.css; the cards' is src/spatial/styles/spatial.css. */
+
+/* ── The row pointed at ──────────────────────────────────────────────── */
+.outboard { position: relative; }
+.outboard .lb { position: relative; z-index: 1; }
+.lift {
+  position: absolute; z-index: 0; left: 0; right: 0; top: 0; height: 0; opacity: 0; border-radius: 4px; background: var(--paper); pointer-events: none;
+  box-shadow: 0 0 0 1px var(--line), 0 2px 3px rgba(21, 21, 21, 0.1), 0 10px 18px -8px rgba(21, 21, 21, 0.34);
+}
+.dark .lift { box-shadow: 0 0 0 1px var(--line), inset 0 1px 0 color-mix(in srgb, var(--ink) 24%, transparent), 0 10px 18px -6px #000; }
+.lb tbody tr.second { background: color-mix(in srgb, var(--ink) 7%, transparent); box-shadow: inset 3px 0 0 var(--ink); }
+
+/* ── A player's card ─────────────────────────────────────────────────── */
+.pc { --face: 64px; width: 316px; max-width: 100%; }
+.pc p { margin: 0; }
+.pc-top { display: flex; align-items: center; gap: 12px; transform-style: preserve-3d; }
+.pc-face { flex: none; transform-style: preserve-3d; }
+.pc .bust { width: var(--face); height: var(--face); overflow: visible; transform-style: preserve-3d; background: var(--paper-2); }
+.pc .bust-i { font-size: calc(var(--face) * 0.38); }
+/* the cut-out stands in front of its ring: head and shoulders over the top edge, the rest held inside the foot of it */
+.pc .bust img {
+  inset: auto auto 0 -11%; width: 122%; height: 122%; max-width: none; transform: translateZ(24px);
+  clip-path: inset(0 9% 0 9% round 0 0 calc(var(--face) / 2) calc(var(--face) / 2));
+}
+.pc-who { flex: 1; min-width: 0; }
+.pc-name { font-family: var(--font-display); font-size: 1.125rem; line-height: 1.15; color: var(--ink); overflow-wrap: anywhere; }
+.pc-club, .pc-place { font-size: 0.75rem; line-height: 1.4; color: var(--ink-soft); }
+.pc-club { margin-top: 3px !important; }
+.pc-place { color: var(--ink); }
+.pc-score { flex: none; text-align: right; }
+.pc-score b { display: block; font-family: var(--font-mono); font-size: 1.75rem; font-weight: 500; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--gold); }
+.pc-score span { font-size: 0.6875rem; color: var(--ink-soft); }
+.pc-low { display: flex; align-items: center; gap: 14px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); font-size: 0.8125rem; line-height: 1.4; color: var(--ink); }
+.pc-low p { display: grid; gap: 1px; min-width: 0; }
+.pc-gap { color: var(--ink-soft); }
+.pc-seven { position: relative; flex: none; display: flex; align-items: flex-end; gap: 3px; height: 36px; border-bottom: 1px solid var(--ink-faint); }
+.pc-seven::after { content: ''; position: absolute; left: -3px; right: -3px; bottom: 50%; border-top: 1px dashed var(--ink-faint); }
+.pc-seven i { position: relative; display: flex; align-items: flex-end; width: 8px; height: 100%; }
+.pc-seven b { width: 100%; background: var(--ink-faint); }
+.pc-seven .on b { background: var(--gold); }
+.pc-seven u { position: absolute; left: -1px; right: -1px; height: 2px; margin-bottom: -1px; background: var(--ink); }
+
+/* ── The shelf ───────────────────────────────────────────────────────── */
+.shelf {
+  position: sticky; z-index: 6; bottom: 10px; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper-2);
+  box-shadow: 0 -14px 26px -18px rgba(21, 21, 21, 0.4);
+}
+.dark .shelf { box-shadow: 0 -14px 26px -14px #000; }
+/* a row reached with a key, or come back to, stops clear of it */
+.ov-board:has(.shelf) [data-k] { scroll-margin-bottom: 170px; }
+.shelf ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.shelf li { min-width: 0; }
+.shelf .pc { --face: 52px; width: auto; height: 100%; cursor: pointer; }
+.shelf .sp-card { height: 100%; padding: 12px 14px 8px; }
+.shelf .pc.a .bust { border: 2px solid var(--gold); }
+.shelf .pc.b .bust { border: 2px solid var(--ink); }
+.shelf .pc.b .pc-score b { color: var(--ink); }
+.shelf .pc-name { font-size: 1rem; }
+.shelf .pc-score b { font-size: 1.5rem; }
+.pc-acts { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.pc-acts .link { min-height: 30px; font-size: 0.8125rem; }
+.pc-x { display: grid; place-items: center; width: 30px; height: 30px; margin-right: -8px; border: 0; border-radius: 50%; background: none; color: var(--ink-soft); cursor: pointer; }
+.pc-x:hover { color: var(--ink); background: var(--gold-soft); }
+.shelf-room { display: grid; place-items: center; padding: 12px 18px; border: 1px dashed var(--ctl, var(--ink-faint)); border-radius: 0.5rem; text-align: center; font-size: 0.8125rem; color: var(--ink-soft); }
+.shelf-vs { position: absolute; z-index: 2; left: 50%; top: 0; transform: translate(-50%, -50%); }
+/* clear of the tabs, wherever they show (outfield.css) */
+.app[data-bar] .shelf { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 1040px) { .shelf { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); } }
+/* a phone: over the tabs, a line each */
+.shelf.docked { position: fixed; z-index: 55; left: 10px; right: 10px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); margin: 0; padding: 8px; transform: translate3d(0, calc(-1 * var(--vv-gap, 0px)), 0); }
+.app:has(.shelf.docked) { padding-bottom: 150px; }
+.app:has(.shelf.docked.two) { padding-bottom: 210px; }
+.shelf.docked .shelf-vs { transform: translate(-50%, -84%); }
+.shelf.docked ul { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.shelf.docked .pc { --face: 38px; }
+.shelf.docked .sp-card { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; }
+.shelf.docked .pc-top { flex: 1; min-width: 0; gap: 10px; }
+.shelf.docked .pc-place { display: none; }
+.shelf.docked .pc-club { margin-top: 1px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf.docked .pc-score b { font-size: 1.25rem; }
+.shelf.docked .pc-acts { margin: 0; }
+.shelf.docked .pc-acts .link { display: none; }
+.shelf.docked .pc-x { width: 44px; height: 44px; margin: 0; }
+
+/* ── What a score is made of ─────────────────────────────────────────── */
+.mc { width: max-content; max-width: 100%; }
+.mc p { margin: 0; }
+.mc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+.mc-name { font-family: var(--font-display); font-size: 1.125rem; line-height: 1.2; }
+.mc-share { font-size: 0.75rem; color: var(--ink-soft); }
+.mc .mc-what { width: 0; min-width: 100%; margin-top: 4px; font-size: 0.8125rem; line-height: 1.45; color: var(--ink); }
+.mc-pile { margin-top: 10px; transform-style: preserve-3d; }
+.mc-cols { display: flex; justify-content: flex-end; gap: 10px; font-size: 0.6875rem; color: var(--ink-soft); }
+.mc .mc-key { width: 0; min-width: 100%; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 0.75rem; line-height: 1.45; color: var(--ink-soft); }
+
+/* ── Opened from a card: the page's heading is already on its way ────── */
+[data-carried] .pf-who.reveal, [data-carried] .pf-who .reveal { animation: none; opacity: 1; transform: none; }

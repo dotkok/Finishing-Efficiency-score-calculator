@@ -1,0 +1,75 @@
+# spatial
+
+Depth and motion for paper-and-ink pages: cards that stand off the page, one
+popup that travels, piles that show what something is made of, and the timing
+under all of it. It knows nothing about football, and needs no library.
+
+- `core/` is plain TypeScript: no React, no page structure assumed.
+- `components/` are thin React wrappers, written for React 18 and 19 alike.
+- `styles/spatial.css` is loaded by the components.
+
+## The rules it is built on
+
+1. **Depth on surfaces, never on values.** Cards, layers and focus have height.
+   Axes, dots, bars and lines stay flat, or they are read wrongly.
+2. **Light up at once, explain after a rest.** A highlight never waits for
+   `intent`; a card always does.
+3. **Everything can be cut off.** Start a new motion at any moment and it goes
+   on from what is on screen.
+4. **`calm()` decides.** `data-quality="reduced"` or `"still"` on `<html>`, or
+   the system's reduced-motion setting, and nothing travels.
+
+## The pieces
+
+| File | What it is for |
+| --- | --- |
+| `core/motion.ts` | `MS` and `EASE`, the shared timings. `play(el, from)` brings an element to rest from somewhere. `when(curve, far)` says when a pen gets that far along |
+| `core/spring.ts` | `follow(start, each)`: values that chase a target without overshooting |
+| `core/intent.ts` | `intent(same, show)`: whether the pointer means it. Rest, speed gate, quick handover |
+| `core/place.ts` | `place({ by, size, view })`: where a card goes |
+| `core/tilt.ts` | `tilt(el)`: writes `--rx`, `--ry` and `--near` from the pointer |
+| `core/flip.ts` | `flip(root)`: `read()` before a list changes order, `play()` after |
+| `core/carry.ts` | `pickUp(id, parts)` on the way out, `putDown(id, parts)` on the way in |
+| `core/solid.ts` | Where the corner of a turned box lands, for flat words beside it |
+| `components/DepthCard.tsx` | A layered card. `leans` makes it follow the pointer |
+| `components/Popup.tsx` | The card that comes, travels and goes. Set `spot` |
+| `components/LayerStack.tsx` | Slabs: thickness is weight, fill is amount |
+
+## Using it
+
+A card with things at different heights:
+
+```tsx
+<DepthCard leans>
+  <img className="sp-z" style={z(34)} … />
+  <h3 className="sp-z" style={z(20)}>Name</h3>
+</DepthCard>
+```
+
+A popup that waits for the pointer to mean it:
+
+```tsx
+const hover = useMemo(() => intent<Thing>((a, b) => a.id === b.id, setOpen), []);
+<li onPointerMove={(e) => hover.over(thing, e.clientX, e.clientY)} onPointerLeave={hover.out} />
+<Popup spot={open && { by: boxOf(rowOf(open).getBoundingClientRect()) }}><DepthCard>…</DepthCard></Popup>
+```
+
+One surface turning into the next:
+
+```ts
+pickUp('player', { photo, name, card });          // just before the old one goes
+putDown('player', { photo, name, card }, { words: ['name'], surface: 'card' }); // once the new one is there
+```
+
+## Sharing it with the portfolio site
+
+The site is another repository, so it takes a copy, as this app takes the
+site's colours. From `web/`:
+
+```
+node scripts/spatial-share.mjs --check   # does the site's copy match this one?
+node scripts/spatial-share.mjs --write   # copy it into site/lib/spatial
+```
+
+This folder is the original. Change it here, then share it again. Nothing in it
+may import from outside it; `tests/spatial.test.ts` fails if something does.
