@@ -116,7 +116,7 @@ export function App() {
   // of blocked main thread (Lighthouse, 2026-12-07). The subset is 2025/26's.
   const coveredBySubset = f.season === '2025' && f.pos === 'F' && f.floor >= 20;
   const needFull = live && !none && !outMode && (!isAbout || about)
-    && (!coveredBySubset || view === 'calculator' || view === 'charts' || view === 'shots' || (view === 'finishing' && !!s.p));
+    && (!coveredBySubset || view === 'calculator' || view === 'charts' || view === 'shots' || (view === 'finishing' && !!s.p) || (view === 'leagues' && !!s.club));
   useEffect(() => {
     // a transition: React renders the board in small slices instead of one
     // long task (Lighthouse measured a 731 ms block on a mid-range phone)

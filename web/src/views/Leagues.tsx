@@ -2,8 +2,9 @@
  * The leagues (Round R as five columns; 2026-12-22 a page of their own). It
  * opens on all of them side by side, and one league opens in depth: how it
  * plays beside the others or one rival, its clubs, their form, its best
- * players and how its goals come. The league, the rival and the club are in
- * the address (state.ts: in, vs, club).
+ * players and how its goals come. A club's name opens a page of its own
+ * (leagues/ClubPage.tsx). The league, the rival and the club are in the
+ * address (state.ts: in, vs, club).
  *
  * The figures are worked out here from what the app has loaded
  * (leagues/figures.ts), so they are as fresh as the daily job. A season that
@@ -11,6 +12,7 @@
  */
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { loadZones } from '../data.ts';
+import type { PlayerRow } from '../engine/fes.ts';
 import type { Ranked, SeasonId, ZoneDoc } from '../model.ts';
 import { leaguesOf, theLeague, unitOf } from '../model.ts';
 import type { Few, LensId, OutData } from '../out.ts';
@@ -19,9 +21,10 @@ import { fmt, Segmented } from '../ui/primitives.tsx';
 import { ChartPlate, median } from '../charts/kit.tsx';
 import type { Measure as Chart } from '../charts/measures.ts';
 import type { GoalFigures, StyleMeasure } from './leagues/figures.ts';
-import { at, clubCounts, clubsOf, enoughFor, evenShare, goalFigures, handsOf, knownFor, spreadOf, standing, strengths, styleOf, theBest } from './leagues/figures.ts';
+import { at, clubCounts, clubsOf, enoughFor, evenShare, goalFigures, handsOf, knownFor, movedClub, spreadOf, standing, strengths, styleOf, theBest } from './leagues/figures.ts';
 import { Best } from './leagues/Best.tsx';
-import { Clubs } from './leagues/Clubs.tsx';
+import { ClubPage, ClubShort } from './leagues/ClubPage.tsx';
+import { Clubs, columns } from './leagues/Clubs.tsx';
 import type { Column, M } from './leagues/Columns.tsx';
 import { Columns } from './leagues/Columns.tsx';
 import { Even, signed2 } from './leagues/Even.tsx';
@@ -58,6 +61,10 @@ const measureOf = (id: string): StyleMeasure => {
   const f = TWO.includes(id) ? (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—') : id === 'pax' ? signed2 : m.f;
   return { id, label: m.short.replace(' + ', ' and '), f, get: (o) => m.get({ o } as Ranked), ends: SHARE.includes(id) ? ['highest', 'lowest'] : undefined };
 };
+/** What clubs are matched on: the numbers under the overall score, and how far up the pitch the players are. */
+const ALIKE: StyleMeasure[] = [...STYLE.all.map(measureOf), { id: 'ax', label: 'Height up the pitch', f: (v) => `${Math.round(v)}`, get: (o) => o.c.ax ?? null, ends: ['highest', 'lowest'] }];
+/** Kept, so a chart is not worked out again for a list made anew. */
+const NUMBERS = Object.fromEntries((['all', 'ball', 'duel', 'pass', 'crea', 'drib', 'chan', 'fin'] as LensId[]).map((k) => [k, STYLE[k === 'fin' ? 'all' : k].map(measureOf)])) as Record<LensId, StyleMeasure[]>;
 const SCORES: StyleMeasure[] = SKILLS.map((l) => ({ id: l.id, label: l.name, f: (v) => (Number.isFinite(v) ? v.toFixed(1) : '—'), get: (o) => o.s[l.i], ends: ['highest', 'lowest'] }));
 
 export function Leagues({ board, out, pool, scored, role, by, season, population, metric, setMetric, onOpen, onLeague, onClub, onShots, own, unitNote, league, vs, club, set }: {
@@ -66,7 +73,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   /** 2026/27's scores; null in every other season. */
   out: OutData | null;
   /** Everyone in the season, listed here or not, where they are loaded: how many clubs there are does not hang on the filters. */
-  pool: readonly { Squad: string; League: string }[] | null;
+  pool: readonly PlayerRow[] | null;
   /** The page is about Inchstone's scores, not finishing alone. */
   scored: boolean;
   role: number;
@@ -92,6 +99,8 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   const [n, setN] = useState<'10' | '25' | '50' | null>(null);
   const [follow, setFollow] = useState<string | null>(null);
   const [rows, setRows] = useState<'numbers' | 'scores'>('numbers');
+  /** The club followed through the season, on its league's page. */
+  const [line, setLine] = useState<string | null>(null);
   const everyone = scored && role === ALL;
   const metrics: M[] = own ? own.map((q) => ({ id: q.id, label: q.short, get: q.get, f: q.f })) : board.some((r) => r.totals) ? LIVE : BOARD;
   const m = metrics.find((x) => x.id === metric) ?? metrics[0];
@@ -110,7 +119,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   const even = useMemo(() => evenShare(best.length, counts), [best, counts]);
   const clubs = useMemo(() => clubsOf(board, new Set(best.map((r) => r.key)), enoughFor(everyone)), [board, best, everyone]);
   const strong = useMemo(() => (out ? strengths(out.rows) : null), [out]);
-  const style = useMemo(() => (scored && clubs.filter((c) => !c.thin).length >= leagues.length * 5 ? styleOf(clubs, rows === 'scores' ? SCORES : STYLE[by === 'fin' ? 'all' : by].map(measureOf), leagues) : []), [scored, clubs, rows, by, leagues]);
+  const style = useMemo(() => (scored && clubs.filter((c) => !c.thin).length >= leagues.length * 5 ? styleOf(clubs, rows === 'scores' ? SCORES : NUMBERS[by], leagues) : []), [scored, clubs, rows, by, leagues]);
   const [zones, setZones] = useState<{ season: SeasonId; doc: ZoneDoc | null } | null>(null);
   useEffect(() => {
     let on = true;
@@ -134,7 +143,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     if (seg && on) seg.scrollLeft = on.offsetLeft - seg.offsetLeft - (seg.clientWidth - on.offsetWidth) / 2;
   }, [lg]);
   const open = (l: string) => { set({ in: l, club: null, vs: null }, true); window.scrollTo(0, 0); };
-  const openClub = (l: string, c: string) => { if (l === lg) set({ club: c }); else { set({ in: l, club: c, vs: null }, true); window.scrollTo(0, 0); } };
+  const openClub = (l: string, c: string) => { set({ in: l, club: c, ...(l === lg ? {} : { vs: null }) }, true); window.scrollTo(0, 0); };
 
   const overall = useMemo(() => median(board.map(m.get)), [board, m]);
   const cols: Column[] = useMemo(() => {
@@ -179,6 +188,20 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     </div>
   );
   const known = (l: string) => knownFor(style, l, 2);
+  const names = useMemo(() => (lg ? [...new Set((out ? out.rows : pool ? pool.map((r) => ({ league: r.League, squad: r.Squad })) : board).filter((r) => r.league === lg && !movedClub(r.squad)).map((r) => r.squad))].sort((a, b) => a.localeCompare(b)) : []), [lg, out, pool, board]);
+  if (lg && club && names.includes(club)) {
+    const go = { onOpen, openClub, onClub: (c: string) => onClub(lg, c), back: () => { set({ club: null }, true); window.scrollTo(0, 0); } };
+    const mine = clubs.filter((c) => c.league === lg);
+    return (
+      <div className="leagues lx">
+        {tabs}
+        {out && strong
+          ? <ClubPage key={`${lg}|${club}`} out={out} name={club} league={lg} names={names} by={by} strong={strong} counts={counts} numbers={NUMBERS[by]} scores={SCORES} all={ALIKE} go={go} />
+          : <ClubShort name={club} league={lg} names={names} clubs={mine} pool={pool} nBest={best.length} population={population} unit={unit} go={go}
+            lines={columns(mine, null, false, best.length).filter((c) => c.id !== 'best').map((c) => ({ id: c.id, label: c.id === 'all' ? 'Finishing' : c.id === 'gmx' ? 'Goals − xG' : c.id === 'conv' ? 'Conversion' : c.id === 'xg' ? 'Expected goals' : c.head, get: c.get, f: c.f }))} />}
+      </div>
+    );
+  }
   if (!board.length) return <p className="empty">Nobody is on these filters. Lower the minutes or the shots to see the {unit}s.</p>;
   const noStyle = scored && !style.length && <p className="hint">How the leagues play is not drawn on these filters: too few clubs have {enoughFor(everyone)} players on the list.</p>;
 
@@ -188,9 +211,9 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     const g = goals.get(lg);
     const k = knownFor(style, lg, 3);
     const has = best.filter((r) => r.league === lg).length;
-    // the club on show: the one asked for, or the league's highest, in the table and in the season alike
+    // the one followed through the season: the league's highest, until another is chosen
     const placed = [...mine].sort((x, y) => Number(x.thin) - Number(y.thin) || y.all - x.all);
-    const shown = mine.some((c) => c.name === club) ? club : placed[0]?.name ?? null;
+    const shown = mine.some((c) => c.name === line) ? line : placed[0]?.name ?? null;
     const strip: { l: string; v: string; sub: string }[] = [
       { l: `Of the best ${best.length}`, v: String(has), sub: `an even share is ${Math.round(even.get(lg) ?? 0)}` },
       { l: 'Middle score', v: dp(mid.mid), sub: `its top tenth start at ${dp(mid.top)}` },
@@ -224,19 +247,18 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
           )}
           {noStyle}
           <ChartPlate id="lx-clubs" wide title={<>Club by <em>club</em></>} minH={560}
-            guide={scored ? 'A club’s players averaged by their minutes. The more colour, the further above the league’s usual club. Press a heading to sort, a club to open it.'
-              : `Only the players on this list (${population.toLowerCase()}), so a club’s other scorers are not counted. Press a heading to sort, a club to open it.`}
+            guide={scored ? 'A club’s players averaged by their minutes. The more colour, the further above the league’s usual club. Press a club to open its own page, a heading to sort.'
+              : `Only the players on this list (${population.toLowerCase()}), so a club’s other scorers are not counted. Press a club to open its own page, a heading to sort.`}
             note={`${mine.some((c) => c.thin) ? `Clubs in grey have fewer than ${enoughFor(everyone)} players here, too few to place. ` : ''}A player who changed clubs inside the ${unit} counts for it, and for neither club.`}>
-            {() => <Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} by={scored ? by : null} nBest={best.length} unit={unit}
-              club={shown} setClub={(c) => set({ club: c })} onOpen={onOpen} onClub={(c) => onClub(lg, c)} />}
+            {() => <Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} by={scored ? by : null} nBest={best.length} openClub={(c) => openClub(lg, c)} />}
           </ChartPlate>
           {scored && out && (
             <ChartPlate id="lx-form" wide title={<>Through the <em>season</em></>} minH={400}
               guide={`Each club’s ${by === 'all' ? 'match score' : `${what} score`}, averaged over its last five matches. 5 is an ordinary match.`}
-              tools={<label className="lx-vs"><span className="f-label">Club</span><select className="input" value={shown ?? ''} onChange={(e) => set({ club: e.target.value })}>
+              tools={<label className="lx-vs"><span className="f-label">Club</span><select className="input" value={shown ?? ''} onChange={(e) => setLine(e.target.value)}>
                 {clubNames(out, lg).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
-              note="Up and down compare a club’s last five matches with its first five. Five is a small sample and the opponents differ, so take it as form, not as proof. Every position counts here, and finishing does not: one match says too little about it.">
-              {(w) => <Form out={out} league={lg} by={by} club={shown} setClub={(c) => set({ club: c })} w={w} />}
+              note="Up and down compare a club’s last five matches with its first five. Five is a small sample and the opponents differ, so take it as form, not as proof: a club’s own page sets each match beside its opponent. Every position counts here, and finishing does not: one match says too little about it.">
+              {(w) => <Form out={out} league={lg} by={by} club={shown} setClub={setLine} w={w} />}
             </ChartPlate>
           )}
           <section aria-labelledby="lx-best-h">

@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { Ranked, ZoneDoc } from '../src/model.ts';
 import type { Game, OutRow } from '../src/out.ts';
 import { at, byMinutes, clubCounts, clubsOf, evenShare, formOf, goalFigures, handsOf, knownFor, moveOf, placeIn, realGap, standing, strengths, styleOf, theBest } from '../src/views/leagues/figures.ts';
+import type { ClubGame } from '../src/views/leagues/figures.ts';
+import { alikeTo, apart, effectOf, inCommon, leanOf, matchesOf, vectorsOf } from '../src/views/leagues/club.ts';
 
 const o = (name: string, squad: string, league: string, min: number, s0: number | null, c: Record<string, number> = {}): OutRow =>
   ({ key: `${name}|${squad}|${league}`, pid: 0, name, squad, league, role: 0, tag: '', also: [], guess: false, s: [s0, 5, 5, 5, 5, 5, null], p: [], c: { min, ...c } });
@@ -112,4 +114,55 @@ test('today: every goal the moves count is a goal the shots count', { skip: !her
   const doc = read('zones.json') as ZoneDoc;
   // the two files can be a few days apart, and a player who changed leagues takes their goals along
   for (const lg of doc.leagues) assert.ok(Math.abs(hands.get(lg)!.goals - doc.agg[lg].nonPenalty[1]) <= 0.05 * doc.agg[lg].nonPenalty[1], lg);
+});
+
+// ── one club ────────────────────────────────────────────────────────────
+
+const day = (i: number, opp: string, home: boolean, v: number): ClubGame => ({ day: `09-${10 + i}`, date: i, opp, home, v, run: NaN });
+
+test('what a match is worth comes back out of matches made with it, whoever plays them', () => {
+  const strong = new Map([['S', 1], ['M', 0], ['W', -1]]);
+  const play = (own: number, list: [string, boolean][]) => ({ strong, games: list.map(([opp, home], i) => day(i, opp, home, own - 0.8 * strong.get(opp)! + 0.4 * Number(home))) });
+  // the better club has the easier fixtures: that must not pass for the fixtures' doing
+  const a = play(7, [['W', true], ['W', false], ['M', true], ['M', false]]);
+  const b = play(4, [['S', true], ['S', false], ['M', true], ['W', true]]);
+  const e = effectOf([a, b]);
+  assert.ok(Math.abs(e.opp + 0.8) < 1e-9 && Math.abs(e.home - 0.4) < 1e-9 && Math.abs(e.r2 - 1) < 1e-9 && e.n === 8);
+  const m = matchesOf(b, e);
+  // these clubs only ever did the usual, so every match sits on it
+  assert.ok(m.every((g) => Math.abs(g.usual - g.v) < 1e-9));
+  assert.deepEqual(m.map((g) => g.at), [1, 1, 2, 3]);
+  // an opponent nobody knows moves nothing but the venue
+  assert.equal(matchesOf({ strong, games: [day(0, '?', true, 5)] }, e)[0].usual, 5);
+  assert.deepEqual(effectOf([]), { opp: 0, home: 0, n: 0, r2: 0 });
+});
+
+test('a share is of the club’s total, and nobody with nothing is in it', () => {
+  const l = leanOf([{ key: 'a', name: 'a', v: 1 }, { key: 'b', name: 'b', v: 3 }, { key: 'c', name: 'c', v: 0 }, { key: 'd', name: 'd', v: NaN }]);
+  assert.deepEqual(l.parts.map((p) => [p.key, p.share]), [['b', 0.75], ['a', 0.25]]);
+  assert.equal(l.top, 0.75);
+  assert.equal(leanOf(l.parts, 2).top, 1);
+  assert.ok(Number.isNaN(leanOf([]).top));
+});
+
+test('the club most alike is the one with the nearest style, in any league', () => {
+  const m = ['p', 'q'].map((id) => ({ id, label: id, f: String, get: (x: OutRow) => x.c[id] }));
+  const club = (n: string, lg: string, p: number, q: number) => o(`x${n}`, n, lg, 900, 5, { p, q });
+  const rows = [club('A', 'X', 10, 1), club('B', 'X', 2, 9), club('C', 'Y', 9.5, 1.2), club('D', 'Y', 3, 8)];
+  const clubs = clubsOf(rows.map((x, i) => r(x, i + 1)), new Set(), 1);
+  const v = vectorsOf(clubs, m);
+  const near = alikeTo(v, 'X|A');
+  assert.deepEqual(near.map((x) => x.key), ['Y|C', 'Y|D', 'X|B']);
+  assert.equal(near[0].closer, 0);
+  assert.deepEqual(inCommon(v.get('X|A')!, v.get('Y|C')!), [{ i: 1, high: false }, { i: 0, high: true }]);
+  assert.deepEqual(inCommon(v.get('X|A')!, v.get('X|B')!), []);
+  // a club with too few players has no style to be alike in
+  assert.equal(vectorsOf(clubsOf(rows.map((x, i) => r(x, i + 1)), new Set(), 2), m).size, 0);
+});
+
+test('discs end up apart and on the pitch, and those with room stay put', () => {
+  const d = apart([{ x: 50, y: 50, r: 10 }, { x: 50, y: 50, r: 10 }, { x: 58, y: 52, r: 10 }, { x: 150, y: 50, r: 10 }, { x: 2, y: 2, r: 10 }], 200, 100);
+  for (let i = 0; i < d.length; i++) for (let j = i + 1; j < d.length; j++) assert.ok(Math.hypot(d[i].x - d[j].x, d[i].y - d[j].y) > 21.9);
+  assert.deepEqual(d[3], { x: 150, y: 50, r: 10 });
+  assert.ok(d.every((q) => q.x >= 10 && q.x <= 190 && q.y >= 10 && q.y <= 90));
 });
