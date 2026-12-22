@@ -13,7 +13,11 @@ import { ALONG, follow } from '../spatial/core/spring.ts';
 
 /** A place on the line: which score, where, and the number. */
 export interface Stop { i: number; x: number; y: number; v: number }
-const path = (s: readonly Stop[], xs?: readonly number[]) => s.map((p, k) => `${k ? 'L' : 'M'}${(xs ? xs[k] : p.x).toFixed(1)} ${p.y.toFixed(1)}`).join('');
+/** The line through them: where they belong, or wherever `at` has them just now (every x, then every y). */
+const path = (s: readonly Stop[], at?: readonly number[]) => s.map((p, k) => `${k ? 'L' : 'M'}${(at ? at[k] : p.x).toFixed(1)} ${(at ? at[s.length + k] : p.y).toFixed(1)}`).join('');
+const places = (s: readonly Stop[]) => [...s.map((p) => p.x), ...s.map((p) => p.y)];
+/** How eagerly rows open and close (WholePitch.tsx): slower than a line going from player to player, which goes along with the pointer. */
+export const OPENS = 20;
 
 export function Thread({ who, stops, tone, draws = true, back, under, on, words }: {
   who: string; stops: readonly Stop[];
@@ -34,6 +38,8 @@ export function Thread({ who, stops, tone, draws = true, back, under, on, words 
   const g = useRef<SVGGElement>(null);
   const was = useRef<{ who: string; stops: readonly Stop[] } | null>(null);
   const to = useRef<Follower | null>(null);
+  const low = useRef(0);
+  low.current = words?.dy ?? 0;
   const d = path(stops);
   // how far along the line each mark is, which is when the pen gets there
   const far = useMemo(() => {
@@ -46,23 +52,29 @@ export function Thread({ who, stops, tone, draws = true, back, under, on, words 
     const before = was.current;
     was.current = { who, stops };
     if (!el) return;
-    const set = (xs: readonly number[]) => {
-      const p = path(was.current!.stops, xs);
+    const set = (at: readonly number[]) => {
+      const n = at.length / 2;
+      const p = path(was.current!.stops, at);
       el.querySelectorAll('path').forEach((q) => q.setAttribute('d', p));
-      el.querySelectorAll<SVGCircleElement>('circle').forEach((c) => c.setAttribute('cx', xs[Number(c.dataset.k)].toFixed(1)));
+      el.querySelectorAll<SVGCircleElement>('circle').forEach((c) => {
+        c.setAttribute('cx', at[Number(c.dataset.k)].toFixed(1));
+        c.setAttribute('cy', at[n + Number(c.dataset.k)].toFixed(1));
+      });
+      el.querySelectorAll<SVGTextElement>('text').forEach((t) => t.setAttribute('y', (at[n + Number(t.dataset.k)] + low.current).toFixed(1)));
     };
     if (before) {
       // the same player, asked for again or in a chart that changed size: carry on, or be there
-      if (before.who === who) return void to.current?.to(stops.map((s) => s.x), path(before.stops) !== d);
-      // the same rows: the line goes from one player to the other
-      const same = before.stops.length === stops.length && before.stops.every((s, k) => s.i === stops[k].i && s.y === stops[k].y);
+      const same = before.stops.length === stops.length && before.stops.every((s, k) => s.i === stops[k].i);
+      const opens = same && before.stops.some((s, k) => s.y !== stops[k].y);
+      if (before.who === who && !(opens && before.stops.every((s, k) => s.x === stops[k].x))) return void to.current?.to(places(stops), path(before.stops) !== d);
+      // the same scores: the line goes from one player to the other, or with its rows as one of them opens
       if (same && moves()) {
-        const at = to.current?.now() ?? before.stops.map((s) => s.x);
+        const at = to.current?.now() ?? places(before.stops);
         to.current?.stop();
         el.getAnimations({ subtree: true }).forEach((a) => a.finish());
         set(at);
-        to.current = follow(at, set, { pace: ALONG });
-        to.current.to(stops.map((s) => s.x));
+        to.current = follow(at, set, { pace: opens ? OPENS : ALONG });
+        to.current.to(places(stops));
         return;
       }
       to.current?.stop();
