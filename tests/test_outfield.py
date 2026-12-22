@@ -332,6 +332,18 @@ def test_everyone_in_a_move_has_it():
     assert each[3] == [early, late], "oldest first"
 
 
+def test_the_score_as_each_goal_went_in():
+    goal = lambda m, home, who, h, a, kind="regular", **q: dict(type="goal", goal_type=kind, minute=m, is_home=home, player_id=who, home_score=h, away_score=a, **q)   # noqa: E731
+    match = {"event_date": "2026-11-01T15:00:00Z", "home_team": "Home", "away_team": "Away"}
+    s = SimpleNamespace(teams={1: "Home", 2: "Away"}, events={5: ("x", match), 6: ("x", match)}, inc={6: [], 5: [
+        goal(90, False, 7, 2, 2, "penalty", added_time=9), goal(60, False, 8, 2, 1, assist="A. Pass"),
+        {"type": "card"}, goal(30, True, 9, 2, 0), goal(8, True, 519, 1, 0, "ownGoal")]})
+    head, *rows = outfield.scorelines(s)
+    assert head == {"clubs": ["Away", "Home"]}
+    # in the order they went in; the own goal is in the score and is nobody's
+    assert rows == [["2026-11-01", 1, 0, [[30, 0, 1, 9, 2, 0, 0], [60, 0, 0, 8, 2, 1, "A. Pass"], [90, 9, 0, 7, 2, 2, 0]]]]
+
+
 def test_about_plays_one_move_a_team():
     long, longer = _move(1, 2, 3, 4, 5, a=4), _move(1, 2, 3, 6, 4, 5, a=4)
     none = [_move(1, 2, 3, 4, 5), _move(3, 4, 5, a=4), _move(1, 4, 1, 4, 5, a=4)]    # no assist; too short; too few left off
