@@ -283,6 +283,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
         <dl className="strip lx-strip">{strip.map((s) => <div key={s.l}><dt className="kicker">{s.l}</dt><dd className="num">{s.v}<span className="dsub">{s.sub}</span></dd></div>)}</dl>
         <div className="lx-stack">
           {tabled && <TablePlate key={lg} league={lg} clubs={counts.get(lg) ?? 20} ends={ends} failed={met === 'failed'} again={again} openClub={(c) => openClub(lg, c)} />}
+          {season !== '2026' && <p className="hint lx-untabled"><b>No league table here.</b> Only 2026/27 has one: Europe and the older seasons have no match results in this data. From a club’s page, another {unit} opens on the club whose players have the best finishing scores.</p>}
           {style.length > 0 && (
             <ChartPlate id="lx-style" wide title={<>How it <em>plays</em></>} minH={620} tools={styleTools}
               guide={`${lg} in gold${beside ? `, ${beside} in ink` : ''}. Press a mark to put that league beside it.`}>

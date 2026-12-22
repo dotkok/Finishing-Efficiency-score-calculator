@@ -2,8 +2,8 @@
  * A heatmap as a hill standing on the pitch (Hill.tsx draws it): the same sums,
  * spread and colours as the flat map (charts/heat.ts, ramp.ts), so the two
  * always agree. It is cut into terraces, each a shade hotter and a step higher.
- * The colour says how much; the height only says it again. Terraces and steps
- * are the club pages' (views/leagues/relief.ts).
+ * The colour says how much; the height only says it again. The club pages
+ * stand their players on it (views/leagues/Team.tsx).
  */
 import { contours } from 'd3';
 import type { Spot } from '../heat.ts';
@@ -11,7 +11,7 @@ import { hills, PITCH, pile, planOf } from '../heat.ts';
 import type { Ground } from './ground.ts';
 
 /** The pitch and no further, so a hill beside a line is cut off by it. A coarse grid: it is worked out again in every frame it moves. */
-const PLAN = planOf(0, PITCH.long, 0, PITCH.wide, 1.75);
+export const PLAN = planOf(0, PITCH.long, 0, PITCH.wide, 1.75);
 /** Where each terrace starts, as a share of the hottest spot. */
 export const STEPS = [0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.81, 0.91];
 /** How high the hottest spot stands, in metres. */

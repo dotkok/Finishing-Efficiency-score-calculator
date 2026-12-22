@@ -13,6 +13,7 @@ import { Popup } from '../../spatial/components/Popup.tsx';
 import { intent } from '../../spatial/core/intent.ts';
 import type { Box } from '../../spatial/core/place.ts';
 import { boxOf } from '../../spatial/core/place.ts';
+import { view } from '../../ui/preview/view.ts';
 
 interface Now<T> {
   id: string; item: T;
@@ -20,12 +21,6 @@ interface Now<T> {
   el: Element; at?: { x: number; y: number };
   /** Asked with a key: it stays with the mark when the page scrolls. */
   keyed?: boolean;
-}
-/** The window under whatever is stuck to its top, and over the tabs at its foot. */
-function view(): Box {
-  const top = Math.max(0, document.querySelector('.filters')?.getBoundingClientRect().bottom ?? 0);
-  const h = window.innerHeight - (document.querySelector<HTMLElement>('.tabbar')?.offsetHeight ?? 0);
-  return { x: 0, y: top < h / 2 ? top : 0, w: document.documentElement.clientWidth, h: h - (top < h / 2 ? top : 0) };
 }
 /** A mark's place on screen; one that is only a point (a player on the pitch) is as big as what stands on it. */
 function boxAt(el: Element): Box {

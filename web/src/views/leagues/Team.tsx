@@ -1,6 +1,6 @@
 /**
  * A club's players where they play, on a pitch that lies on the page
- * (ground.ts): each stands on a coin, as wide as their minutes and as gold as
+ * (charts/stand): each stands on a coin, as wide as their minutes and as gold as
  * their score. A season is their average places; one match is where each of
  * them played that day. Pointing at a player raises their season's heatmap
  * under them (relief.ts), or lays out each match of theirs as a dot, so an
@@ -9,17 +9,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import { easeHot, setHot, useHot } from '../../charts/link.ts';
+import type { Place } from '../../charts/stand/ground.ts';
+import { edge, face, goal, ground, lines, strips } from '../../charts/stand/ground.ts';
+import { inkAt } from '../../charts/stand/Hill.tsx';
+import { between, drawn, heightAt, STEPS, terraces, TOP } from '../../charts/stand/hill.ts';
+import type { Seat } from '../../charts/stand/seat.tsx';
 import { moves } from '../../spatial/core/calm.ts';
 import type { Box } from '../../spatial/core/place.ts';
 import { Bust } from '../../ui/Bust.tsx';
+import { names, part } from './apart.ts';
 import type { Glide } from './glide.ts';
 import { glide } from './glide.ts';
-import type { Place } from './ground.ts';
-import { edge, face, goal, ground, lines, names, part, strips } from './ground.ts';
-import { inkAt } from './heatink.ts';
 import { usePoint, walk } from './point.tsx';
 import type { Were } from './relief.ts';
-import { between, drawn, heatOf, heightAt, hottest, STEPS, terraces, TOP } from './relief.ts';
+import { heatOf, hottest } from './relief.ts';
 
 /** What a pitch has room to say: the family name, with what belongs to it. */
 export const last = (name: string) => { const p = name.split(' '); return p.length > 1 ? p.slice(1).join(' ') : name; };
@@ -45,7 +48,6 @@ export function stand(rows: readonly Stood[], { w, tall, rest, room, R, full }: 
 }
 
 export interface Stood { key: string; pid: number; name: string; at: Place; mins: number; /** 0 to 100, from goldOf. */ gold: number; /** For whoever cannot see it. */ say: string }
-export type Seat = 'stand' | 'above';
 const oval = (x: number, y: number, r: number, ry: number) => `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r} ${ry.toFixed(1)} 0 1 0 ${2 * r} 0a${r} ${ry.toFixed(1)} 0 1 0 ${-2 * r} 0Z`;
 
 /** Under the near line, level with whoever it is about: a card there covers nobody. */
@@ -214,7 +216,7 @@ export function Team({ w, rows, full, seat, trail, laid, ink, mean, onOpen, name
   const near = [...spots.put].sort((a, b) => b.row.mins - a.row.mins);
   return (
     <div className={`lx-team ${seat}${lit ? ' lit' : ''}${want ? ' warm' : ''}`} ref={p.box} style={{ height: spots.H }} {...grab}>
-      <svg ref={svg} width={w} height={spots.H} aria-hidden="true">
+      <svg ref={svg} className="stand" width={w} height={spots.H} aria-hidden="true">
         <path className="edge" /><path className="face" /><path className="mown" /><path className="lines" /><path className="mean" />
         <path className="net far" /><path className="frame far" />
         <g className="hill">{STEPS.flatMap((s, i) => {

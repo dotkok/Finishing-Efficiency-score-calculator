@@ -3,9 +3,14 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Goal, OutRow } from '../../out.ts';
 import { loadMoves, loadStruck, personOf, sameGoal } from '../../out.ts';
 import { Measure } from '../../charts/kit.tsx';
+import { useBug } from '../../charts/GoalMoves.tsx';
 import { MoveKey, MovePitch } from '../../charts/MovePitch.tsx';
 import { closeFrame, crowded, layout, read, wholeFrame } from '../../charts/moves.ts';
+import { scoreOf } from '../../scores.ts';
+import { Popup } from '../../spatial/components/Popup.tsx';
 import { readTier } from '../../theme/quality.ts';
+import { GoalCard } from '../../ui/preview/GoalCard.tsx';
+import { view } from '../../ui/preview/view.ts';
 
 const dayText = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const id = (g: Goal) => `${g.d}|${g.m}|${g.s}|${g.e.length}`;
@@ -14,6 +19,7 @@ export function ClubGoals({ club, squad, nameOf }: { club: string; squad: readon
   const [got, setGot] = useState<{ goals: Goal[]; lost: number } | null>(null);
   const [turn, setTurn] = useState(0);
   const [pick, setPick] = useState<string | null>(null);
+  const bug = useBug();
   useEffect(() => {
     let on = true;
     setGot(null);
@@ -38,12 +44,15 @@ export function ClubGoals({ club, squad, nameOf }: { club: string; squad: readon
       <div className="gm-grid">
         <div className="gm-list" role="group" aria-label={`${club}’s goals, the latest first`}>
           {got.goals.map((x) => (
-            <button key={id(x)} type="button" aria-pressed={x === g} onClick={() => setPick(id(x))}>
+            <button key={id(x)} type="button" aria-pressed={x === g} aria-describedby={bug.shown?.g === x ? bug.id : undefined} {...bug.on(x)} onClick={() => setPick(id(x))}>
               <span>{nameOf(x.s)}<span className="club">{x.o ? `${x.o}, ` : ''}{dayText(x.d)}, {x.m}′</span></span>
               <span className="num">{x.only === 'pen' ? 'Penalty' : x.only ? 'Shot only' : x.e.length === 1 ? '1 touch' : `${x.e.length} touches`}</span>
             </button>
           ))}
         </div>
+        <Popup spot={bug.spot} id={bug.id} view={view}>
+          {bug.shown && <GoalCard key={id(bug.shown.g)} g={bug.shown.g} score={scoreOf(bug.scores, bug.shown.g)} full={(q) => nameOf(q) || (bug.shown!.g.e.find((e) => e[0] === q)?.[1] ?? '')} />}
+        </Popup>
         <div className="gm-map"><Move key={id(g)} g={g} nameOf={nameOf} /></div>
       </div>
     </>

@@ -60,7 +60,7 @@ const handIn = (r: OutRow) => r.c.gm + r.c.ga + Math.max(r.c.gs, num(r.c.gls));
 
 interface At { g: Goal; el: Element; /** Reached with a key. */ keyed?: boolean }
 /** The goal pointed at in the list, and its card: beside the row, off the list, going from row to row with the pointer. */
-function useBug() {
+export function useBug() {
   const id = `bug${useId().replace(/:/g, '')}`;
   const [scores, setScores] = useState<Scores | null>(null);
   const [shown, setShown] = useState<At | null>(null);

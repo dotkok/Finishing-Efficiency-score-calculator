@@ -30,7 +30,7 @@ function stage(w: number, h: number, lie: number) {
 }
 
 /** The strip of the site's heatmaps, and a new one when the theme changes. */
-function useStrip(): Uint8Array {
+export function useStrip(): Uint8Array {
   const [now, set] = useState(() => readInk().ramp);
   useEffect(() => {
     const mo = new MutationObserver(() => set((was) => { const next = readInk().ramp; return next.every((v, i) => v === was[i]) ? was : next; }));
@@ -39,7 +39,8 @@ function useStrip(): Uint8Array {
   }, []);
   return now;
 }
-const inkAt = (s: Uint8Array, t: number) => { const i = Math.round(t * 255) * 4; return `rgb(${s[i]} ${s[i + 1]} ${s[i + 2]})`; };
+/** A colour of the strip, 0 the faintest and 1 the hottest. */
+export const inkAt = (s: Uint8Array, t: number) => { const i = Math.round(t * 255) * 4; return `rgb(${s[i]} ${s[i + 1]} ${s[i + 2]})`; };
 
 function Hill({ w, h, field, half, strip }: { w: number; h: number; field: Float32Array; half: number; strip: Uint8Array }) {
   const root = useRef<SVGGElement>(null);

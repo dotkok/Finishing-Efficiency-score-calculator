@@ -185,17 +185,8 @@
 .lx-team { isolation: isolate; position: relative; user-select: none; touch-action: pan-y; cursor: grab; }
 .lx-team.held { cursor: grabbing; }
 .lx-team svg { position: absolute; inset: 0; display: block; overflow: visible; }
-.lx-team svg path { fill: none; }
-.lx-team svg .face { fill: color-mix(in srgb, var(--paper) 82%, var(--gold) 5%); stroke: none; }
-.lx-team svg .mown { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
-.lx-team svg .edge { fill: color-mix(in srgb, var(--paper-2) 62%, var(--ink)); filter: drop-shadow(0 9px 9px color-mix(in srgb, #151515 26%, transparent)); }
-.lx-team svg .lines { stroke: color-mix(in srgb, var(--ink) 34%, transparent); stroke-width: 1.1; }
 .lx-team svg .mean { stroke: var(--ink); stroke-width: 1.4; stroke-dasharray: 5 5; opacity: 0.55; }
-.lx-team svg .frame { stroke: var(--ink-soft); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.lx-team svg .net { stroke: color-mix(in srgb, var(--ink) 26%, transparent); stroke-width: 1; }
 .lx-team.above svg .frame, .lx-team.above svg .net { stroke-width: 1.5; }
-.lx-team svg .hill .wall { fill: color-mix(in srgb, var(--c) 66%, #1a1612); }
-.lx-team svg .hill .tread { fill: var(--c); stroke: color-mix(in srgb, var(--c) 72%, var(--paper)); stroke-width: 0.8; }
 .lx-team.lit.warm .coin:not(.hot) { opacity: 0.2; }
 .lx-team.lit.warm .who button:not(.hot) { opacity: 0.32; }
 /* it rises from under the pointer, and is still the one pointed at */
@@ -423,6 +414,8 @@ button.pip:hover, button.pip:focus-visible { transform: translateY(-2px); }
 }
 
 /* narrow phones, and a browser pane beside something else: nothing runs off the side */
+.lx-untabled { max-width: 78ch; padding-left: 12px; border-left: 2px solid var(--ctl); }
+.lx-untabled b { color: var(--ink); font-weight: 600; }
 .lx-table .pt-s { display: none; }
 .lx .ctools { min-width: 0; max-width: 100%; }
 .lx .ctools .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }

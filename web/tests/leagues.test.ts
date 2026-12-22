@@ -9,7 +9,9 @@ import type { ClubGame } from '../src/views/leagues/figures.ts';
 import { alikeTo, apart, effectOf, inCommon, leanOf, matchesOf, vectorsOf } from '../src/views/leagues/club.ts';
 import { endsOf, placeBy, strengthsOf } from '../src/views/leagues/ends.ts';
 import { markOf, resultOf, tableOf } from '../src/views/leagues/table.ts';
-import { ground, names, part } from '../src/views/leagues/ground.ts';
+import { ground } from '../src/charts/stand/ground.ts';
+import { names, part } from '../src/views/leagues/apart.ts';
+import { heatOf, hottest, LEAST } from '../src/views/leagues/relief.ts';
 
 const o = (name: string, squad: string, league: string, min: number, s0: number | null, c: Record<string, number> = {}): OutRow =>
   ({ key: `${name}|${squad}|${league}`, pid: 0, name, squad, league, role: 0, tag: '', also: [], guess: false, s: [s0, 5, 5, 5, 5, 5, null], p: [], c: { min, ...c } });
@@ -238,4 +240,13 @@ test('the table goes by points, then goal difference, then goals, and shares a p
   assert.deepEqual(tableOf(ends, 'home').slice(0, 2).map(line), [[1, 'C', 1, '1-0-0', '3:1', 2, 3], [2, 'A', 1, '1-0-0', '2:0', 2, 3]]);
   assert.deepEqual(['cup', '', 'off', 'down'], [0, 4, 15, 16].map((i) => markOf('Bundesliga', i, 18)));
   assert.equal(markOf('Somewhere', 0, 18), '');
+});
+
+test('a player’s hill is made from their matches by the minutes, and too few make none', () => {
+  assert.equal(heatOf(Array.from({ length: LEAST - 1 }, () => [70, 30, 90] as const)), null);
+  assert.equal(heatOf(Array.from({ length: 5 }, () => [70, 30, 0] as const)), null);
+  const f = heatOf([[80, 50, 90], [80, 50, 90], [80, 50, 90], [20, 50, 5]])!;
+  assert.equal(Math.max(...f), 1);
+  // the ends of the pitch are told apart by the minutes, not by who comes first
+  assert.notEqual(hottest(f), hottest(heatOf([[80, 50, 5], [20, 50, 90], [20, 50, 90], [20, 50, 90]])!));
 });

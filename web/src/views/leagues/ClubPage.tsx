@@ -41,8 +41,9 @@ import type { Standing } from './table.ts';
 import { tableOf } from './table.ts';
 import { Pips, standingOf } from './Table.tsx';
 import { gradient } from '../../charts/ramp.ts';
-import { useHeatInk } from './heatink.ts';
-import type { Seat, Stood } from './Team.tsx';
+import { useStrip } from '../../charts/stand/Hill.tsx';
+import { SeatSwitch, useSeat } from '../../charts/stand/seat.tsx';
+import type { Stood } from './Team.tsx';
 import { goldOf, Team } from './Team.tsx';
 
 const n1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—');
@@ -162,9 +163,9 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
   const [who, setWho] = useState<'ten' | 'all'>('ten');
   const [rows, setRows] = useState<'numbers' | 'scores'>('numbers');
   const [look, setLook] = useState<'shots' | 'heat'>('shots');
-  const [seat, setSeat] = useState<Seat>('stand');
+  const seat = useSeat();
   const [laid, setLaid] = useState<'heat' | 'dots'>('heat');
-  const ink = useHeatInk();
+  const ink = useStrip();
   /** The match the pitch shows; none is the whole season. */
   const [day, setMatch] = useState<string | null>(null);
   const [games, setGames] = useState<Map<number, Game[]> | 'bad' | null>(null);
@@ -313,7 +314,7 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
                 </div>
               )}
               {!met && <Segmented label="Players" value={who} onChange={setWho} options={[{ value: 'ten', label: 'Ten most used' }, { value: 'all', label: `All ${team.length} ranked` }]} />}
-              <Segmented label="Seen" value={seat} onChange={setSeat} options={[{ value: 'stand', label: 'From the stand' }, { value: 'above', label: 'From above' }]} />
+              <SeatSwitch />
             </>
           )}
           note={`${met ? 'Only its ranked players are drawn, and only those on for 20 minutes or more.' : 'These are averages of a season, not a formation: the line-ups are not in this data.'} Players on top of each other are moved apart, but never more than three and a half metres. Goalkeepers are not scored here, so none is drawn.${laid === 'heat' ? ' The heatmap is made from one average place a match, counted by minutes, not from every touch.' : ''}`}>
@@ -427,7 +428,7 @@ export function ClubShort({ name, league, names, clubs, lines, pool, nBest, popu
   const [g, x] = [mine.reduce((t, r) => t + num(r.Gls), 0), mine.reduce((t, r) => t + num(r.xG), 0)];
   return (
     <>
-      <Head name={name} league={league} names={names} go={go} say={`This season has finishing only, so a club’s page is shorter than one of 2026/27’s.`}
+      <Head name={name} league={league} names={names} go={go} say={`This season has finishing only, so a club’s page is shorter than one of 2026/27’s. It has no match results, so no table either: choosing another ${unit} opens the club whose players have the best finishing scores.`}
         strip={[
           { l: 'Finishing', v: club ? club.all.toFixed(2) : '—', sub: place ? `${ord(place)} of ${placed} in the ${unit}` : 'too few players to place' },
           { l: `Of the best ${nBest}`, v: String(club?.best ?? 0), sub: `${club?.rows.length ?? 0} of its players are on the list` },

@@ -3,8 +3,8 @@
  * `along` 0-100 to the goal attacked, `across` 0-100 with the left wing at
  * 100, `up` in metres. Everything is worked out here and drawn as plain lines,
  * so they stay as fine as every other line on the page and words stay flat and
- * sharp. First made for the club pages (views/leagues/ground.ts): the same
- * sums, so a pitch is one pitch wherever it is drawn.
+ * sharp. The heatmaps (Hill.tsx) and the club pages (views/leagues/Team.tsx)
+ * draw on it, so a pitch is one pitch wherever it is.
  */
 export interface Look { /** How far it lies back, in degrees: 0 is seen from above. */ lie: number; /** Turned about its middle. */ turn: number }
 export type Place = readonly [along: number, across: number];
