@@ -48,6 +48,12 @@ export const useHot = player.use;
 /** Only changes for the mark in question, so a long table re-renders two rows per hover. */
 export const useIsHot = player.useIs;
 
+/** Whoever is pointed at beside the player a page is about, to be laid over their shape: only that chart answers (ui/Near.tsx). */
+const beside = store<string>();
+export const setBeside = beside.set;
+export const easeBeside = beside.ease;
+export const useBeside = beside.use;
+
 const shot = store<Shot>();
 export const setHotShot = shot.set;
 export const useHotShot = shot.use;

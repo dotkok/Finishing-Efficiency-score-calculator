@@ -34,6 +34,9 @@ export const LIST = {
   'player-sides': { page: 'A player’s page', name: 'Best and weakest, their shape, around them', on: false,
     with: 'Each line of these brings a card, and other players are laid over the shape.',
     without: 'What is already written there.' },
+  'player-near': { page: 'A player’s page', name: 'Around them: who is most alike', on: false,
+    with: 'The player in the middle and the ten most like them round about, one of them compared score by score. The list by score is one press away.',
+    without: 'The list by score: whoever is just above and just below.' },
   'charts-own': { page: 'Charts', name: 'Draw your own', on: true,
     with: 'Rest on a dot for that player’s card.',
     without: 'A small label.' },
@@ -61,10 +64,10 @@ export const LIST = {
 } as const satisfies Record<string, Section>;
 export type CardId = keyof typeof LIST;
 
-/** `meta`: "pitch:on goals:off", from the Studio. `query`: ?cards=all or ?cards=none, to see either end of it. */
+/** `meta`: "pitch:on goals:off", from the Studio. `query`: ?cards=all or ?cards=none, to see either end of it, or ?cards=player-near:on for one of them. */
 export function chosen(meta: string | null, query: string): Record<CardId, boolean> {
   const all = new URLSearchParams(query).get('cards');
-  const said = new Map((meta ?? '').split(/\s+/).map((w) => w.split(':') as [string, string]));
+  const said = new Map(`${meta ?? ''} ${all ?? ''}`.split(/[\s,]+/).map((w) => w.split(':') as [string, string]));
   return Object.fromEntries(Object.entries(LIST).map(([id, c]) => {
     const s = said.get(id);
     return [id, all === 'all' ? true : all === 'none' ? false : s === 'on' ? true : s === 'off' ? false : c.on];

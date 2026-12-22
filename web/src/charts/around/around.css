@@ -1,0 +1,38 @@
+/* A player and the ten most like them, three ways (Well, Web, Branches). The faces are peak.css's. */
+@import '../stand/peak.css';
+.wl-net, .wl-orbit, .wl-pull, .wb-tie, .tr-link { fill: none; }
+/* the sheet: brightest where the weight is */
+.wl-net { stroke-width: 0.7; }
+.wl-hot { stop-color: var(--gold); stop-opacity: 0.95; }
+.wl-warm { stop-color: color-mix(in srgb, var(--gold) 55%, var(--ink)); stop-opacity: 0.34; }
+.wl-cold { stop-color: var(--ink); stop-opacity: 0.07; }
+.wl-glow { stop-color: var(--gold); }
+.wl-orbit { stroke: color-mix(in srgb, var(--ink) 46%, transparent); stroke-width: 1; }
+.wl-orbit.on { stroke: var(--gold); stroke-width: 2; }
+.wl-pull { stroke: var(--gold); stroke-width: 1.6; stroke-dasharray: 2 4; stroke-linecap: round; }
+.well .pk-one, .well .pk-one .bust, .well .pk-name { will-change: transform; }
+/* a ball, not a coin: lit from the upper left, and dark underneath */
+.well .bust::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 38%), radial-gradient(circle at 38% 32%, rgba(0, 0, 0, 0) 52%, rgba(0, 0, 0, 0.42) 100%); }
+.well .pk-me .bust { box-shadow: 0 16px 20px -8px rgba(0, 0, 0, 0.6), 0 0 40px 4px color-mix(in srgb, var(--gold) 42%, transparent); }
+
+.wb-tie { stroke: color-mix(in srgb, var(--ink) 24%, transparent); stroke-width: 0.8; stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.wb-tie.own { stroke: color-mix(in srgb, var(--ink) 58%, transparent); stroke-dasharray: none; }
+.wb-tie.on { stroke: color-mix(in srgb, var(--gold) 80%, var(--ink)); stroke-opacity: 1; }
+.web .pk-one { cursor: grab; }
+.web .pk-one:active { cursor: grabbing; }
+
+.tr-link { stroke: color-mix(in srgb, var(--ink) 52%, transparent); stroke-width: 1.1; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke 0.18s; }
+.tr-link.d1 { stroke-width: 2; }
+.tr-link.on { stroke: var(--gold); }
+.grown .tr-link { stroke-dashoffset: 0; transition: stroke 0.18s, stroke-dashoffset 0.7s var(--ease-ink); }
+.grown .tr-link.d2 { transition-delay: 0s, 0.5s; }
+.tr-knot circle { fill: var(--paper-2); stroke: var(--ink); stroke-width: 1.4; }
+.tr-knot text { font-family: var(--font-mono); font-size: 12px; text-anchor: middle; fill: var(--ink-soft); paint-order: stroke; stroke: var(--paper-2); stroke-width: 5px; stroke-linejoin: round; }
+.tr-knot.on circle { fill: var(--gold); stroke: var(--gold); }
+.tr-knot.on text { fill: var(--ink); font-weight: 600; }
+.tree .pk-one, .tree .tr-knot { opacity: 0; transition: opacity 0.4s var(--ease-ink); }
+.tree.grown .tr-knot { opacity: 1; transition-delay: 0.35s; }
+.tree.grown .pk-one { opacity: 1; transition-delay: 0.95s; }
+.tree, .tree:active, .web, .web:active { cursor: default !important; }
+[data-quality] .tr-link, [data-quality] .tree .pk-one, [data-quality] .tr-knot { transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .tr-link, .tree .pk-one, .tr-knot { transition: none !important; } }

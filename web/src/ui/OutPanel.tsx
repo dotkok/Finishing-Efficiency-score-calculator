@@ -20,7 +20,7 @@ import type { Look } from '../charts/Heat.tsx';
 import { LookSwitch, useLook } from '../charts/Heat.tsx';
 import { HeatSeatSwitch } from '../charts/stand/seat.tsx';
 import { GameTip, MATCH_LENSES, useGames } from '../charts/matches.tsx';
-import { easeHot, setHot, useHot } from '../charts/link.ts';
+import { easeHot, setHot, useBeside, useHot } from '../charts/link.ts';
 import { Strip } from '../charts/Strip.tsx';
 import { Hex } from '../charts/WholePitch.tsx';
 import { Bust } from './Bust.tsx';
@@ -151,7 +151,9 @@ export function Shape({ p, board, many, size }: { p: Ranked; board: Board; many:
   const asks = useCards('player-sides');
   // whoever is pointed at anywhere on the page is laid over it
   const hot = useHot();
-  const them = asks && hot && hot !== p.key ? board.find((r) => r.key === hot) : undefined;
+  const beside = useBeside();
+  const on = beside ?? (asks ? hot : null);
+  const them = on && on !== p.key ? board.find((r) => r.key === on) : undefined;
   const med = useMemo(() => SKILLS.map((l) => median(board.map((r) => r.o!.s[l.i] ?? NaN))), [board]);
   return <Hex size={size} asks={asks} guest={them ? them.o!.s.map((v) => v ?? NaN) : null} series={[{ id: 'm', label: `Median ${many.slice(0, -1)}`, values: med, tone: 'median' }, { id: 'p', label: p.name, values: p.o!.s.map((v) => v ?? NaN), tone: 'gold' }]} />;
 }
