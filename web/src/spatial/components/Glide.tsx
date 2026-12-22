@@ -9,7 +9,7 @@ import type { Flip } from '../core/flip.ts';
 import { flip } from '../core/flip.ts';
 import '../styles/spatial.css';
 
-interface Props { of: RefObject<HTMLElement>; on: string; ms?: number; /** Between one item and the next, for the first eight. */ step?: number; children: ReactNode }
+interface Props { of: RefObject<HTMLElement | null>; on: string; ms?: number; /** Between one item and the next, for the first eight. */ step?: number; children: ReactNode }
 
 /** A class, because only a class is told just before the page changes. */
 export class Glide extends Component<Props> {
