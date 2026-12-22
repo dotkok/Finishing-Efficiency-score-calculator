@@ -13,7 +13,7 @@ import { GameTip } from './GameTip.tsx';
 import { PlayerTip, Raised, Tip } from './kit.tsx';
 import { easeHot, setHot, spotClass, useHot, useSpot } from './link.ts';
 import { useStand } from './stand/Hill.tsx';
-import { useSeat } from './stand/seat.tsx';
+import { useHeatSeat } from './stand/seat.tsx';
 
 /** The feed: x 0-100 towards their goal, y 0-100 with the left wing at 100. */
 export const fieldH = (w: number) => Math.round((w * 68) / 105);
@@ -180,7 +180,7 @@ export function MatchHeat({ w, games, by, about }: { w: number; games: readonly 
     const top = peakOf(f, WHOLE);
     return [top, halfway(f, top.v)] as const;
   }, [spots, spread]);
-  const seat = useSeat();
+  const seat = useHeatSeat();
   const stand = useStand({ w, h: fieldH(w), spots, spread, half });
   const mins = spots.reduce((t, s) => t + s.w, 0);
   const read = (found: number[]) => {

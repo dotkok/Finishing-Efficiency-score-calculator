@@ -407,8 +407,9 @@
   .gm-play .scrub { order: 5; flex: 1 1 100%; }
 }
 @media (max-width: 767px) {
-  .outbar .f-rest > .seg { flex: 0 0 100%; overflow: visible; }
-  .outbar .f-rest > .seg button { flex: 1 1 auto; padding: 0 5px; }
+  /* as wide as its words, whatever the font, and at least the row: they stay inside the outline, and the row scrolls */
+  .outbar .f-rest > .seg { flex: 0 0 auto; min-width: 100%; max-width: none; overflow: visible; }
+  .outbar .f-rest > .seg button { flex: 1 0 auto; padding: 0 5px; }
 }
 @media (max-width: 350px) { .outbar .f-rest > .seg button { font-size: 0.75rem; padding: 0 2px; } }
 .out .csec { scroll-margin-top: calc(var(--head-h) + var(--filters-h, 96px) + 14px); }
@@ -715,3 +716,16 @@ a.brand:active .seal { transform: scale(0.94); }
 .tie path { fill: none; stroke: var(--gold); stroke-width: 1.5; }
 .tie circle { fill: var(--gold); }
 .mix-row .asks-card { cursor: help; }
+
+/* ── Press and hold (spatial/core/hold.ts) ───────────────────────────── */
+.hold-hint { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper-2); font-size: var(--text-sm); line-height: 1.4; color: var(--ink-soft); }
+.hold-hint b { font-weight: 600; color: var(--ink); }
+.hold-hint .link { flex: none; min-height: 44px; }
+
+/* ── The seasons on a narrow phone ───────────────────────────────────── */
+@media (max-width: 400px) {
+  .top-row { gap: 4px; }
+  .top .seg button { padding: 0 5px; font-size: 0.78rem; letter-spacing: -0.01em; }
+  .outbar .f-rest > .seg button { padding: 0 4px; font-size: 0.78rem; letter-spacing: -0.01em; }
+}
+@media (max-width: 340px) { .top .seg button { padding: 0 3px; font-size: 0.7rem; } .top-row { gap: 2px; } }

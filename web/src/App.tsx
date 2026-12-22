@@ -56,6 +56,7 @@ import type { Beside } from './ui/Focus.tsx';
 import { OutFocus } from './ui/OutFocus.tsx';
 import { OutPanel } from './ui/OutPanel.tsx';
 import { OutOverview } from './views/OutOverview.tsx';
+import { HoldHint } from './ui/HoldHint.tsx';
 import { OutCharts } from './views/OutCharts.tsx';
 import { OutCompare } from './views/OutCompare.tsx';
 import { GoalsPage } from './views/GoalsPage.tsx';
@@ -477,6 +478,7 @@ export function App() {
         <Suspense fallback={<p className="empty">Loading…</p>}>
         <h1 className="sr">Inchstone: {openName ? `${openName}, ` : ''}{TITLES[view]}</h1>
         {error && <p className="empty">Could not load the data: {error}</p>}
+        {!isAbout && !none && !error && view !== 'calculator' && <HoldHint />}
         {isAbout && out && <AboutPage out={out} role={f.role} go={(v) => go(v)} open={openWith} onFes={() => setAbout(true)}
           onGoals={() => { update({ view: 'goals', filters: { season: '2026' } }, true); window.scrollTo(0, 0); }} />}
         {isAbout && !out && !error && <p className="empty">Loading…</p>}

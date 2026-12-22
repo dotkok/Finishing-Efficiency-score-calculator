@@ -25,7 +25,7 @@ import { GoalsSide } from '../charts/GoalMoves.tsx';
 import { Measure, median } from '../charts/kit.tsx';
 import { setHot } from '../charts/link.ts';
 import { MatchHeat, MatchSpots, PLAYED_NOTE, SeasonSpot } from '../charts/field.tsx';
-import { SeatSwitch } from '../charts/stand/seat.tsx';
+import { HeatSeatSwitch } from '../charts/stand/seat.tsx';
 import { Glide } from '../spatial/components/Glide.tsx';
 import { readTier } from '../theme/quality.ts';
 import { FormRace } from '../charts/FormRace.tsx';
@@ -97,10 +97,6 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
   const gB = useGames(B?.o?.pid);
   const [view, setView] = useState<View>('duel');
   const [order, setOrder] = useState<'listed' | 'gap'>('listed');
-  const [hot, setSpot] = useState<[number, number] | null>(null);
-  /** The match day the season chart is on: its dots are lit on the pitch, and a dot there lights its day here. */
-  const [day, setDay] = useState<number | null>(null);
-  const [maps, setMaps] = useState<'one' | 'two' | 'heat'>('one');
   /** Whose numbers stand beside the scores: the page's score until another is pressed. */
   const [attr, setAttr] = useState<LensId | null>(null);
   useEffect(() => setAttr(null), [by]);
@@ -146,14 +142,6 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
     },
   };
   const light = [A, B].filter((r) => r.few);
-  const spotsOf = (g: Game[] | null) => g?.filter((x) => x.x !== null).length ?? 0;
-  const tip = (g: Game, k: number) => <GameTip g={g} by={mBy} name={(k ? B : A).name} />;
-  const onDay = day === null ? undefined : (g: Game) => dateOf(g) === day;
-  const dayAt = ([k, i]: [number, number]) => {
-    const g = (k ? gB : gA)?.[i];
-    return g ? dateOf(g) : null;
-  };
-  const avg = (gs: Game[] | null) => (gs?.length ? gs.reduce((t, g) => t + g.s[mBy], 0) / gs.length : NaN);
   return (
     <div className="compare out">
       <section className="plate pad vs" aria-label="The two players">
@@ -240,49 +228,7 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
         </div>
       </section>
 
-      <section className="plate pad" aria-labelledby="cmp-r">
-        <header className="cplate-head">
-          <div className="cplate-text">
-            <h3 id="cmp-r" className="ctitle">The season, <em>match by match</em></h3>
-            <p className="cguide">{lensOf(mBy).name}: the average of their last five matches as the season went. Point anywhere to read a match, and see where they played it on the pitch below; press to hold it.</p>
-          </div>
-        </header>
-        {gA && gB && (!gA.length || !gB.length) && light.length > 0 && <p className="hint">{light.map((r) => r.name).join(' and ')} {light.length > 1 ? 'are' : 'is'} not drawn: matches are kept from {NEED} minutes up.</p>}
-        {gA && gB ? <Measure>{(w) => <FormRace w={w} a={gA} b={gB} names={[A.name, B.name]} by={mBy} onDay={setDay} lit={maps !== 'heat' && hot ? dayAt(hot) : null} />}</Measure> : <p className="hint">Loading the matches…</p>}
-      </section>
-
-      <section className="plate pad" aria-labelledby="cmp-w">
-        <header className="cplate-head">
-          <div className="cplate-text">
-            <h3 id="cmp-w" className="ctitle">Where they <em>play</em></h3>
-            <p className="cguide">{maps === 'heat' ? 'The warmer, the more of their minutes were centred there.' : 'A dot a match, attacking to the right; the large dot is the season. Point at one to read it, and find its day on the season above.'}</p>
-          </div>
-          <div className="ctools">
-            {maps === 'heat' && <SeatSwitch />}
-            <Segmented label="Pitches" value={maps} onChange={setMaps} options={[{ value: 'one', label: 'On one pitch' }, { value: 'two', label: 'Side by side' }, { value: 'heat', label: 'Heat' }]} />
-          </div>
-        </header>
-        {!gA || !gB ? <p className="hint">Loading the matches…</p> : maps === 'one' ? (
-          <>
-            <Measure className="cmp-onepitch">{(w) => <MatchSpots w={Math.min(w, 760)} sets={[{ games: gA, tone: 'a' }, { games: gB, tone: 'b' }]} hot={hot} setHot={setSpot} tip={tip} lit={onDay} />}</Measure>
-            <p className="chart-key"><span><i className="k-a" />{A.name}</span><span><i className="k-b" />{B.name}</span></p>
-          </>
-        ) : (
-          <div className="cmp-maps">
-            {([[A, gA, 'a', 0], [B, gB, 'b', 1]] as const).map(([r, g, tone, k]) => (
-              <div key={tone}>
-                <p className="cmp-who"><i className={`k-${tone}`} />{r.name}</p>
-                {!spotsOf(g) && Number.isFinite(r.o!.c.ax) ? <Measure>{(w) => <SeasonSpot w={w} at={[{ x: r.o!.c.ax, y: r.o!.c.ay, tone }]} />}</Measure>
-                  : maps === 'heat' && spotsOf(g) > 1 ? <Measure key="heat">{(w) => <MatchHeat w={w} games={g} by={mBy} />}</Measure>
-                  : <Measure>{(w) => <MatchSpots w={w} sets={[{ games: g, tone }]} hot={hot && hot[0] === k ? [0, hot[1]] : null} setHot={(h) => setSpot(h ? [k, h[1]] : null)} tip={(x) => tip(x, k)} lit={onDay} />}</Measure>}
-                <p className="hint num">{g.length ? `${g.length} matches, ${Number.isFinite(avg(g)) ? avg(g).toFixed(1) : '—'} on average` : `Their average position over the season: matches are kept from ${NEED} minutes up`}</p>
-              </div>
-            ))}
-          </div>
-        )}
-        {maps === 'one' && light.length > 0 && <p className="hint">{light.map((r) => r.name).join(' and ')} {light.length > 1 ? 'are' : 'is'} not on this pitch: matches are kept from {NEED} minutes up. Side by side shows their average position over the season.</p>}
-        {maps === 'heat' && <p className="hint">{PLAYED_NOTE}</p>}
-      </section>
+      <Matches A={A} B={B} gA={gA} gB={gB} by={mBy} light={light} />
 
       <section className="plate pad" aria-labelledby="cmp-g">
         <header className="cplate-head">
@@ -297,5 +243,68 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
       </section>
       <Peek out={out} board={role === ALL ? all : board} few={few} by={by} a={A} b={B} lead={A} />
     </div>
+  );
+}
+
+/** The season and the pitch, tied to each other. They keep what is pointed at to themselves: the rest of the page has no part in it, and drawing it again for every match made a phone crawl. */
+function Matches({ A, B, gA, gB, by, light }: { A: Ranked; B: Ranked; gA: Game[] | null; gB: Game[] | null; by: LensId; light: readonly Ranked[] }) {
+  const [hot, setSpot] = useState<[number, number] | null>(null);
+  /** The match day the season chart is on: its dots are lit on the pitch, and a dot there lights its day here. */
+  const [day, setDay] = useState<number | null>(null);
+  const [maps, setMaps] = useState<'one' | 'two' | 'heat'>('one');
+  const spotsOf = (g: Game[] | null) => g?.filter((x) => x.x !== null).length ?? 0;
+  const tip = (g: Game, k: number) => <GameTip g={g} by={by} name={(k ? B : A).name} />;
+  const onDay = day === null ? undefined : (g: Game) => dateOf(g) === day;
+  const dayAt = ([k, i]: [number, number]) => {
+    const g = (k ? gB : gA)?.[i];
+    return g ? dateOf(g) : null;
+  };
+  const avg = (gs: Game[] | null) => (gs?.length ? gs.reduce((t, g) => t + g.s[by], 0) / gs.length : NaN);
+  return (
+    <>
+      <section className="plate pad" aria-labelledby="cmp-r">
+        <header className="cplate-head">
+          <div className="cplate-text">
+            <h3 id="cmp-r" className="ctitle">The season, <em>match by match</em></h3>
+            <p className="cguide">{lensOf(by).name}: the average of their last five matches as the season went. Point anywhere to read a match, and see where they played it on the pitch below; press to hold it.</p>
+          </div>
+        </header>
+        {gA && gB && (!gA.length || !gB.length) && light.length > 0 && <p className="hint">{light.map((r) => r.name).join(' and ')} {light.length > 1 ? 'are' : 'is'} not drawn: matches are kept from {NEED} minutes up.</p>}
+        {gA && gB ? <Measure>{(w) => <FormRace w={w} a={gA} b={gB} names={[A.name, B.name]} by={by} onDay={setDay} lit={maps !== 'heat' && hot ? dayAt(hot) : null} />}</Measure> : <p className="hint">Loading the matches…</p>}
+      </section>
+
+      <section className="plate pad" aria-labelledby="cmp-w">
+        <header className="cplate-head">
+          <div className="cplate-text">
+            <h3 id="cmp-w" className="ctitle">Where they <em>play</em></h3>
+            <p className="cguide">{maps === 'heat' ? 'The warmer, the more of their minutes were centred there.' : 'A dot a match, attacking to the right; the large dot is the season. Point at one to read it, and find its day on the season above.'}</p>
+          </div>
+          <div className="ctools">
+            {maps === 'heat' && <HeatSeatSwitch />}
+            <Segmented label="Pitches" value={maps} onChange={setMaps} options={[{ value: 'one', label: 'On one pitch' }, { value: 'two', label: 'Side by side' }, { value: 'heat', label: 'Heat' }]} />
+          </div>
+        </header>
+        {!gA || !gB ? <p className="hint">Loading the matches…</p> : maps === 'one' ? (
+          <>
+            <Measure className="cmp-onepitch">{(w) => <MatchSpots w={Math.min(w, 760)} sets={[{ games: gA, tone: 'a' }, { games: gB, tone: 'b' }]} hot={hot} setHot={setSpot} tip={tip} lit={onDay} />}</Measure>
+            <p className="chart-key"><span><i className="k-a" />{A.name}</span><span><i className="k-b" />{B.name}</span></p>
+          </>
+        ) : (
+          <div className="cmp-maps">
+            {([[A, gA, 'a', 0], [B, gB, 'b', 1]] as const).map(([r, g, tone, k]) => (
+              <div key={tone}>
+                <p className="cmp-who"><i className={`k-${tone}`} />{r.name}</p>
+                {!spotsOf(g) && Number.isFinite(r.o!.c.ax) ? <Measure>{(w) => <SeasonSpot w={w} at={[{ x: r.o!.c.ax, y: r.o!.c.ay, tone }]} />}</Measure>
+                  : maps === 'heat' && spotsOf(g) > 1 ? <Measure key="heat">{(w) => <MatchHeat w={w} games={g} by={by} />}</Measure>
+                  : <Measure>{(w) => <MatchSpots w={w} sets={[{ games: g, tone }]} hot={hot && hot[0] === k ? [0, hot[1]] : null} setHot={(h) => setSpot(h ? [k, h[1]] : null)} tip={(x) => tip(x, k)} lit={onDay} />}</Measure>}
+                <p className="hint num">{g.length ? `${g.length} matches, ${Number.isFinite(avg(g)) ? avg(g).toFixed(1) : '—'} on average` : `Their average position over the season: matches are kept from ${NEED} minutes up`}</p>
+              </div>
+            ))}
+          </div>
+        )}
+        {maps === 'one' && light.length > 0 && <p className="hint">{light.map((r) => r.name).join(' and ')} {light.length > 1 ? 'are' : 'is'} not on this pitch: matches are kept from {NEED} minutes up. Side by side shows their average position over the season.</p>}
+        {maps === 'heat' && <p className="hint">{PLAYED_NOTE}</p>}
+      </section>
+    </>
   );
 }

@@ -68,7 +68,8 @@ export const Row = memo(function Row({ r, on, second, by, onSelect }: { r: Ranke
 export function Item({ r, on, by, onSelect }: { r: Ranked; on: boolean; by: LensId; onSelect: (key: string) => void }) {
   return (
     <li>
-      <button type="button" aria-current={on ? 'true' : undefined} onClick={() => onSelect(r.key)}>
+      <button type="button" aria-current={on ? 'true' : undefined} onClick={() => onSelect(r.key)}
+        onPointerEnter={(e) => askRow.enter(r.key, e)} onPointerMove={(e) => askRow.move(r.key, e)} onPointerLeave={leave}>
         <span className="num rank"><First r={r} /></span>
         <span className="who">
           <span className="name">{r.name}</span>

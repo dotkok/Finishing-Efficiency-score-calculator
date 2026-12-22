@@ -1,0 +1,126 @@
+/**
+ * Press and hold: how a finger points. A tap goes on doing what it did, and
+ * whatever answers a mouse pointing at it answers a held finger, because that
+ * is what it is told: hold still for a moment, and the thing under the finger
+ * is sent the pointer events of a mouse resting there. Sliding along a chart
+ * goes from mark to mark. Lift the finger and the card stays to be read, until
+ * the next touch somewhere else, or a scroll.
+ *
+ * A finger's own coming and going is kept from the page. The browser reports
+ * a lifted finger as one that has left, which shut a card as it was opened.
+ */
+const HOLD = 300;
+/** Further than this (px) before the hold is up, and it is a scroll or a swipe. */
+const SLIP = 10;
+
+let held = false;
+let at: Element | null = null;
+let answered = false;
+/** When a card last came up: some charts answer the touch itself, before the hold is up. */
+let spoke = -1;
+const heard = new Set<() => void>();
+
+/** A finger is down and pointing. */
+export const holding = () => held;
+/** What is pointed at was reached by holding, and is still on show. */
+export const pointed = () => held || (answered && at !== null);
+/** A card has come up. The tap that would follow the hold is dropped only then: a slow press on a plain button still works. */
+export function answer() {
+  spoke = performance.now();
+  if (!held || answered) return;
+  answered = true;
+  heard.forEach((f) => f());
+}
+export const onAnswer = (f: () => void) => { heard.add(f); return () => { heard.delete(f); }; };
+
+function tell(type: string, el: Element, x: number, y: number, related: Element | null = null) {
+  el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerType: 'mouse', pointerId: 1, isPrimary: true, clientX: x, clientY: y, relatedTarget: related }));
+}
+function leave(x = 0, y = 0, to: Element | null = null) {
+  const was = at;
+  at = null;
+  answered = false;
+  if (was?.isConnected) tell('pointerout', was, x, y, to);
+}
+function point(x: number, y: number) {
+  const el = document.elementFromPoint(x, y);
+  if (!el) return;
+  if (el !== at) {
+    const was = at?.isConnected ? at : null;
+    if (was) tell('pointerout', was, x, y, el);
+    at = el;
+    tell('pointerover', el, x, y, was);
+  }
+  tell('pointermove', el, x, y);
+}
+
+/** Once for the page. Gives back how to take it off again. */
+export function pointByHolding(): () => void {
+  let from: { id: number; x: number; y: number; t: number; late?: boolean } | null = null;
+  let timer = 0;
+  let dropUntil = 0;
+  const finger = (e: PointerEvent) => e.isTrusted && e.pointerType === 'touch';
+  const off = () => { window.clearTimeout(timer); from = null; held = false; };
+  const down = (e: PointerEvent) => {
+    if (!finger(e)) return;
+    off();
+    dropUntil = 0;
+    if (!e.isPrimary || !(e.target instanceof Element)) return;
+    // the same chart answers for itself; anywhere else, what was pointed at is done with
+    if (at && !at.contains(e.target) && !(e.target instanceof SVGSVGElement && e.target.contains(at))) leave(e.clientX, e.clientY, e.target);
+    // a tap may open something of its own, and this is where it is left from
+    at ??= e.target;
+    // a slider or a box to type in has its own use for a held finger
+    if (e.target.closest('input, select, textarea, [contenteditable]')) return;
+    const start: NonNullable<typeof from> = from = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+    // a card still up from the last hold on this same thing counts too
+    const [since, up] = [performance.now(), answered];
+    const due = performance.now() + HOLD;
+    timer = window.setTimeout(function hold() {
+      // a busy phone is late with this, and later still with the news that the finger has gone: hear that first
+      if (performance.now() - due > 40 && from === start && !start.late) {
+        start.late = true;
+        timer = window.setTimeout(hold, 40);
+        return;
+      }
+      held = true;
+      answered = up || spoke >= since;
+      at = null;
+      point(start.x, start.y);
+    }, HOLD);
+  };
+  const move = (e: PointerEvent) => {
+    if (!finger(e) || !from || e.pointerId !== from.id) return;
+    if (held) point(e.clientX, e.clientY);
+    else if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > SLIP) window.clearTimeout(timer);
+  };
+  const up = (e: PointerEvent) => {
+    if (!finger(e)) return;
+    // by the finger's own clock it was a tap after all, and does what a tap does
+    if (held && from && e.timeStamp - from.t < HOLD) leave(e.clientX, e.clientY);
+    if (held && answered) dropUntil = performance.now() + 500;
+    off();
+  };
+  const click = (e: MouseEvent) => {
+    if (performance.now() > dropUntil) return;
+    dropUntil = 0;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  /** The long-press menu, over a card that has just come up. */
+  const menu = (e: Event) => { if (held) e.preventDefault(); };
+  const hide = (e: PointerEvent) => { if (finger(e)) e.stopImmediatePropagation(); };
+  const scrolled = () => { if (!held && answered) leave(); };
+  const all = { capture: true, passive: true } as const;
+  const on: [string, (e: never) => void, AddEventListenerOptions][] = [
+    ['pointerdown', down, all], ['pointermove', move, all], ['pointerup', up, all], ['pointercancel', off, all],
+    ['pointerover', hide, all], ['pointerout', hide, all], ['scroll', scrolled, all],
+    ['click', click, { capture: true }], ['contextmenu', menu, { capture: true }],
+  ];
+  for (const [t, f, o] of on) window.addEventListener(t, f as EventListener, o);
+  return () => {
+    off();
+    leave();
+    for (const [t, f, o] of on) window.removeEventListener(t, f as EventListener, o);
+  };
+}

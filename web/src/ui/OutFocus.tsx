@@ -13,7 +13,7 @@ import type { LensId, OutData } from '../out.ts';
 import { lensOf, loadShots, outMeasure, SKILLS } from '../out.ts';
 import { GoalMoves } from '../charts/GoalMoves.tsx';
 import { LookSwitch, useLook } from '../charts/Heat.tsx';
-import { SeatSwitch } from '../charts/stand/seat.tsx';
+import { HeatSeatSwitch } from '../charts/stand/seat.tsx';
 import { Measure } from '../charts/kit.tsx';
 import { Season, useGames, useRun, WhichMatches } from '../charts/matches.tsx';
 import { MiniStrip } from '../charts/MiniStrip.tsx';
@@ -26,6 +26,7 @@ import { Around, Facts, FewNote, matchBy, one, Parts, pctOn, Place, placedIn, Sc
 import { LeagueTag, ord, say, useNarrow } from './primitives.tsx';
 import { ShotMap } from './ShotMap.tsx';
 import { NameHead } from './NameHead.tsx';
+import { Later } from './Later.tsx';
 
 type Board = readonly Ranked[];
 /** The numbers behind their chances: how many, how good, and what came of them. */
@@ -191,14 +192,14 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
         {!narrow && around}
       </div>
 
-      {six}
-      {narrow && shape}
+      <Later now={!narrow} turn={0}>{six}</Later>
+      {narrow && <Later turn={1}>{shape}</Later>}
 
-      <div className={`pf-two${games && !games.length ? ' one' : ''}`}>
+      <Later now={!narrow} turn={2} tall={620}><div className={`pf-two${games && !games.length ? ' one' : ''}`}>
         <section className="plate pad reveal" style={step()} aria-labelledby="pf-where">
           <header className="look-head">
             <h3 id="pf-where" className="ctitle">Where they <em>play</em></h3>
-            {placedIn(games) > 1 && <div className="ctools">{look === 'heat' && <SeatSwitch />}<LookSwitch look={look} set={setLook} label="Draw where they play as" /></div>}
+            {placedIn(games) > 1 && <div className="ctools">{look === 'heat' && <HeatSeatSwitch />}<LookSwitch look={look} set={setLook} label="Draw where they play as" /></div>}
           </header>
           <Where p={p} games={games} look={look} by={mBy} hot={r.hot} setHot={r.setHot} on={r.whole ? undefined : r.on} />
         </section>
@@ -209,11 +210,11 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
           </header>
           {games ? <Season games={games} by={by} r={r} lead={p.name} hint="Choose some of the matches, or drag across the bars for a run of them, and the pitch follows." /> : <p className="hint">Loading the matches…</p>}
         </section>}
-      </div>
+      </div></Later>
 
-      <Chances p={p} board={field} many={role.many} onSelect={onSelect} />
+      <Later now={!narrow} turn={3} tall={520}><Chances p={p} board={field} many={role.many} onSelect={onSelect} /></Later>
 
-      <section className="plate pad reveal pf-goals" aria-labelledby="pf-goals">
+      <Later now={!narrow} turn={4} tall={560}><section className="plate pad reveal pf-goals" aria-labelledby="pf-goals">
         <header className="look-head">
           <h3 id="pf-goals" className="ctitle">The goals they were <em>in</em></h3>
           <button type="button" className="pill" onClick={() => onGoals(follow)}>Open on the Goals page</button>
@@ -221,9 +222,9 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
         <p className="cguide">Every touch of the move that ended in a goal, in order, attacking to the right. Gold is {follow === p.key ? p.name : 'whoever is followed'}. Play it, stop at any touch, and follow anyone in it.</p>
         {follow !== p.key && <p className="hint">Following someone else in the moves. <button type="button" className="link" onClick={() => setFollow(p.key)}>Back to {p.name}</button></p>}
         <GoalMoves out={out} role={o.role} board={field} selected={follow} onSelect={setFollow} onPick={(pid) => setFollow(out.byPid.get(pid)?.key ?? p.key)} onProfile={follow === p.key ? undefined : onProfile} alone />
-      </section>
+      </section></Later>
 
-      {narrow && around}
+      {narrow && <Later turn={5}>{around}</Later>}
     </article>
   );
 }

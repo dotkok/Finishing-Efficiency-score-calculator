@@ -20,6 +20,7 @@ import { loadScores, scoreOf } from '../scores.ts';
 import type { Score, Scores } from '../scores.ts';
 import type { Spot } from '../spatial/components/Popup.tsx';
 import { Popup } from '../spatial/components/Popup.tsx';
+import { pointed } from '../spatial/core/hold.ts';
 import { intent } from '../spatial/core/intent.ts';
 import { boxOf } from '../spatial/core/place.ts';
 import { readTier } from '../theme/quality.ts';
@@ -84,9 +85,10 @@ export function useBug() {
     onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') ask.out(); },
     onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) ask.now({ g, el: e.currentTarget, keyed: true }); },
     onBlur: () => ask.out(),
-    // a finger has no way to point: it comes up for a moment as the goal is chosen, as it would on television
+    // a tap chooses the goal, and its card comes up for a moment, as it would on television; one that was held stays
     onPointerUp: (e: React.PointerEvent) => {
       if (e.pointerType !== 'touch') return;
+      if (pointed()) return window.clearTimeout(tapped.current);
       const at = { g, el: e.currentTarget };
       window.clearTimeout(tapped.current);
       window.setTimeout(() => ask.now(at), 60);
