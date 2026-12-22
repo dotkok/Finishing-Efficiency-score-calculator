@@ -228,6 +228,28 @@ def _candidate(n=480, through="2026-12-07"):
     return {"outfield": [head] + rows, "matches": [{}] + [dict(i=i, m=[]) for i in range(n)], "goals": [{}]}
 
 
+def test_an_own_goal_is_nobodys_chance():
+    """The feed lists it among the other side's shots, under the name of whoever put it in, with an xG."""
+    inc = [{"type": "goal", "goal_type": "ownGoal", "minute": 30, "is_home": True, "player_id": 9},
+           {"type": "goal", "goal_type": "ownGoal", "minute": 40, "is_home": True, "player_id": 8},
+           {"type": "goal", "goal_type": "regular", "minute": 50, "is_home": False, "player_id": 9}]
+    mp = [{"player_id": 1, "team_id": 10, "minutes_played": 90}, {"player_id": 8, "team_id": 20, "minutes_played": 90},
+          {"player_id": 9, "team_id": 20, "minutes_played": 90}]
+    shots = [{"min": 20, "home": True, "xg": 0.1, "type": "miss", "player_id": 1},
+             {"min": 31, "home": True, "xg": 0.6, "type": "goal", "player_id": 9},      # a minute out, as the feed can be
+             {"min": 40, "home": True, "xg": 0.9, "type": "goal", "player_id": 8},
+             {"min": 50, "home": False, "xg": 0.4, "type": "goal", "player_id": 9}]     # and his own, at the right end
+    s = _season(inc, mp, shots)
+    ch = outfield.chances(s)
+    assert sorted(ch.index) == [(1, 1), (1, 9)]
+    assert tuple(ch.loc[(1, 9)]) == (0.4, 1, 1)
+    M = outfield.match_rows(s).set_index("player_id")
+    assert (M.at[1, "f"], M.at[1, "ag"], M.at[1, "F"], M.at[1, "A"]) == (0.1, 0.4, 0.1, 0.4)
+    assert (M.at[9, "f"], M.at[9, "ag"]) == (0.4, 0.1)
+    assert (M.at[1, "gf"], M.at[1, "ga"]) == (2, 1)     # the score has them
+    assert len(shots) == 4                              # and the feed's own list is left as it was
+
+
 def test_every_hand_in_a_goal_is_counted():
     # [in the move, assisted, scored]: six hands in two goals, two of them written down nowhere
     head = outfield.goal_head([{}, {}], {1: [2, 0, 0], 2: [0, 1, 0], 3: [0, 1, 2]}, {3: [], 1: []})
@@ -329,7 +351,7 @@ TESTS = [test_trim, test_fetch_reads_settles_and_stops_at_the_limit, test_positi
          test_the_few_get_a_position_and_change_nobody_elses, test_what_happened_while_a_player_was_on,
          test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_everyone_in_a_move_has_it,
          test_about_plays_one_move_a_team,
-         test_every_hand_in_a_goal_is_counted, test_the_gate, test_write_is_whole, test_weights]
+         test_an_own_goal_is_nobodys_chance, test_every_hand_in_a_goal_is_counted, test_the_gate, test_write_is_whole, test_weights]
 
 
 def main() -> int:

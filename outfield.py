@@ -255,6 +255,24 @@ def _red(x: dict) -> bool:
     return x["type"] == "card" and "red" in str(x.get("card_type") or x.get("card") or x.get("color") or "").lower()
 
 
+def shots_of(s: Season, i) -> list:
+    """A match's shots, shoot-outs and own goals left out.
+
+    The feed lists an own goal among the shots of the side it counted for,
+    under the name of whoever put it in, with an xG of about a half (all 63 of
+    them, 2026-12-22). It is no chance either of them made: the feed's own
+    totals for the player leave it out, all 63 times.
+    """
+    shots = [x for x in ((s.stats.get(i) or {}).get("shotmap") or []) if x.get("sit") != "shootout"]
+    for q in s.inc.get(i, ()):
+        if q["type"] == "goal" and q.get("goal_type") == "ownGoal":
+            its = [x for x in shots if x.get("type") == "goal" and x.get("player_id") == q.get("player_id")
+                   and bool(x.get("home")) == bool(q["is_home"])]
+            if its:
+                shots.remove(min(its, key=lambda x: abs((x.get("min") or 0) - q["minute"])))
+    return shots
+
+
 def match_rows(s: Season) -> pd.DataFrame:
     """A row a player-match: their counters, and the xG and goals for and against while they were on."""
     rows = []
@@ -271,15 +289,13 @@ def match_rows(s: Season) -> pd.DataFrame:
             if _red(x) and x.get("player_id"):
                 off.setdefault(x["player_id"], mn)
         st = s.stats.get(i) or {}
-        sh = st.get("shotmap") or []
+        sh = shots_of(s, i)
         side = {h: ((st.get("stats") or {}).get(h) or {}).get("ball_possession") for h in ("home", "away")}
         for r in s.mp[i]:
             home = r["team_id"] == e["home_team_id"]
             a, b = on.get(r["player_id"], 0), off.get(r["player_id"], 200)
             f = ag = gf = ga = F = A = 0
             for x in sh:
-                if x.get("sit") == "shootout":
-                    continue
                 t, xg, mine = x["min"], x.get("xg") or 0, x["home"] == home
                 if mine:
                     F += xg
@@ -304,11 +320,11 @@ def match_rows(s: Season) -> pd.DataFrame:
 
 
 def chances(s: Season) -> pd.DataFrame:
-    """Each player's shots in each match, penalties and shoot-outs left out:
+    """Each player's shots in each match, penalties, shoot-outs and own goals left out:
     what they were worth, how many, and how many clear ones (xG 0.35 or more)."""
     rows = [dict(ev=e, player_id=x["player_id"], npx=x.get("xg") or 0, nsh=1, big=int((x.get("xg") or 0) >= .35))
-            for e, st in s.stats.items() for x in (st.get("shotmap") or [])
-            if x.get("sit") not in ("shootout", "penalty") and x.get("player_id")]
+            for e in s.stats for x in shots_of(s, e)
+            if x.get("sit") != "penalty" and x.get("player_id")]
     return pd.DataFrame(rows, columns=["ev", "player_id", "npx", "nsh", "big"]).groupby(["ev", "player_id"])[["npx", "nsh", "big"]].sum()
 
 
@@ -757,8 +773,8 @@ def measure_steadiness(new: dict, log=print) -> dict:
     def fes_half(half):
         rows = []
         for p, e in zip(half.player_id, half.ev):
-            for x in (s.stats.get(e) or {}).get("shotmap") or []:
-                if x.get("player_id") == p and x.get("sit") != "shootout":
+            for x in shots_of(s, e):
+                if x.get("player_id") == p:
                     rows.append(dict(pid=p, ev=e, xG=x.get("xg") or 0, g=x["type"] == "goal", sot=x["type"] in ("goal", "save")))
         q = pd.DataFrame(rows)
         q["big"] = q.xG >= .35
