@@ -132,6 +132,31 @@ class Season:
         self.inc = {int(k): json.loads(b)["incidents"] for k, b in c.execute("select key,body from bz_raw where kind='inc'")}
         self.mp = {int(k): json.loads(b) for k, b in c.execute("select key,body from bz_raw where kind='mp'")}
         c.close()
+        self.copies = self.one_of_each()
+
+    def one_of_each(self) -> list:
+        """Keep one entry a fixture, and say what was left out: [(kept, left out)].
+
+        A league's clubs meet once at each ground, but the feed can list the
+        match twice under two ids (first seen 2026-12-22), and both would then
+        count. The one people played in stays; of two that were both played, as
+        when a match is stopped and played again, the later. Nothing is chosen
+        until the details of both have been read.
+        """
+        fixtures, out = defaultdict(list), []
+        for i, (lg, e) in self.events.items():
+            fixtures[(lg, e["home_team"], e["away_team"])].append(i)
+        for same in fixtures.values():
+            if len(same) < 2 or any(i not in self.inc or i not in self.mp for i in same):
+                continue
+            keep = max(same, key=lambda i: (bool(self.mp[i]), bool((self.stats.get(i) or {}).get("shotmap")),
+                                            self.events[i][1]["event_date"], i))
+            for i in same:
+                if i != keep:
+                    out.append((self.events[keep][1], self.events[i][1]))
+                    for kept in (self.events, self.inc, self.mp, self.stats):
+                        kept.pop(i, None)
+        return out
 
     def missing(self) -> list:
         """League matches whose details have not been read yet."""
@@ -609,6 +634,9 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
     gap = s.missing()
     if gap:
         raise RuntimeError(f"{len(gap)} of {len(s.events)} matches have no details yet; the scores wait for all of them")
+    for e, x in s.copies:
+        said = lambda m: f"{m['event_date'][:10]}, {m.get('home_score')}-{m.get('away_score')}, id {m['id']}"   # noqa: E731
+        log(f"Listed twice by the feed: {e['home_team']} v {e['away_team']}. Kept {said(e)}; left out {said(x)}")
     table = season_table(s)
     d = positions(table, s.known)
     names = {u: (p, q, lg) for u, p, q, lg in s.board[["_us_id", "Player", "Squad", "League"]].itertuples(index=False)}

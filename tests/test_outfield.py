@@ -245,6 +245,28 @@ def _candidate(n=480, through="2026-12-07"):
     return {"outfield": [head] + rows, "matches": [{}] + [dict(i=i, m=[]) for i in range(n)], "goals": [{}]}
 
 
+def test_a_match_the_feed_lists_twice_counts_once():
+    def twice(mp1, mp2, shots1=(), shots2=(), day2="2026-11-01T15:00:00+00:00"):
+        s = _season([], mp1, list(shots1))
+        s.events[2] = ("premier_league", {**s.events[1][1], "id": 2, "event_date": day2})
+        s.inc[2], s.stats[2] = [], {"shotmap": list(shots2)}
+        if mp2 is not None:
+            s.mp[2] = mp2
+        out = [(k["id"], x["id"]) for k, x in s.one_of_each()]
+        return out, sorted(s.events), sorted(s.stats)
+    ran, shot = [{"player_id": 1, "team_id": 10, "minutes_played": 90}], [{"min": 10, "home": True, "xg": 0.3}]
+    later = "2026-12-15T19:00:00+00:00"
+    assert twice(ran, [], shot, (), later) == ([(1, 2)], [1], [1])          # an empty copy, even a later one
+    assert twice([], ran) == ([(2, 1)], [2], [2])
+    assert twice([], [], shot, (), later) == ([(1, 2)], [1], [1])           # nobody listed: the one with shots
+    assert twice(ran, ran, shot, shot, later) == ([(2, 1)], [2], [2])       # stopped, then played again
+    assert twice(ran, None) == ([], [1, 2], [1, 2])                         # half read: wait, `missing` says so
+    s = _season([], ran, shot)      # the return match is another fixture
+    s.events[2] = ("premier_league", {**s.events[1][1], "id": 2, "home_team": "Away", "away_team": "Home"})
+    s.inc[2], s.mp[2] = [], ran
+    assert s.one_of_each() == [] and sorted(s.events) == [1, 2]
+
+
 def test_an_own_goal_is_nobodys_chance():
     """The feed lists it among the other side's shots, under the name of whoever put it in, with an xG."""
     inc = [{"type": "goal", "goal_type": "ownGoal", "minute": 30, "is_home": True, "player_id": 9},
@@ -389,7 +411,7 @@ TESTS = [test_trim, test_fetch_reads_settles_and_stops_at_the_limit, test_positi
          test_the_few_get_a_position_and_change_nobody_elses, test_what_happened_while_a_player_was_on,
          test_what_each_side_made_of_a_match, test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_everyone_in_a_move_has_it,
          test_about_plays_one_move_a_team,
-         test_an_own_goal_is_nobodys_chance, test_every_hand_in_a_goal_is_counted, test_the_gate, test_write_is_whole, test_weights]
+         test_a_match_the_feed_lists_twice_counts_once, test_an_own_goal_is_nobodys_chance, test_every_hand_in_a_goal_is_counted, test_the_gate, test_write_is_whole, test_weights]
 
 
 def main() -> int:
