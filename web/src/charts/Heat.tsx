@@ -8,6 +8,9 @@
  * - Nothing is drawn on top of it until it is asked. Point, tap or drag (or
  *   use the arrow keys) and a lens follows: the ground rises round it, what
  *   is inside it lights up, and the line under the map says what is there.
+ * - Press and the lens stays: the rest of the map steps back, and each thing
+ *   inside it can be pointed at, or walked through with the arrow keys, for a
+ *   card of its own. Press again, or Escape, to let go.
  * - Full motion: the points arrive in the order they happened, then the lines
  *   drift. Lighter and Still: the finished picture, unmoving; the lens works.
  *   Nothing runs while the map is off the screen.
@@ -26,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTier } from '../theme/quality.ts';
 import { Segmented } from '../ui/primitives.tsx';
+import { Raised, Tip } from './kit.tsx';
 import type { Plan, Spot } from './heat.ts';
 import { halfway, hills, pile, within } from './heat.ts';
 import './heat.css';
@@ -58,7 +62,7 @@ function readInk(): Ink {
 type To = (x: number, y: number) => [number, number];
 interface Scene { w: number; h: number; plan: Plan; spots: readonly Spot[]; spread: number; upto: number; to: To; moves: boolean; reach: number }
 /** Where the ground is lifted, in pixels, and how much of it has risen. */
-interface Press { x: number; y: number; up: number }
+interface Press { x: number; y: number; up: number; /** How far everything outside the lens has stepped back. */ back: number }
 interface Drawer {
   /** `half`: the height, as a share of the top, inside which half of everything lies. */
   draw: (f: Float32Array, top: number, s: Scene, ink: Ink, time: number, p: Press, half: number) => void;
@@ -78,7 +82,7 @@ uniform vec2 uCells;   // the grid's columns and rows
 uniform vec4 uM;       // a drawing's pixel to a place on the grid: m * (p - uO)
 uniform vec2 uO;
 uniform vec3 uBox;     // width and height in pixels, and how many of the screen's go to one
-uniform float uTop, uTime, uReach, uHalf;
+uniform float uTop, uTime, uReach, uHalf, uBack;
 uniform vec3 uPress;
 uniform vec3 uLine;
 uniform sampler2D uRamp; // 256 colours, faintest to hottest (ramp.ts)
@@ -127,6 +131,8 @@ void main() {
     c = mix(c, uLine, hl);
     a = max(a, hl);
   }
+  // the lens is held: what is outside it steps back
+  a *= 1.0 - 0.62 * uBack * smoothstep(0.92, 1.12, length(d));
   // nothing ends on a hard edge
   vec2 e = min(p, uBox.xy - p);
   a *= smoothstep(0.0, 14.0, min(e.x, uBox.y - p.y));
@@ -178,7 +184,7 @@ function webgl(canvas: HTMLCanvasElement): Drawer | null {
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   smooth();
   const u = (n: string) => gl.getUniformLocation(prog, n);
-  const at = { cells: u('uCells'), m: u('uM'), o: u('uO'), box: u('uBox'), top: u('uTop'), time: u('uTime'), reach: u('uReach'), half: u('uHalf'), press: u('uPress'), line: u('uLine') };
+  const at = { cells: u('uCells'), m: u('uM'), o: u('uO'), box: u('uBox'), top: u('uTop'), time: u('uTime'), reach: u('uReach'), half: u('uHalf'), back: u('uBack'), press: u('uPress'), line: u('uLine') };
   gl.uniform1i(u('uField'), 0);
   gl.uniform1i(u('uRamp'), 1);
   const colour = (l: WebGLUniformLocation | null, c: RGB) => gl.uniform3f(l, c[0] / 255, c[1] / 255, c[2] / 255);
@@ -203,6 +209,7 @@ function webgl(canvas: HTMLCanvasElement): Drawer | null {
       gl.uniform1f(at.time, time);
       gl.uniform1f(at.reach, s.reach);
       gl.uniform1f(at.half, half);
+      gl.uniform1f(at.back, p.back);
       gl.uniform3f(at.press, p.x, p.y, p.up);
       colour(at.line, ink.line);
       gl.clearColor(0, 0, 0, 0);
@@ -269,7 +276,8 @@ class Painter {
   private id = 0;
   private seen = false;
   private ink = readInk();
-  private press: Press = { x: 0, y: 0, up: 0 };
+  private press: Press = { x: 0, y: 0, up: 0, back: 0 };
+  private held = false;
   private aim: [number, number] | null = null;
   private canvas: HTMLCanvasElement;
   private pen: Drawer;
@@ -328,9 +336,16 @@ class Painter {
   }
 
   /** The ground rises here, or settles again. */
-  lift(at: [number, number] | null) {
+  lift(at: [number, number] | null, held: boolean) {
     if (at && this.press.up < 0.02) [this.press.x, this.press.y] = at;
     this.aim = at;
+    this.held = held;
+    if (this.s && !this.s.moves) {
+      // no travelling there: it is there
+      if (at) [this.press.x, this.press.y] = at;
+      this.press.back = held ? 1 : 0;
+      this.paint();
+    }
     this.run();
   }
 
@@ -355,7 +370,7 @@ class Painter {
     const step = (now: number) => {
       this.id = requestAnimationFrame(step);
       // the drift alone needs no more than 24 frames a second
-      const busy = this.mode !== 'rest' || this.aim || this.press.up > 0.002;
+      const busy = this.mode !== 'rest' || this.aim || this.press.up > 0.002 || this.press.back > 0.002;
       if (!busy && now - this.last < 40) return;
       const dt = Math.min(60, now - this.last);
       this.last = now;
@@ -367,6 +382,7 @@ class Painter {
         p.y += (this.aim[1] - p.y) * k;
       }
       p.up += ((this.aim ? 1 : 0) - p.up) * (1 - Math.exp(-dt / 160));
+      p.back += ((this.held ? 1 : 0) - p.back) * (1 - Math.exp(-dt / 70));
       this.paint();
     };
     this.id = requestAnimationFrame(step);
@@ -397,7 +413,7 @@ class Painter {
   }
 }
 
-function Glow({ scene, at }: { scene: Omit<Scene, 'moves'>; at: [number, number] | null }) {
+function Glow({ scene, at, held }: { scene: Omit<Scene, 'moves'>; at: [number, number] | null; held: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const painter = useRef<Painter | null>(null);
   const moves = useTier() === 'full';
@@ -423,13 +439,13 @@ function Glow({ scene, at }: { scene: Omit<Scene, 'moves'>; at: [number, number]
   const { w, h, plan, spots, spread, upto, reach } = scene;
   useEffect(() => { painter.current?.set({ ...scene, moves }); }, [w, h, plan, spots, spread, upto, reach, moves]); // eslint-disable-line react-hooks/exhaustive-deps
   const [x, y] = at ?? [null, null];
-  useEffect(() => { painter.current?.lift(x === null || y === null ? null : [x, y]); }, [x, y]);
+  useEffect(() => { painter.current?.lift(x === null || y === null ? null : [x, y], held); }, [x, y, held]);
   return <div ref={host} className="glow" aria-hidden="true" />;
 }
 
 // ── the map, and the lens ───────────────────────────────────────────────
 
-export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pitch, mark, on, onNear, label, said, read, less, more, half, note }: {
+export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pitch, mark, on, onNear, card, label, said, read, less, more, half, note }: {
   w: number; h: number; plan: Plan;
   /** In metres, in the order they happened: that is how they arrive. */
   spots: readonly Spot[];
@@ -449,6 +465,8 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
   on?: (i: number) => boolean;
   /** The point nearest the middle of the lens, for the other charts. */
   onNear?: (i: number | null) => void;
+  /** What a point's own card says. With it, pressing holds the lens still. */
+  card?: (i: number) => ReactNode;
   label: string;
   /** Under the map: where it is hottest, until the lens has something to say. */
   said: string;
@@ -459,6 +477,9 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
   note?: ReactNode;
 }) {
   const [at, setAt] = useState<[number, number] | null>(null);
+  const [held, setHeld] = useState(false);
+  /** Whose card is up, while the lens is held. */
+  const [pick, setPick] = useState<number | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const n = upto ?? spots.length;
   const o = to(0, 0);
@@ -471,29 +492,85 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
     const [dx, dy] = [at[0] - o[0], at[1] - o[1]];
     return within(spots, { x: (dx * (iy[1] - o[1]) - dy * (iy[0] - o[0])) / det, y: ((ix[0] - o[0]) * dy - (ix[1] - o[1]) * dx) / det }, reach, n);
   }, [at, spots, reach, n, w, h]); // eslint-disable-line react-hooks/exhaustive-deps
-  const near = found[0] ?? null;
+  const near = (held ? pick : null) ?? found[0] ?? null;
   const tell = useRef(onNear);
   tell.current = onNear;
   useEffect(() => { tell.current?.(near); }, [near]);
-  const point = (e: React.PointerEvent) => {
+  // a lens over nothing has nothing to hold: another player's map, or a season wound back
+  useEffect(() => { if (held && !found.length) setHeld(false); }, [held, found]);
+  const place = (e: React.PointerEvent | React.MouseEvent): [number, number] => {
     const b = svg.current!.getBoundingClientRect();
-    setAt([e.clientX - b.left, e.clientY - b.top]);
+    return [e.clientX - b.left, e.clientY - b.top];
+  };
+  /** Which of those inside the lens is under this place. */
+  const under = ([x, y]: [number, number], slack = 16) => {
+    let best: number | null = null;
+    let d = slack;
+    for (const i of found) {
+      const p = to(spots[i].x, spots[i].y);
+      const q = Math.hypot(p[0] - x, p[1] - y);
+      if (q < d) [best, d] = [i, q];
+    }
+    return best;
+  };
+  const point = (e: React.PointerEvent) => {
+    if (!held) return setAt(place(e));
+    if (e.pointerType === 'touch') return;
+    const i = under(place(e));
+    if (i !== null) setPick(i);
+  };
+  const letGo = () => { setHeld(false); setPick(null); };
+  const press = (e: React.MouseEvent) => {
+    if (!card) return;
+    const p = place(e);
+    if (!held || !at) {
+      if (!found.length) return;
+      setHeld(true);
+      setPick(under(p) ?? found[0]);
+      return;
+    }
+    const i = under(p, 20);
+    // on another of them: that one; anywhere else, the lens is let go, and is where the pointer is
+    if (i !== null && i !== pick) setPick(i);
+    else {
+      letGo();
+      setAt(p);
+    }
   };
   const key = (e: React.KeyboardEvent) => {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (e.key === 'Escape') setAt(null);
+    if (e.key === 'Escape') {
+      if (held) letGo();
+      else setAt(null);
+    }
+    if (card && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      if (held) letGo();
+      else if (found.length) {
+        setHeld(true);
+        setPick(found[0]);
+      }
+    }
     if (!d) return;
     e.preventDefault();
+    if (held && found.length) {
+      const k = Math.max(0, found.indexOf(pick ?? -1));
+      setPick(found[(k + d[0] + d[1] + found.length) % found.length]);
+      return;
+    }
     const [x, y] = at ? [at[0] + d[0] * R * 0.6, at[1] + d[1] * R * 0.6] : to(start.x, start.y);
     setAt([Math.max(0, Math.min(w, x)), Math.max(0, Math.min(h, y))]);
   };
   const lit = new Set(found);
+  const shown = held && card && pick !== null && lit.has(pick) ? pick : null;
+  const its = shown === null ? null : to(spots[shown].x, spots[shown].y);
   return (
-    <figure className="heatmap">
+    <figure className={`heatmap${held ? ' held' : ''}`}>
       <div className="heat-plot" style={{ width: w, height: h }}>
-        <Glow scene={{ w, h, plan, spots, spread, to, upto: n, reach: R }} at={at} />
-        <svg ref={svg} width={w} height={h} role="application" tabIndex={0} aria-label={`${label} ${said} The arrow keys move a lens over it, and the line below reads what is inside.`}
-          onPointerMove={point} onPointerDown={point} onPointerLeave={(e) => { if (e.pointerType !== 'touch') setAt(null); }} onKeyDown={key} onBlur={() => setAt(null)}>
+        <Glow scene={{ w, h, plan, spots, spread, to, upto: n, reach: R }} at={at} held={held} />
+        <svg ref={svg} width={w} height={h} role="application" tabIndex={0} aria-label={`${label} ${said} The arrow keys move a lens over it, and the line below reads what is inside.${card ? ' Enter holds it there: the arrow keys then go from one to the next, and Escape lets go.' : ''}`}
+          onPointerMove={point} onPointerDown={point} onClick={press}
+          onPointerLeave={(e) => { if (e.pointerType !== 'touch' && !held) setAt(null); }} onKeyDown={key} onBlur={() => { letGo(); setAt(null); }}>
           {pitch}
           <g className="lens-marks" aria-hidden="true">
             {spots.slice(0, n).map((s, i) => {
@@ -502,10 +579,12 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
               return <circle key={i} className={`${m.solid ? 'solid' : ''}${lit.has(i) || on?.(i) ? ' on' : ''}`.trim() || undefined} cx={p[0]} cy={p[1]} r={m.r} />;
             })}
           </g>
+          {its && <Raised x={its[0]} y={its[1]} r={mark(shown!).r + 1.5} top />}
           {at && <circle className="lens" cx={at[0]} cy={at[1]} r={R} aria-hidden="true" />}
         </svg>
+        {its && <Tip x={its[0]} y={its[1]} w={w}>{card!(shown!)}</Tip>}
       </div>
-      <p className="heat-read" aria-live="polite">{at ? read(found) : said}</p>
+      <p className="heat-read" aria-live="polite">{at ? read(found) : said}{card && at && !held && found.length > 0 && <span className="muted heat-hold"> Press to hold it there.</span>}{held && <span className="muted heat-hold"> Held: point at any of them. Press the map to let go.</span>}</p>
       <figcaption className="heat-foot">
         <span className="heat-keys">
           <span className="heat-key"><span>{less}</span><i aria-hidden="true" /><span>{more}</span></span>

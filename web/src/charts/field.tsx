@@ -9,6 +9,7 @@ import { say, sayName, topTen } from '../ui/primitives.tsx';
 import { HeatMap } from './Heat.tsx';
 import type { Spot as Warm } from './heat.ts';
 import { hills, peakOf, pile, PITCH, planOf, playedAt, spreadOf } from './heat.ts';
+import { GameTip } from './GameTip.tsx';
 import { PlayerTip, Raised, Tip } from './kit.tsx';
 import { easeHot, setHot, spotClass, useHot, useSpot } from './link.ts';
 
@@ -187,7 +188,7 @@ export function MatchHeat({ w, games, by, about }: { w: number; games: readonly 
   return (
     <HeatMap w={w} h={fieldH(w)} plan={WHOLE} spots={spots} spread={spread} reach={7} start={peak}
       to={(x, y) => [(x / PITCH.long) * w, (1 - y / PITCH.wide) * fieldH(w)]} pitch={<Field w={w} />} mark={() => ({ r: 3.6, solid: true })}
-      label="A heatmap of where they play, attacking to the right." said={playedAt(peak)} read={read}
+      label="A heatmap of where they play, attacking to the right." said={playedAt(peak)} read={read} card={(i) => <GameTip g={list[i]} by={by} />}
       less="Less often" more="Most often" half="Half their minutes inside this line" note={about && PLAYED_NOTE} />
   );
 }
