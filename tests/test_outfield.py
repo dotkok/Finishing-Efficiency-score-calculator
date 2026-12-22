@@ -222,6 +222,23 @@ def test_goal_moves_take_the_feed_with_care():
     assert g["a"] is None
 
 
+def test_what_each_side_made_of_a_match():
+    shots = [{"min": 10, "home": True, "xg": 0.31, "type": "goal", "player_id": 1}, {"min": 20, "home": True, "xg": 0.1, "type": "miss", "player_id": 1},
+             {"min": 30, "home": True, "xg": 0.57, "type": "goal", "player_id": 9},                     # the visitors' own goal
+             {"min": 40, "home": False, "xg": 0.76, "type": "goal", "player_id": 9, "sit": "penalty"},  # and their scorer's penalty
+             {"min": 121, "home": False, "xg": 0.76, "type": "goal", "player_id": 9, "sit": "shootout"}]
+    inc = [{"type": "goal", "goal_type": "regular", "minute": 10, "is_home": True, "player_id": 1},
+           {"type": "goal", "goal_type": "ownGoal", "minute": 30, "is_home": True, "player_id": 9},
+           {"type": "goal", "goal_type": "penalty", "minute": 40, "is_home": False, "player_id": 9}]
+    s = _season(inc, [], shots)
+    s.events[1][1].update(home_score=2, away_score=1)
+    s.events[2] = ("premier_league", {**s.events[1][1], "id": 2, "event_date": "2026-10-01T15:00:00+00:00", "home_team": "Away", "away_team": "Home",
+                                      "home_score": 0, "away_score": 0})     # an earlier match whose shots the feed has not got
+    assert outfield.meetings(s, {"Home": 4, "Away": 7}) == [
+        ["10-01", 7, 4, None, None, 0, None, None, 0],
+        ["11-01", 4, 7, 0.41, 2, 2, 0.76, 1, 1]]
+
+
 def _candidate(n=480, through="2026-12-07"):
     head = dict(roles=[], cols=["a", "b"], parts=[], through=through, players=n)
     rows = [dict(k=f"P{i}|T|L", i=i, r=i % 4, s=[5.0] * 8, c=[1, 2]) for i in range(n)]
@@ -247,6 +264,15 @@ def test_the_gate():
     bad = _candidate()
     bad["matches"].append(dict(i=10_000, m=[]))
     assert any("no row" in b for b in outfield.check(bad))
+    def met(*games):
+        c = _candidate()
+        c["matches"][0] = dict(opps=["A", "B"], games=list(games))
+        return outfield.check(c)
+    fine = ["11-01", 0, 1, 1.2, 9, 1, 0.4, 5, 0]
+    assert met(fine, ["12-01", 1, 0, 0, 0, 0, 2.1, 14, 3]) == []
+    assert any("cannot be read" in b for b in met(fine, ["12-01", 1, 2, 1, 1, 1, 1, 1, 1]))
+    assert any("listed twice" in b for b in met(fine, fine))
+    assert any("have no shots" in b for b in met(fine, ["12-01", 1, 0, None, None, 0, None, None, 0]))
     prev = _candidate(600)["outfield"]
     assert any("gone" in b for b in outfield.check(good, prev))
     newer = _candidate(through="2026-12-09")["outfield"]
@@ -327,7 +353,7 @@ def test_weights():
 TESTS = [test_trim, test_fetch_reads_settles_and_stops_at_the_limit, test_positions_the_listing_settles,
          test_percentiles_stay_inside_the_position, test_the_few_are_placed_among_the_scored_who_do_not_move,
          test_the_few_get_a_position_and_change_nobody_elses, test_what_happened_while_a_player_was_on,
-         test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_everyone_in_a_move_has_it,
+         test_what_each_side_made_of_a_match, test_goal_moves_attack_to_the_right, test_goal_moves_take_the_feed_with_care, test_everyone_in_a_move_has_it,
          test_about_plays_one_move_a_team,
          test_every_hand_in_a_goal_is_counted, test_the_gate, test_write_is_whole, test_weights]
 
