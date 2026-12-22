@@ -9,11 +9,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import { easeHot, setHot, useHot } from '../../charts/link.ts';
 import { moves } from '../../spatial/core/calm.ts';
+import type { Box } from '../../spatial/core/place.ts';
 import { Bust } from '../../ui/Bust.tsx';
 import type { Glide } from './glide.ts';
 import { glide } from './glide.ts';
-import type { Boxed, Place } from './ground.ts';
-import { edge, face, goal, ground, lines, part, strips } from './ground.ts';
+import type { Place } from './ground.ts';
+import { edge, face, goal, ground, lines, names, part, strips } from './ground.ts';
 import { usePoint, walk } from './point.tsx';
 
 /** What a pitch has room to say: the family name, with what belongs to it. */
@@ -22,10 +23,29 @@ const cut = (s: string) => (s.length > 13 ? `${s.split(' ').pop()!.slice(0, 13)}
 /** How gold: nothing below the middle of their position, all of it at the top. */
 export const goldOf = (pct: number) => Math.round(Math.max(0, Math.min(1, (pct - 40) / 58)) * 100);
 
+interface Fit { w: number; tall: boolean; rest: number; room: { top: number; foot: number; side: number }; R: number; full: number }
+/** Nobody is drawn further than this from where they played, in metres. */
+export const MOST = 3.5;
+/** Where everybody stands, and their names. */
+export function stand(rows: readonly Stood[], { w, tall, rest, room, R, full }: Fit) {
+  const g = ground(w, tall, { lie: rest, turn: 0 }, room);
+  // where a metre is drawn smallest: the far end, away from us
+  const metre = Math.abs(g.at(98, 98)[1] - (tall ? g.at(100, 98) : g.at(98, 100))[1]) / (tall ? 2.1 : 1.36);
+  const put = part(rows.map((row) => {
+    const [x, y] = g.at(...row.at);
+    const size = Math.max(R * 0.6, R * Math.sqrt(Math.min(1, row.mins / full)));
+    return { row, size, x, y, l: size, r: size, t: rest ? size * 1.5 : size, b: size * g.flat + (rest ? 5 : 0) };
+  }), w, g.H, MOST * metre);
+  const at = names(put.map((q) => ({ x: q.x, y: q.y, size: q.size, ry: q.size * g.flat, tall: rest ? q.size * 1.6 : q.size, half: (cut(last(q.row.name)).length * 6.5) / 2 })), w, g.H);
+  return { H: g.H, put: put.map((q, i) => ({ row: q.row, size: q.size, at: g.back(q.x, q.y), nm: at[i] })) };
+}
+
 export interface Stood { key: string; pid: number; name: string; at: Place; mins: number; /** 0 to 100, from goldOf. */ gold: number; /** For whoever cannot see it. */ say: string }
 export type Seat = 'stand' | 'above';
 const oval = (x: number, y: number, r: number, ry: number) => `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r} ${ry.toFixed(1)} 0 1 0 ${2 * r} 0a${r} ${ry.toFixed(1)} 0 1 0 ${-2 * r} 0Z`;
 
+/** Under the near line, level with whoever it is about: a card there covers nobody. */
+const CLEAR = { sides: ['below', 'above'], by: (m: Box, pitch: Box): Box => ({ x: m.x, y: pitch.y, w: m.w, h: pitch.h }), gap: 2 } as const;
 export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
   w: number; rows: readonly Stood[];
   /** The minutes that fill a coin. */
@@ -37,25 +57,16 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
   mean: number;
   onOpen: (key: string) => void; name: string; tip: (r: Stood) => ReactNode;
 }) {
-  const p = usePoint<Stood>();
+  const p = usePoint<Stood>(CLEAR);
   const hot = useHot();
   // on a phone the pitch stands up, so eleven names have somewhere to go
   const tall = w < 520;
-  const R = tall ? 20 : Math.min(29, w / 25);
+  const R = tall ? 17 : Math.min(25, w / 28);
   const thick = tall ? 5 : 7;
-  const rest = seat === 'above' ? 0 : tall ? 32 : 39;
+  const rest = seat === 'above' ? 0 : tall ? 30 : 36;
   const room = useMemo(() => (seat === 'above' ? { top: 8, foot: thick + 8, side: tall ? 6 : 18 } : { top: tall ? 26 : 34, foot: thick + 22, side: tall ? 6 : 18 }), [seat, tall, thick]);
 
-  const spots = useMemo(() => {
-    const g = ground(w, tall, { lie: rest, turn: 0 }, room);
-    const put = part(rows.map((r) => {
-      const [x, y] = g.at(...r.at);
-      const size = Math.max(R * 0.55, R * Math.sqrt(Math.min(1, r.mins / full)));
-      const half = Math.max(size, (cut(last(r.name)).length * 6.5) / 2) + 1;
-      return { r, size, x, y, l: half, r_: half, t: rest ? size * 2.1 : size, b: size * g.flat + (rest ? 5 : 0) + 15 };
-    }).map((q): Boxed & { row: Stood; size: number } => ({ row: q.r, size: q.size, x: q.x, y: q.y, l: q.l, r: q.r_, t: q.t, b: q.b })), w, g.H);
-    return { H: g.H, put: put.map((q) => ({ row: q.row, size: q.size, at: g.back(q.x, q.y) })) };
-  }, [w, tall, rest, room, rows, full, R]);
+  const spots = useMemo(() => stand(rows, { w, tall, rest, room, R, full }), [w, tall, rest, room, rows, full, R]);
   const all = useMemo(() => new Map(spots.put.map((q) => [q.row.key, q])), [spots]);
   const lit = hot !== null && all.has(hot) ? hot : null;
 
@@ -76,7 +87,7 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
   paint.current = () => {
     const [lie, turn] = now.current.look;
     const g = ground(w, tall, { lie, turn }, room);
-    const stands = rest ? Math.min(1, lie / rest) : lie / 39;
+    const stands = rest ? Math.min(1, lie / rest) : lie / 36;
     const set = (sel: string, d: string) => svg.current?.querySelector(sel)?.setAttribute('d', d);
     set('.face', face(g.at));
     set('.mown', strips(g.at));
@@ -103,7 +114,6 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
       if (el) {
         el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
         el.style.zIndex = String(10 + Math.round(y));
-        el.style.setProperty('--foot', `${(ry + high + 1).toFixed(1)}px`);
         el.style.setProperty('--stand', stands.toFixed(3));
         el.style.setProperty('--ry', `${ry.toFixed(1)}px`);
       }
@@ -169,10 +179,10 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
         <path className="net near" /><path className="frame near" />
       </svg>
       <div className="who" role="group" aria-label={`${name}’s players where they play, attacking ${tall ? 'up the page' : 'to the right'}. The arrow keys go through them.`} onKeyDown={walk}>
-        {near.map(({ row, size }, i) => {
+        {near.map(({ row, size, nm }, i) => {
           const m = p.on(row.key, row, () => onOpen(row.key));
           return (
-            <button key={row.key} type="button" data-mark data-t={row.key} tabIndex={i ? -1 : 0} className={lit === row.key ? 'hot' : undefined} style={{ '--r': `${size.toFixed(1)}px` } as React.CSSProperties} {...m}
+            <button key={row.key} type="button" data-mark data-t={row.key} tabIndex={i ? -1 : 0} className={`${lit === row.key ? 'hot' : ''}${nm ? '' : ' mute'}`.trim() || undefined} style={{ '--r': `${size.toFixed(1)}px`, '--nx': `${(nm?.[0] ?? 0).toFixed(1)}px`, '--ny': `${(nm?.[1] ?? size + 12).toFixed(1)}px` } as React.CSSProperties} {...m}
               onPointerEnter={(e) => { m.onPointerEnter(e); setHot(row.key); }} onPointerLeave={(e) => { m.onPointerLeave(e); easeHot(); }}
               onFocus={(e) => { m.onFocus(e); setHot(row.key); }} onBlur={() => { m.onBlur(); setHot(null); }} aria-label={row.say}>
               <Bust pid={row.pid} name={row.name} /><span className="nm">{cut(last(row.name))}</span>

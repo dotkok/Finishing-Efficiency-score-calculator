@@ -8,7 +8,7 @@ import { at, byMinutes, clubCounts, clubsOf, evenShare, formOf, goalFigures, han
 import type { ClubGame } from '../src/views/leagues/figures.ts';
 import { alikeTo, apart, effectOf, inCommon, leanOf, matchesOf, vectorsOf } from '../src/views/leagues/club.ts';
 import { endsOf, placeBy, strengthsOf } from '../src/views/leagues/ends.ts';
-import { ground, part } from '../src/views/leagues/ground.ts';
+import { ground, names, part } from '../src/views/leagues/ground.ts';
 
 const o = (name: string, squad: string, league: string, min: number, s0: number | null, c: Record<string, number> = {}): OutRow =>
   ({ key: `${name}|${squad}|${league}`, pid: 0, name, squad, league, role: 0, tag: '', also: [], guess: false, s: [s0, 5, 5, 5, 5, 5, null], p: [], c: { min, ...c } });
@@ -203,11 +203,23 @@ test('a point of the pitch can be found again in the drawing, however it lies', 
   assert.ok(Math.abs(ground(700, false, { lie: 0, turn: 0 }, room).at(50, 50, 2)[1] - ground(700, false, { lie: 0, turn: 0 }, room).at(50, 50)[1]) < 1e-9);
 });
 
-test('names that would cover each other are parted, and nobody else is moved', () => {
+test('players on top of each other are parted, never far from where they were', () => {
   const b = (x: number, y: number) => ({ x, y, l: 20, r: 20, t: 30, b: 15 });
-  const put = part([b(100, 100), b(110, 104), b(300, 100), b(-5, 5)], 400, 300);
+  const put = part([b(100, 100), b(110, 104), b(300, 100), b(-5, 5)], 400, 300, 60);
   assert.deepEqual([put[2].x, put[2].y], [300, 100]);
   assert.deepEqual([put[3].x, put[3].y], [20, 30], 'inside the drawing');
   const [p, q] = put;
   assert.ok(Math.abs(p.x - q.x) >= 39.9 || p.y + 15 <= q.y - 29.9 || q.y + 15 <= p.y - 29.9);
+  // eight in one spot have nowhere near to go: they overlap, and stay where they belong
+  for (const c of part(Array.from({ length: 8 }, () => b(200, 150)), 400, 300, 12)) assert.ok(Math.hypot(c.x - 200, c.y - 150) <= 12.01);
+});
+
+test('no name runs through another: it takes a free side, or waits to be pointed at', () => {
+  const p = (x: number, y: number) => ({ x, y, size: 20, ry: 16, tall: 32, half: 25 });
+  assert.deepEqual(names([p(200, 100)], 400, 300), [[0, 28.5]]);
+  const all = [p(200, 100), p(204, 104), p(196, 96), p(200, 108), p(203, 99), p(198, 101), p(201, 103), p(199, 98)];
+  const at = names(all, 400, 300);
+  assert.ok(at[0] && at.some((n) => n === null));
+  const put = at.flatMap((n, i) => (n ? [[all[i].x + n[0], all[i].y + n[1]]] : []));
+  for (let i = 0; i < put.length; i++) for (let j = i + 1; j < put.length; j++) assert.ok(Math.abs(put[i][0] - put[j][0]) > 47 || Math.abs(put[i][1] - put[j][1]) > 14, `${put[i]} and ${put[j]}`);
 });

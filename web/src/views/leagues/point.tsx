@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { DepthCard } from '../../spatial/components/DepthCard.tsx';
+import { DepthCard, z } from '../../spatial/components/DepthCard.tsx';
 import type { Spot } from '../../spatial/components/Popup.tsx';
 import { Popup } from '../../spatial/components/Popup.tsx';
 import { intent } from '../../spatial/core/intent.ts';
@@ -27,15 +27,28 @@ function view(): Box {
   const h = window.innerHeight - (document.querySelector<HTMLElement>('.tabbar')?.offsetHeight ?? 0);
   return { x: 0, y: top < h / 2 ? top : 0, w: document.documentElement.clientWidth, h: h - (top < h / 2 ? top : 0) };
 }
-function spotOf(n: Now<unknown>, sides?: Spot['sides']): Spot {
-  const b = boxOf(n.el.getBoundingClientRect());
+/** A mark's place on screen; one that is only a point (a player on the pitch) is as big as what stands on it. */
+function boxAt(el: Element): Box {
+  const own = el.getBoundingClientRect();
+  if (own.width && own.height) return boxOf(own);
+  const all = [...el.children].map((c) => c.getBoundingClientRect());
+  const [x, y] = [Math.min(...all.map((r) => r.left)), Math.min(...all.map((r) => r.top))];
+  return { x, y, w: Math.max(...all.map((r) => r.right)) - x, h: Math.max(...all.map((r) => r.bottom)) - y };
+}
+interface Where {
+  /** Where the card goes first, for a chart with something to read over it. */
+  sides?: Spot['sides'];
+  /** What it keeps clear of, when that is more than the mark; and how close it comes. */
+  by?: (mark: Box, chart: Box) => Box; gap?: number;
+}
+function spotOf(n: Now<unknown>, chart: Element | null, { sides, by, gap }: Where): Spot {
+  const b = boxAt(n.el);
   if (n.at) return { by: { x: b.x + n.at.x - 8, y: b.y + n.at.y - 8, w: 16, h: 16 } };
   // a mark as tall as its chart is read from beside it
-  return b.h > 150 ? { by: b, sides: ['right', 'left'], gap: 6 } : { by: b, sides };
+  return b.h > 150 ? { by: b, sides: ['right', 'left'], gap: 6 } : { by: by && chart ? by(b, boxOf(chart.getBoundingClientRect())) : b, sides, gap };
 }
 
-/** `sides`: where the card goes first, for a chart with something to read over it. */
-export function usePoint<T>(sides?: Spot['sides']) {
+export function usePoint<T>(where: Where = {}) {
   const box = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState<Now<T> | null>(null);
   const hover = useMemo(() => intent<Now<T>>((a, b) => a.id === b.id, setNow), []);
@@ -69,9 +82,9 @@ export function usePoint<T>(sides?: Spot['sides']) {
   });
   /** Read as a whole: the nearest point of the chart to the pointer, at once. */
   const show = (id: string, item: T, x: number, y: number) => { if (box.current) hover.now({ id: `${id}`, item, el: box.current, at: { x, y } }); };
-  const spot = useMemo(() => (now ? spotOf(now, sides) : null), [now, moved]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spot = useMemo(() => (now ? spotOf(now, box.current, where) : null), [now, moved]); // eslint-disable-line react-hooks/exhaustive-deps
   /** `bare`: what is given is a card already. */
-  const tip = (render: (item: T) => ReactNode, bare = false) => <Popup spot={spot} view={view}>{now && (bare ? render(now.item) : <DepthCard className="lx-card" sheets={1}>{render(now.item)}</DepthCard>)}</Popup>;
+  const tip = (render: (item: T) => ReactNode, bare = false) => <Popup spot={spot} view={view}>{now && (bare ? render(now.item) : <DepthCard className="lx-card" sheets={1}><div className="sp-z" style={z(10)}>{render(now.item)}</div></DepthCard>)}</Popup>;
   return { box, on, tip, show, hide: hover.cancel, id: now?.id ?? null, item: now?.item ?? null };
 }
 

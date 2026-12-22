@@ -8,7 +8,7 @@ import { usePoint, walk } from './point.tsx';
 export interface LeanRow { id: string; name: string; note: string; lean: Lean; /** How many players the figure counts. */ n: number; place: number; of: number; usual: number; f: (v: number) => string }
 const last = (name: string) => { const p = name.split(' '); return p.length > 1 ? p.slice(1).join(' ') : name; };
 /** The club's share is written over each bar. */
-const UNDER = ['below', 'above'] as const;
+const UNDER = { sides: ['below', 'above'] } as const;
 const pct = (v: number) => `${Math.round(100 * v)}%`;
 
 export function Leans({ rows, onOpen }: { rows: readonly LeanRow[]; onOpen: (key: string) => void }) {

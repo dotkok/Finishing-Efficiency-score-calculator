@@ -305,7 +305,7 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
               <Segmented label="Seen" value={seat} onChange={setSeat} options={[{ value: 'stand', label: 'From the stand' }, { value: 'above', label: 'From above' }]} />
             </>
           )}
-          note={`${met ? 'Only its ranked players are drawn, and only those on for 20 minutes or more.' : 'These are averages of a season, not a formation: the line-ups are not in this data.'} Players who would cover each other are moved a little apart. Goalkeepers are not scored here, so none is drawn.`}>
+          note={`${met ? 'Only its ranked players are drawn, and only those on for 20 minutes or more.' : 'These are averages of a season, not a formation: the line-ups are not in this data.'} Players on top of each other are moved apart, but never more than three and a half metres. Goalkeepers are not scored here, so none is drawn.`}>
           {() => (
             <div className="lx-side">
               <div>

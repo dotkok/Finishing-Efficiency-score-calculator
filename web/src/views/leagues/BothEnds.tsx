@@ -28,7 +28,7 @@ export function Corners({ w, all, me, openClub }: { w: number; all: readonly End
   const shown: { e: Ends; x: number; y: number; half: number }[] = [];
   for (const e of [me, ...all.filter((q) => q !== me)]) {
     const [half, cx, cy] = [short(e.name).length * 3.1, x(e.f), y(e.a)];
-    const room = [[0, -14], [0, 15], [half + 11, 0], [-half - 11, 0]].map(([dx, dy]) => ({ e, x: cx + dx, y: cy + dy, half }))
+    const room = [[0, -14], [0, 15], ...(e === me ? [[12 - half, 19]] : []), [half + 11, 0], [-half - 11, 0]].map(([dx, dy]) => ({ e, x: cx + dx, y: cy + dy, half }))
       .find((n) => n.x - half > pad.l && n.x + half < w && n.y > pad.t + 22 - (e === me ? 14 : 0) && n.y < H - pad.b - 18
         && !shown.some((o) => Math.abs(o.x - n.x) < o.half + half + 3 && Math.abs(o.y - n.y) < 13)
         && !all.some((o) => o !== e && Math.abs(x(o.f) - n.x) < half + 6 && Math.abs(y(o.a) - n.y) < 12));
