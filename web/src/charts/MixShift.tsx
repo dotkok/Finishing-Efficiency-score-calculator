@@ -11,6 +11,7 @@ import { useFollow } from '../spatial/components/useFollow.ts';
 import { moves } from '../spatial/core/calm.ts';
 import { css, EASE, MS, play } from '../spatial/core/motion.ts';
 import { ALONG } from '../spatial/core/spring.ts';
+import { cards } from '../ui/cards.ts';
 import { leave, peek } from '../ui/preview/peek.ts';
 import { easeHot, setHot, useHot } from './link.ts';
 import type { Shift } from './Shapes.tsx';
@@ -167,7 +168,7 @@ export function MixShift({ w, items, selected, held, leans, onSelect, children }
       return;
     }
     setHot(r.key);
-    peek.over(about(r), e.clientX, e.clientY);
+    if (cards('mix-why')) peek.over(about(r), e.clientX, e.clientY);
   };
   const off = () => {
     clearTimeout(still.current.timer);
@@ -184,7 +185,7 @@ export function MixShift({ w, items, selected, held, leans, onSelect, children }
       const r = rows[Math.max(0, Math.min(rows.length - 1, to[e.key]))];
       setHot(r.key);
       setRest(r.key);
-      peek.now({ ...about(r), keyed: true });
+      if (cards('mix-why')) peek.now({ ...about(r), keyed: true });
       setSaid(`${r.name}: ${r.a} on your mix, ${r.b} on its own`);
     } else if ((e.key === 'Enter' || e.key === ' ') && asked) {
       e.preventDefault();

@@ -13,7 +13,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --experimental-strip-types --no-warnings --test tests/find.test.ts tests/heat.test.ts tests/few.test.ts tests/all.test.ts tests/leagues.test.ts tests/spatial.test.ts tests/fin.test.ts tests/scores.test.ts tests/stand.test.ts tests/why.test.ts",
+    "test": "node --experimental-strip-types --no-warnings --test tests/find.test.ts tests/heat.test.ts tests/few.test.ts tests/all.test.ts tests/leagues.test.ts tests/spatial.test.ts tests/fin.test.ts tests/scores.test.ts tests/stand.test.ts tests/why.test.ts tests/along.test.ts tests/hold.test.ts tests/cards.test.ts",
     "tokens": "node scripts/portfolio-tokens.mjs --write",
     "parity": "python ../tests/test_parity.py"
   },

@@ -35,6 +35,7 @@ import { Bust } from '../ui/Bust.tsx';
 import { Tag } from '../ui/OutBoard.tsx';
 import { Picker } from '../ui/Picker.tsx';
 import { Peek } from '../ui/preview/Peek.tsx';
+import { cards } from '../ui/cards.ts';
 import { askRow, hush, leave } from '../ui/preview/peek.ts';
 import { LeagueTag, ord, say, Segmented } from '../ui/primitives.tsx';
 import { Tie } from './Tie.tsx';
@@ -172,7 +173,7 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
           <div className="namechips" role="group" aria-label={`Put ${A.name} beside someone else`}>
             <span className="f-label">Try {A.name} against</span>
             {rivals(role === ALL ? peers(ra) : all, A, B).map(({ r, why }) => (
-              <button key={r.key} type="button" className="chip" onClick={() => { hush(r.key); setAB(A.key, r.key); }} onPointerEnter={(e) => { setHot(r.key); askRow.enter(r.key, e); }} onPointerMove={(e) => askRow.move(r.key, e)} onPointerLeave={() => { setHot(null); leave(); }}>{r.name} <span className="why">{why}</span></button>
+              <button key={r.key} type="button" className="chip" onClick={() => { hush(r.key); setAB(A.key, r.key); }} onPointerEnter={(e) => { setHot(r.key); if (cards('compare-players')) askRow.enter(r.key, e); }} onPointerMove={cards('compare-players') ? (e) => askRow.move(r.key, e) : undefined} onPointerLeave={() => { setHot(null); leave(); }}>{r.name} <span className="why">{why}</span></button>
             ))}
           </div>
         </div>

@@ -22,6 +22,7 @@ import { UnitTag } from '../ui/Unit.tsx';
 import { median, Tip } from './kit.tsx';
 import { setHot, useHot } from './link.ts';
 import type { Measure } from './measures.ts';
+import { cards } from '../ui/cards.ts';
 import { askScore } from '../ui/preview/peek.ts';
 import type { LensId } from '../out.ts';
 
@@ -79,7 +80,7 @@ const side = (l: Line, who: -1 | 1) => (l.lead === who ? ' up' : l.lead === 0 ? 
 /** Pressing a score's name shows the numbers behind it, beside the scores. */
 export interface PickLine { on: string; set: (id: string) => void }
 const Name = ({ l, text, pick }: { l: Line; text: string; pick?: PickLine }) => (pick
-  ? <button type="button" className="pickline" aria-pressed={pick.on === l.m.id} aria-label={`${text}: show its numbers`} {...askScore(l.m.id.slice(2) as LensId, 'line')} onClick={() => pick.set(l.m.id)}>{text}</button>
+  ? <button type="button" className="pickline" aria-pressed={pick.on === l.m.id} aria-label={`${text}: show its numbers`} {...(cards('compare-scores') && askScore(l.m.id.slice(2) as LensId, 'line'))} onClick={() => pick.set(l.m.id)}>{text}</button>
   : <>{text}</>);
 
 export function DuelBars({ lines, A, B, pick }: { lines: readonly Line[]; A: Ranked; B: Ranked; pick?: PickLine }) {

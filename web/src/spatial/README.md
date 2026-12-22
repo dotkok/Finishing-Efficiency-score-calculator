@@ -25,7 +25,7 @@ under all of it. It knows nothing about football, and needs no library.
 | --- | --- |
 | `core/motion.ts` | `MS` and `EASE`, the shared timings. `play(el, from)` brings an element to rest from somewhere. `when(curve, far)` says when a pen gets that far along |
 | `core/spring.ts` | `follow(start, each)`: values that chase a target without overshooting. Whatever answers the same movement shares `ALONG` |
-| `core/intent.ts` | `intent(same, show)`: whether the pointer means it. A rest and a speed gate to open; then it goes along at once |
+| `core/intent.ts` | `intent(same, show)`: whether the pointer means it. A rest and a speed gate to open; then it goes along at once. Whether a section has a card at all is `ui/cards.ts`'s to say |
 | `core/hold.ts` | `pointByHolding()`: press and hold, for a page that answers a mouse. Call it once. Whatever listens for a pointer resting on it answers a held finger too, so nothing is written twice |
 | `core/place.ts` | `place({ by, size, view })`: where a card goes |
 | `core/flip.ts` | `flip(root)`: `read()` before a list changes order, `play()` after |

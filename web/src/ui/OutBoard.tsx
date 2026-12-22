@@ -13,6 +13,7 @@ import { easeHot, setHot, useHot, useIsHot } from '../charts/link.ts';
 import type { Follower } from '../spatial/core/spring.ts';
 import { ALONG, follow } from '../spatial/core/spring.ts';
 import { FindNote } from './Missing.tsx';
+import { cards } from './cards.ts';
 import { askRow, askScore, leave, peek } from './preview/peek.ts';
 import { FesBar, LeagueTag, Segmented } from './primitives.tsx';
 
@@ -44,9 +45,9 @@ export const Row = memo(function Row({ r, on, second, by, onSelect }: { r: Ranke
   };
   return (
     <tr tabIndex={0} data-k={r.key} aria-selected={on} className={`${top(r) ? 'top' : ''}${hot ? ' hot' : ''}${second ? ' second' : ''}`.trim() || undefined}
-      onClick={() => onSelect(r.key)} onKeyDown={move} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); askRow.enter(r.key, e); }} onPointerMove={(e) => askRow.move(r.key, e)}
+      onClick={() => onSelect(r.key)} onKeyDown={move} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); if (cards('board-players')) askRow.enter(r.key, e); }} onPointerMove={cards('board-players') ? (e) => askRow.move(r.key, e) : undefined}
       onPointerLeave={() => { if (peek.open()?.keyed) return; easeHot(); leave(); }} onBlur={() => { setHot(null); peek.out(); }}
-      onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) { setHot(r.key); peek.now({ kind: 'player', key: r.key, from: 'row', el: e.currentTarget, keyed: true }); } }}>
+      onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) { setHot(r.key); if (cards('board-players')) peek.now({ kind: 'player', key: r.key, from: 'row', el: e.currentTarget, keyed: true }); } }}>
       <td className="n rank"><First r={r} /></td>
       <td className="l">
         <div className="who">
@@ -69,7 +70,7 @@ export function Item({ r, on, by, onSelect }: { r: Ranked; on: boolean; by: Lens
   return (
     <li>
       <button type="button" aria-current={on ? 'true' : undefined} onClick={() => onSelect(r.key)}
-        onPointerEnter={(e) => askRow.enter(r.key, e)} onPointerMove={(e) => askRow.move(r.key, e)} onPointerLeave={leave}>
+        {...(cards('board-players') && { onPointerEnter: (e: React.PointerEvent) => askRow.enter(r.key, e), onPointerMove: (e: React.PointerEvent) => askRow.move(r.key, e), onPointerLeave: leave })}>
         <span className="num rank"><First r={r} /></span>
         <span className="who">
           <span className="name">{r.name}</span>
@@ -178,8 +179,8 @@ export function OutBoard({ rows, query, elsewhere, word, selected, second, reach
     const on = l.id === by && !byName;
     return (
       <th key={l.id} scope="col" className={l.id === by ? 'fes' : 'n'} aria-sort={on ? (flip ? 'ascending' : 'descending') : 'none'}>
-        <button type="button" title={onPress ? undefined : `${l.name}: ${l.what}. Press to rank by it.`} aria-label={l.name}
-          {...(onPress && { ...askScore(l.id, 'head'), onBlur: () => peek.out(), onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) peek.now({ kind: 'score', key: l.id, from: 'head', el: e.currentTarget, keyed: true }); } })}
+        <button type="button" title={onPress && cards('board-scores') ? undefined : `${l.name}: ${l.what}. Press to rank by it.`} aria-label={l.name}
+          {...(onPress && cards('board-scores') && { ...askScore(l.id, 'head'), onBlur: () => peek.out(), onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) peek.now({ kind: 'score', key: l.id, from: 'head', el: e.currentTarget, keyed: true }); } })}
           onClick={() => { if (l.id !== by) setBy(l.id); else if (byName) setByName(false); else setFlip((f) => !f); }}>{l.col}{on ? arrow : ''}</button>
       </th>
     );

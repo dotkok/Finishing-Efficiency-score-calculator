@@ -10,7 +10,7 @@ const page = new EventTarget();
 const [a, b] = [new Spot(), new Spot()];
 let under: Spot = a;
 Object.assign(globalThis, { window: Object.assign(page, { setTimeout, clearTimeout }), Element: Spot, SVGSVGElement: class {}, PointerEvent: PE, document: { elementFromPoint: () => under } });
-const { answer, pointByHolding } = await import('../src/spatial/core/hold.ts');
+const { answer, holding, pointByHolding } = await import('../src/spatial/core/hold.ts');
 pointByHolding();
 /** Real touches only: the page's own events are the ones the finger makes up. */
 const touch = (type: string, more: object = {}) => {
@@ -20,6 +20,8 @@ const touch = (type: string, more: object = {}) => {
   return e;
 };
 
+/** Until the finger counts as held: on a busy computer that comes later than its 300 ms. */
+const rested = async () => { for (const t = performance.now(); !holding() && performance.now() - t < 3000;) await wait(10); };
 const fresh = () => { for (const s of [a, b]) s.said.length = 0; under = a; };
 /** Whether the page got to hear the click. */
 const clicked = () => { const e = new Event('click', { cancelable: true }); page.dispatchEvent(e); return !e.defaultPrevented; };
@@ -28,7 +30,7 @@ test('held still, it points like a mouse, and slides from one thing to the next'
   fresh();
   touch('pointerdown');
   assert.deepEqual(a.said, []);
-  await wait(340);
+  await rested();
   assert.deepEqual(a.said, ['pointerover', 'pointermove']);
   under = b;
   touch('pointermove', { clientX: 60 });
@@ -40,23 +42,23 @@ test('held still, it points like a mouse, and slides from one thing to the next'
 
 test('a card that came up takes the click with it; a plain button held for long still works', async () => {
   fresh();
-  touch('pointerdown'); await wait(340); answer(); touch('pointerup');
+  touch('pointerdown'); await rested(); answer(); touch('pointerup');
   assert.equal(clicked(), false);
   assert.equal(clicked(), true, 'only the one');
   under = b;
-  touch('pointerdown'); await wait(340); touch('pointerup');
+  touch('pointerdown'); await rested(); touch('pointerup');
   assert.equal(clicked(), true);
 });
 
 test('a chart that answered as it was touched counts as a card', async () => {
   fresh();
-  touch('pointerdown'); answer(); await wait(340); touch('pointerup');
+  touch('pointerdown'); answer(); await rested(); touch('pointerup');
   assert.equal(clicked(), false);
 });
 
 test('a scroll is not a hold, and nor is a tap', async () => {
   fresh();
-  touch('pointerdown'); touch('pointermove', { clientY: 40 }); await wait(340); touch('pointerup');
+  touch('pointerdown'); touch('pointermove', { clientY: 40 }); await wait(480); touch('pointerup');
   assert.deepEqual(a.said, []);
   touch('pointerdown'); await wait(60); touch('pointerup'); await wait(300);
   assert.deepEqual(a.said, []);
@@ -66,7 +68,7 @@ test('a scroll is not a hold, and nor is a tap', async () => {
 test('a tap that a busy phone hears about late is still a tap', async () => {
   fresh();
   const t = performance.now();
-  touch('pointerdown', { timeStamp: t }); await wait(340); answer();
+  touch('pointerdown', { timeStamp: t }); await rested(); answer();
   touch('pointerup', { timeStamp: t + 80 });
   assert.equal(a.said.at(-1), 'pointerout');
   assert.equal(clicked(), true);

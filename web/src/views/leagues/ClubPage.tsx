@@ -13,6 +13,8 @@ import type { Ranked } from '../../model.ts';
 import { keyOf, placeOf, theLeague } from '../../model.ts';
 import type { Few, Game, LensId, OutData, OutRow } from '../../out.ts';
 import { ALL, dateOf, dayOf, lensOf, loadFew, loadGames, loadShots, rankOut, roleOf } from '../../out.ts';
+import { DepthCard, z } from '../../spatial/components/DepthCard.tsx';
+import { cards } from '../../ui/cards.ts';
 import { ord, say, Segmented } from '../../ui/primitives.tsx';
 import { PlayerCard } from '../../ui/preview/PlayerCard.tsx';
 import '../../ui/preview/preview.css';
@@ -328,7 +330,9 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
                   <Team w={w} rows={stood} full={met ? 90 : Math.max(...team.map((r) => r.o!.c.min))} seat={seat} trail={wereAt} laid={laid} ink={ink} mean={mean} onOpen={go.onOpen} name={name} tip={(s) => {
                     const r = team.find((x) => x.key === s.key)!;
                     const g = gameOf(s.pid);
-                    return g && met ? <DayCard r={r} g={g} by={lens} when={`${met.home ? 'Home to' : 'Away to'} ${met.opp}`} /> : <PlayerCard r={r} board={board} many={roleOf(out, r.o!.role).many} by={lens} />;
+                    return g && met ? <DayCard r={r} g={g} by={lens} when={`${met.home ? 'Home to' : 'Away to'} ${met.opp}`} />
+                      : cards('club-players') ? <PlayerCard r={r} board={board} many={roleOf(out, r.o!.role).many} by={lens} />
+                      : <DepthCard className="lx-card" sheets={1}><div className="sp-z" style={z(10)}><p className="tip-name">{r.name}</p><p className="tip-nums num">{ord(r.rank)} of {r.of} {roleOf(out, r.o!.role).many} · {say(r)}</p></div></DepthCard>;
                   }} />
                 )}</Measure>
                 <p className="chart-key"><span><i className="lx-c big" /><i className="lx-c" />{met ? 'Minutes on the pitch' : 'Minutes this season'}</span><span><i className="lx-c big none" /><i className="lx-c big" />Ordinary, to the best</span><span><i className="lx-k bar dash" />How far up the team stood</span></p>

@@ -260,7 +260,7 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
   const SECTIONS = [['ch-explore', 'Your own'], ['ch-sig', L.name], ['ch-order', 'The order'], ['ch-where', 'Where'], ['ch-match', 'Match by match'], ['ch-leagues', 'Leagues'], ...(by === 'crea' ? [['ch-goals', 'Goals']] : [])];
   if (!board.length) return <p className="empty">No players match these filters.</p>;
   return (
-    <PeekHere.Provider value>
+    <PeekHere.Provider value="charts-rest">
     <SpotContext.Provider value={lit}>
       <div className="charts out">
         <div className="charts-bar">
@@ -273,7 +273,7 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
 
         <section id="ch-explore" className="csec" aria-labelledby="ch-explore-h">
           <h2 id="ch-explore-h" className="sr">Draw your own chart</h2>
-          <div className="cgrid"><Explore key={by} board={board} live={false} ex={ex} setEx={setEx} selected={selected} onSelect={sel} /></div>
+          <PeekHere.Provider value="charts-own"><div className="cgrid"><Explore key={by} board={board} live={false} ex={ex} setEx={setEx} selected={selected} onSelect={sel} /></div></PeekHere.Provider>
         </section>
 
         <section id="ch-sig" className="csec" aria-labelledby="ch-sig-h">

@@ -23,6 +23,7 @@ import { Bust } from './Bust.tsx';
 import { ChanceMap } from './ChanceMap.tsx';
 import { CopyLink } from './Focus.tsx';
 import { Tag } from './OutBoard.tsx';
+import { cards } from './cards.ts';
 import { Around, Facts, FewNote, matchBy, Place, placedIn, ScoreRows, Shape, Where } from './OutPanel.tsx';
 import { hush, PeekHere } from './preview/peek.ts';
 import { Peek } from './preview/Peek.tsx';
@@ -154,14 +155,14 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect: open, onCo
       <h3 id="pf-six" className="ctitle">Against other <em>{role.many}</em></h3>
       {narrow ? <ScoreRows p={p} board={field} by={by} setBy={setBy} onSelect={onSelect} /> : (
         <>
-          <p className="cguide">5 is the position’s average, and the large dot is {p.name}. Point at any tick to follow that player through every score, or press it to open them; press a score’s name to spread its players out. On the right is what each score is made of, how much each part counts, and the percentile on it.</p>
+          <p className="cguide">5 is the position’s average, and the large dot is {p.name}. Each tick is somebody else: point at one to see who, or press it to open them. Press a score’s name to spread its players out{!cards('player-crowd') && ' and follow anyone on it through the other six'}. On the right is what each score is made of, how much each part counts, and the percentile on it.</p>
           <Against key={p.key} p={p} board={field} by={by} setBy={setBy} onSelect={onSelect} />
         </>
       )}
     </section>
   );
   return (
-    <PeekHere.Provider value>
+    <PeekHere.Provider value="player-crowd">
     <article ref={carried} className="focus" aria-label={`${p.name}, player page`}>
       <div className={`pf-top${near ? '' : ' alone'}`}>
         <header className="plate pad pf-who reveal" style={step()}>

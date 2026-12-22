@@ -9,7 +9,7 @@
  * themselves, and OutFocus.tsx lays the same parts out on a page of their own.
  * `board` is always the player's own position, whatever the page is showing.
  */
-import { useContext, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { NEED } from '../find.ts';
 import type { Ranked } from '../model.ts';
 import type { Game, LensId, OutData } from '../out.ts';
@@ -25,7 +25,7 @@ import { Strip } from '../charts/Strip.tsx';
 import { Hex } from '../charts/WholePitch.tsx';
 import { Bust } from './Bust.tsx';
 import { Tag } from './OutBoard.tsx';
-import { askNear, askPart, leave, peek, PeekHere } from './preview/peek.ts';
+import { askNear, askPart, leave, peek, useCards } from './preview/peek.ts';
 import { CloseButton, FesBar, LeagueTag, ord, say } from './primitives.tsx';
 import { NameHead } from './NameHead.tsx';
 
@@ -61,8 +61,8 @@ export const FewNote = ({ p }: { p: Ranked }) => <>{Math.round(p.o!.c.min)} minu
 
 export function Facts({ p, board }: { p: Ranked; board: Board }) {
   const o = p.o!;
-  // their best and their weakest: where the page has cards, what each is made of
-  const asks = useContext(PeekHere);
+  // their best and their weakest, and what each is made of
+  const asks = useCards('player-sides');
   const lead = (l: (typeof SKILLS)[number], words: string) => (
     <span className="lead">{asks ? <button type="button" onBlur={leave}
       onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) peek.now({ kind: 'score', key: l.id, of: p, from: 'part', el: e.currentTarget.closest('ul')!, keyed: true }); }}>{words}</button> : words}</span>
@@ -86,8 +86,8 @@ export function Facts({ p, board }: { p: Ranked; board: Board }) {
 /** What a score is made of: each part as a percentile, and how much it counts. */
 export function Parts({ p, i }: { p: Ranked; i: number }) {
   const { p: parts } = p.o!;
-  // where the page has cards, each part has one: what it counts, their figure, and a typical one
-  const asks = useContext(PeekHere);
+  // what each part counts, their figure, and a typical one
+  const asks = useCards('player-scores');
   const id = SKILLS.find((l) => l.i === i)!.id;
   // Finishing is one part, and that has parts of its own: its card is the whole of it
   const ask = (j: number) => askPart(id, PART_NAMES[i].length > 1 ? j : undefined, p);
@@ -148,10 +148,10 @@ export function ScoreRows({ p, board, by, setBy, onSelect }: { p: Ranked; board:
 }
 
 export function Shape({ p, board, many, size }: { p: Ranked; board: Board; many: string; size: number }) {
+  const asks = useCards('player-sides');
   // whoever is pointed at anywhere on the page is laid over it
   const hot = useHot();
-  const them = hot && hot !== p.key ? board.find((r) => r.key === hot) : undefined;
-  const asks = useContext(PeekHere);
+  const them = asks && hot && hot !== p.key ? board.find((r) => r.key === hot) : undefined;
   const med = useMemo(() => SKILLS.map((l) => median(board.map((r) => r.o!.s[l.i] ?? NaN))), [board]);
   return <Hex size={size} asks={asks} guest={them ? them.o!.s.map((v) => v ?? NaN) : null} series={[{ id: 'm', label: `Median ${many.slice(0, -1)}`, values: med, tone: 'median' }, { id: 'p', label: p.name, values: p.o!.s.map((v) => v ?? NaN), tone: 'gold' }]} />;
 }
@@ -186,7 +186,7 @@ export function Where({ p, games, look, by, hot, setHot, on }: {
 
 /** The places above them and below: three of each, or `each`. */
 export function Around({ p, board, by, onSelect, h, each = 3 }: { p: Ranked; board: Board; by: LensId; onSelect: (key: string) => void; h: React.ReactNode; each?: number }) {
-  const asks = useContext(PeekHere);
+  const asks = useCards('player-sides');
   const at = board.findIndex((r) => r.key === p.key);
   // near an end of the list the window stops there, and stays as long
   const from = Math.max(0, Math.min(at - each, board.length - 2 * each - 1));

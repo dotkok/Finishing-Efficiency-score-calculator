@@ -2,8 +2,8 @@
  * What a chart says about the mark pointed at.
  * - Tip: a small slip of paper beside the mark. It travels from mark to mark
  *   instead of appearing at each, and fades where it was when nothing is next.
- * - PlayerTip: the same for a player. Where the page has cards (PeekHere), it
- *   asks for theirs; everywhere else it is a slip with their name.
+ * - PlayerTip: the same for a player. Where this chart has cards (PeekHere,
+ *   ui/cards.ts), it asks for theirs; everywhere else it is a slip with their name.
  * - Raised: the mark itself, brought forward and never moved.
  */
 import { useContext, useEffect, useLayoutEffect, useRef } from 'react';
@@ -15,6 +15,7 @@ import { answer } from '../spatial/core/hold.ts';
 import { MS, play } from '../spatial/core/motion.ts';
 import type { Follower } from '../spatial/core/spring.ts';
 import { ALONG, follow } from '../spatial/core/spring.ts';
+import { cards } from '../ui/cards.ts';
 import { askMark, byTouch, leave, PeekHere } from '../ui/preview/peek.ts';
 import { say, sayName } from '../ui/primitives.tsx';
 import './tip.css';
@@ -99,7 +100,8 @@ export function PlayerTip({ d, x, y, w, says, also, tap, keyed, rows, strip, tol
   /** Their figure, where there is no card to say it. */
   told?: string;
 }) {
-  const here = useContext(PeekHere) && !!d.o && !byTouch();
+  const place = useContext(PeekHere);
+  const here = !!place && cards(place) && !!d.o && !byTouch();
   const spot = useRef<HTMLElement>(null);
   const last = useRef<{ says?: ReactNode; tap?: ReactNode }>({});
   last.current = { says: (also || says) && <>{also && <p>{also}</p>}{says && <p>{says}</p>}</>, tap };

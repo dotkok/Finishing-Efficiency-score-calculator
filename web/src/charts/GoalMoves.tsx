@@ -24,6 +24,7 @@ import { pointed } from '../spatial/core/hold.ts';
 import { intent } from '../spatial/core/intent.ts';
 import { boxOf } from '../spatial/core/place.ts';
 import { readTier } from '../theme/quality.ts';
+import { cards } from '../ui/cards.ts';
 import { GoalCard } from '../ui/preview/GoalCard.tsx';
 import { view } from '../ui/preview/view.ts';
 import type { Option } from '../ui/Picker.tsx';
@@ -80,7 +81,7 @@ export function useBug() {
       ask.cancel();
     };
   }, [ask]);
-  const on = (g: Goal) => ({
+  const on = (g: Goal) => (cards('goals') ? {
     onPointerMove: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') ask.over({ g, el: e.currentTarget }, e.clientX, e.clientY); },
     onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') ask.out(); },
     onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) ask.now({ g, el: e.currentTarget, keyed: true }); },
@@ -94,7 +95,7 @@ export function useBug() {
       window.setTimeout(() => ask.now(at), 60);
       tapped.current = window.setTimeout(() => ask.cancel(), 3600);
     },
-  });
+  } : {});
   const spot = useMemo<Spot | null>(() => (shown ? { by: boxOf(shown.el.getBoundingClientRect()), sides: ['left', 'above', 'below'], gap: 14 } : null), [shown]);
   return { id, scores, shown, on, spot };
 }

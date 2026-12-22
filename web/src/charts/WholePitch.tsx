@@ -19,6 +19,7 @@ import type { LensId } from '../out.ts';
 import { SKILLS } from '../out.ts';
 import { useFollow } from '../spatial/components/useFollow.ts';
 import { Tip } from './kit.tsx';
+import { cards } from '../ui/cards.ts';
 import { askPlayer, askScore, leave, peek } from '../ui/preview/peek.ts';
 import type { Spot } from './link.ts';
 import { easeHot, setHot, useHot, useSpot } from './link.ts';
@@ -201,6 +202,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   const [said, setSaid] = useState('');
   /** Ask for a dot's card: when the pointer has rested, or at once for a key. */
   const ask = (d: Dot, e: React.PointerEvent | null) => {
+    if (!cards('pitch')) return;
     const el = svg.current!;
     const about = { kind: 'player', key: d.r.key, skill: d.i, from: 'dot', el, tip: { x: d.x, y: d.y } } as const;
     if (e) askPlayer(about, e.clientX, e.clientY);
@@ -320,7 +322,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
         }}>
         <g ref={words}>
         {SKILLS.map((l) => (
-          <text key={l.id} data-i={l.i} className={`rowname press${by === l.id ? ' on' : ''}${open === l.i ? ' opened' : ''}${pins && mine?.i === l.i ? ' asked' : ''}`} x={L - 10} textAnchor="end" aria-hidden="true" {...(pins && askScore(l.id, 'name'))}
+          <text key={l.id} data-i={l.i} className={`rowname press${by === l.id ? ' on' : ''}${open === l.i ? ' opened' : ''}${pins && mine?.i === l.i ? ' asked' : ''}`} x={L - 10} textAnchor="end" aria-hidden="true" {...(pins && cards('pitch') && askScore(l.id, 'name'))}
             onClick={(e) => { e.stopPropagation(); press(l); }}>{l.name}</text>
         ))}
         </g>
@@ -355,7 +357,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
       </svg>
       </div>
       {pins && <p className="sr" role="status">{said}</p>}
-      {mine && !pins && (
+      {mine && !(pins && cards('pitch')) && (
         <Tip x={mine.x} y={mine.y} w={w}>
           <p className="tip-name">{mine.r.name}</p>
           <p className="tip-sub">{mine.r.squad} · {mine.r.league}</p>
@@ -374,7 +376,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
           ))}
           <button type="button" className="chip" onClick={() => setKeep({})}>Clear</button>
         </div>
-      ) : <p className="hint">Drag along a row to keep only the players in that stretch. Press a score’s name to rank by it and open its row; press it again to close the row{pins && !narrow ? ', or point at it to see what it is made of' : ''}.</p>)}
+      ) : <p className="hint">Drag along a row to keep only the players in that stretch. Press a score’s name to rank by it and open its row; press it again to close the row{pins && !narrow && cards('pitch') ? ', or point at it to see what it is made of' : ''}.</p>)}
     </div>
   );
 }

@@ -15,6 +15,7 @@ import { Glide } from '../spatial/components/Glide.tsx';
 import { Picker } from '../ui/Picker.tsx';
 import { Peek } from '../ui/preview/Peek.tsx';
 import { MoveCard } from '../ui/preview/MoveCard.tsx';
+import { cards } from '../ui/cards.ts';
 import { askRow, askScore, byTouch, leave } from '../ui/preview/peek.ts';
 import { FesBar, ord } from '../ui/primitives.tsx';
 import { whyMoved } from '../why.ts';
@@ -95,7 +96,7 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
         <div className="mix-rows">
           {PARTS.map(({ id, name }, i) => (
             <label key={name} className="mix-row" data-line>
-              <span className={id ? 'asks-card' : undefined} {...(id && askScore(id, 'line'))}>{name}</span>
+              <span className={id && cards('mix-scores') ? 'asks-card' : undefined} {...(id && cards('mix-scores') && askScore(id, 'line'))}>{name}</span>
               <input type="range" className="scrub" min={0} max={80} value={w[i]} onPointerDown={() => setDrags(true)} onChange={(e) => { setMs(300); setW((o) => o.map((x, j) => (j === i ? Number(e.target.value) : x))); }} />
               <span className="num">{Math.round((100 * w[i]) / total)}%</span>
             </label>
@@ -115,7 +116,7 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
             const q = (was.get(r.key) ?? r.rank) - r.rank;
             return (
               <li key={r.key} data-flip={r.key}>
-                <button type="button" className={r.key === p.key ? 'me' : undefined} onClick={() => setWho(r.key)} onDoubleClick={() => onOpen(r.key)} onPointerEnter={(e) => { setHot(r.key); askRow.enter(r.key, e); }} onPointerMove={(e) => askRow.move(r.key, e)} onPointerLeave={() => { setHot(null); leave(); }}>
+                <button type="button" className={r.key === p.key ? 'me' : undefined} onClick={() => setWho(r.key)} onDoubleClick={() => onOpen(r.key)} onPointerEnter={(e) => { setHot(r.key); if (cards('mix-players')) askRow.enter(r.key, e); }} onPointerMove={cards('mix-players') ? (e) => askRow.move(r.key, e) : undefined} onPointerLeave={() => { setHot(null); leave(); }}>
                   <span className="num r">{placeOf(r)}</span>
                   <span className="n">{r.name}{q !== 0 && <span className={`mv${q > 0 ? ' up' : ''}`}> {q > 0 ? '↑' : '↓'}{Math.abs(q)}</span>}</span>
                   <FesBar v={r.fes} dp={1} />
@@ -130,7 +131,7 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
     </div>
 
       <div className="mix-shift">
-        <ChartPlate id="c-mixshift" wide title={<>Change the mix, change the <em>order</em></>} guide={same ? 'Drag a weight: the lines show who it moves.' : `Your top 15, and where ${every ? 'each position’s own weights put them on the same list' : 'the position’s own weights put them'}. Point at anyone to see why they moved; press to keep them there and compare.`} minH={420}>
+        <ChartPlate id="c-mixshift" wide title={<>Change the mix, change the <em>order</em></>} guide={same ? 'Drag a weight: the lines show who it moves.' : `Your top 15, and where ${every ? 'each position’s own weights put them on the same list' : 'the position’s own weights put them'}. Point at anyone to ${cards('mix-why') ? 'see why they moved' : 'follow them across'}; press to keep them there and compare.`} minH={420}>
           {(cw) => (
             <MixShift w={Math.min(cw, 820)} items={shift} selected={p.key} held={who === p.key} leans={drags} onSelect={(k) => { setTapped(byTouch()); setWho(k); }}>
               {tapped && who && <div className="ms-tapped">{tell(who)}</div>}

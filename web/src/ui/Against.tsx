@@ -2,10 +2,11 @@
  * The seven scores on a player's page, all of them open: everyone in the
  * position on a line each, and what the score is made of beside it.
  *
- * Point at somebody on any line and their card comes, and the two of them are
- * drawn down through all seven: whose page it is solid, the other dashed. Press
- * a score's name and its crowd spreads out while the other rows step back.
- * Point at a part, or a score's name, for what it counts and by how much.
+ * Point at a tick to see who it is. Press a score's name and its crowd spreads
+ * out while the other rows step back, and whoever is pointed at there is drawn
+ * down through all seven: whose page it is solid, the other dashed. Point at a
+ * part, or a score's name, for what it counts and by how much. Which of these
+ * bring a card is ui/cards.ts's to say.
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
@@ -16,6 +17,7 @@ import { useHot } from '../charts/link.ts';
 import { along, Strip } from '../charts/Strip.tsx';
 import { Thread } from '../charts/Thread.tsx';
 import { Glide } from '../spatial/components/Glide.tsx';
+import { cards } from './cards.ts';
 import { askScore, leave, peek } from './preview/peek.ts';
 import { one, Parts, pctOn, scoreOn } from './OutPanel.tsx';
 import { ord } from './primitives.tsx';
@@ -30,8 +32,9 @@ const UNDER = 40;
 const LEAST = 76;
 
 /** Whose page it is and whoever is pointed at, through every row. Only this is drawn again as the pointer goes from one to the next. */
-function Lines({ p, board, lay }: { p: Ranked; board: Board; lay: Lay }) {
-  const hot = useHot();
+function Lines({ p, board, lay, both }: { p: Ranked; board: Board; lay: Lay; /** Whoever is pointed at is drawn as well. */ both: boolean }) {
+  const lit = useHot();
+  const hot = both ? lit : null;
   const byKey = useMemo(() => new Map(board.map((r) => [r.key, r])), [board]);
   const them = hot && hot !== p.key ? byKey.get(hot) : undefined;
   const x = useMemo(() => along(lay.w), [lay.w]);
@@ -80,10 +83,10 @@ function Line({ p, board, l, by, setBy, onSelect, open, back, press }: {
   const pct = pctOn(board, p, l.i);
   const b = useMemo(() => (open === null ? null : besides(board, p, l.i)), [open, board, p, l.i]);
   const kin = useMemo(() => (b ? new Set([...b.over, ...b.under].map((r) => r.key)) : undefined), [b]);
-  const focus = { onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) peek.now({ kind: 'score', key: l.id, from: 'line', el: e.currentTarget.closest('li')!, keyed: true }); }, onBlur: leave };
+  const focus = { onFocus: (e: React.FocusEvent) => { if (cards('player-scores') && e.currentTarget.matches(':focus-visible')) peek.now({ kind: 'score', key: l.id, from: 'line', el: e.currentTarget.closest('li')!, keyed: true }); }, onBlur: leave };
   return (
     <li data-flip={l.id} data-line="" className={`${by === l.id ? 'on' : ''}${open === null ? '' : ' sl-open'}${back ? ' sl-waits' : ''}`.trim() || undefined}>
-      <div className="sl-name" {...askScore(l.id, 'line')}>
+      <div className="sl-name" {...(cards('player-scores') && askScore(l.id, 'line'))}>
         <h4><button type="button" aria-expanded={open !== null} onClick={press} {...focus}>{l.name}</button></h4>
         {by === l.id ? <span className="sl-by">the score chosen above</span> : <button type="button" className="link sl-by" onClick={() => setBy(l.id)} aria-label={`Rank everyone by ${l.name.toLowerCase()}`}>Rank by this</button>}
       </div>
@@ -131,7 +134,7 @@ export function Against({ p, board, by, setBy, onSelect }: { p: Ranked; board: B
           {SKILLS.map((l, k) => <Line key={l.id} p={p} board={board} l={l} by={by} setBy={setBy} onSelect={onSelect} open={open?.i === l.i ? open.h : null} back={!!open && open.i !== l.i} press={() => press(l.i, k)} />)}
         </ul>
       </Glide>
-      {lay && <Lines p={p} board={board} lay={lay} />}
+      {lay && <Lines p={p} board={board} lay={lay} both={!!open || cards('player-crowd')} />}
     </div>
   );
 }

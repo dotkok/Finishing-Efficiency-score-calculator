@@ -34,7 +34,7 @@ export interface Intent<T> {
 }
 
 export function intent<T>(same: (a: T, b: T) => boolean, show: (t: T | null) => void, o: IntentOptions = {}, clock: Clock = real): Intent<T> {
-  const { rest = 110, speed = 0.45, warm = 500, handover = 30, grace = 140 } = o;
+  const { rest = 300, speed = 0.45, warm = 500, handover = 30, grace = 140 } = o;
   let shown: T | null = null;
   let next: T | null = null;
   let timer: unknown = null;

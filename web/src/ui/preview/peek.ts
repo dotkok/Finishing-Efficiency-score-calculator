@@ -4,12 +4,15 @@
  * place (Peek.tsx). Lighting a player up is charts/link.ts and never waits;
  * this does, until the pointer has rested (spatial/core/intent.ts).
  */
-import { createContext, useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { Ranked } from '../../model.ts';
 import type { LensId } from '../../out.ts';
 import { pointed } from '../../spatial/core/hold.ts';
 import { intent } from '../../spatial/core/intent.ts';
+import { MS } from '../../spatial/core/motion.ts';
+import type { CardId } from '../cards.ts';
+import { cards } from '../cards.ts';
 
 export type Peek = {
   /** Where it was asked: a row of the board, a dot on the whole pitch, a score's name, a column's heading, a player's mark on any other chart, a score's name on a line of its own, a line of everybody, one of the parts of a score, or a short list to be left uncovered. */
@@ -34,8 +37,8 @@ export const peek = intent<Peek>(
 );
 export const usePeek = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => now);
 
-/** Headings are there to be pressed: they wait longer than a player does. */
-const WAIT = { row: 130, head: 300, name: 200, line: 200, part: 130 };
+/** A card is for stopping at somebody and not for passing over them (Grace, 2026-12-22). Headings are there to be pressed, and wait longer still. */
+const WAIT = { row: MS.state, head: MS.settle, name: MS.settle, line: MS.state, part: MS.state };
 /** What has just been pressed: its card has done its work, and does not come straight back. */
 let hushed: string | null = null;
 export const hush = (key: string) => { peek.cancel(); hushed = key; };
@@ -45,8 +48,10 @@ export function askPlayer(p: Extract<Peek, { kind: 'player' }>, x: number, y: nu
   hushed = null;
   peek.over(p, x, y, rest);
 }
-/** Whether this page has the card (Peek.tsx is on it). Where it has not, charts name a player on a slip of their own. */
-export const PeekHere = createContext(false);
+/** The page has the card (Peek.tsx is on it), and this is the switch its charts answer to (ui/cards.ts). Without either, a chart names a player on a small slip of its own. */
+export const PeekHere = createContext<CardId | null>(null);
+/** Whether this part of a page that has the card is one that brings it up. */
+export const useCards = (id: CardId) => useContext(PeekHere) !== null && cards(id);
 let pen = { x: 0, y: 0, touch: false };
 if (typeof window !== 'undefined') {
   const at = (e: PointerEvent) => { pen = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; };

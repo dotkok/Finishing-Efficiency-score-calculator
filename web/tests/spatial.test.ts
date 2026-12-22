@@ -79,9 +79,9 @@ const asking = () => {
 test('a card waits for the pointer to rest', () => {
   const { h, seen, it } = asking();
   it.over('a', 0, 0);
-  h.pass(100);
+  h.pass(280);
   assert.deepEqual(seen, []);
-  h.pass(20);
+  h.pass(30);
   assert.deepEqual(seen, ['a']);
 });
 
@@ -99,7 +99,7 @@ test('a sweep across many opens none of them', () => {
 test('once one is open the next takes its place at once, however fast, and a gap between them does not blink', () => {
   const { h, seen, it } = asking();
   it.over('a', 0, 0);
-  h.pass(120);
+  h.pass(320);
   it.out();
   h.pass(100);
   it.over('b', 300, 0);
