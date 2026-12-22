@@ -29,7 +29,10 @@ import { Clubs, columns } from './leagues/Clubs.tsx';
 import type { Column, M } from './leagues/Columns.tsx';
 import { Columns } from './leagues/Columns.tsx';
 import { Even, signed2 } from './leagues/Even.tsx';
+import { ClubPick } from './leagues/ClubPick.tsx';
 import { clubNames, Form } from './leagues/Form.tsx';
+import { TablePlate } from './leagues/Table.tsx';
+import { tableOf } from './leagues/table.ts';
 import { goalCards, Goals } from './leagues/Goals.tsx';
 import { Style } from './leagues/Style.tsx';
 import './leagues/leagues.css';
@@ -248,6 +251,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
         </section>
         <dl className="strip lx-strip">{strip.map((s) => <div key={s.l}><dt className="kicker">{s.l}</dt><dd className="num">{s.v}<span className="dsub">{s.sub}</span></dd></div>)}</dl>
         <div className="lx-stack">
+          {scored && ends && <TablePlate key={lg} league={lg} ends={ends} openClub={(c) => openClub(lg, c)} />}
           {style.length > 0 && (
             <ChartPlate id="lx-style" wide title={<>How it <em>plays</em></>} minH={620} tools={styleTools}
               guide={`${lg} in gold${beside ? `, ${beside} in ink` : ''}. Press a mark to put that league beside it.`}>
@@ -264,8 +268,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
           {scored && out && (
             <ChartPlate id="lx-form" wide title={<>Through the <em>season</em></>} minH={400}
               guide={`Each club’s ${by === 'all' ? 'match score' : `${what} score`}, averaged over its last five matches. 5 is an ordinary match.`}
-              tools={<label className="lx-vs"><span className="f-label">Club</span><select className="input" value={shown ?? ''} onChange={(e) => setLine(e.target.value)}>
-                {clubNames(out, lg).map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
+              tools={<span className="lx-vs"><span className="f-label" aria-hidden="true">Club</span><ClubPick league={lg} names={clubNames(out, lg)} table={ends ? tableOf(ends.filter((e) => e.league === lg)) : null} value={shown ?? ''} onPick={setLine} /></span>}
               note="Up and down compare a club’s last five matches with its first five. Five is a small sample and the opponents differ, so take it as form, not as proof: a club’s own page sets each match beside its opponent. Every position counts here, and finishing does not: one match says too little about it.">
               {(w) => <Form out={out} league={lg} by={by} club={shown} setClub={setLine} w={w} />}
             </ChartPlate>
@@ -277,7 +280,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
             {colNote}
           </section>
           {goalPlate}
-          <Limits scored={scored} unit={unit} season={season} />
+          <Limits scored={scored} tables={!!ends} unit={unit} season={season} />
         </div>
       </div>
     );
@@ -340,12 +343,12 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
         {strong && (
           <ChartPlate id="lx-even" wide title={<>How even is <em>it?</em></>} minH={420}
             guide="A dot a club: the goals its chances were worth, less the other side’s, a game. Level is the upright line; the figure is how far a typical club sits from it. Press a club to open it."
-            note="Read from the chances with each club’s ranked players on the pitch, whatever the position above. There are no results or tables in this data.">
+            note="Read from the chances with each club’s ranked players on the pitch, whatever the position above.">
             {(w) => <Even clubs={strong} leagues={leagues} w={w} onClub={openClub} onLeague={open} />}
           </ChartPlate>
         )}
         {goalPlate}
-        <Limits scored={scored} unit={unit} season={season} />
+        <Limits scored={scored} tables={!!ends} unit={unit} season={season} />
       </div>
     </div>
   );
@@ -359,14 +362,14 @@ function GoalsPart({ goals, out, leagues, a, b }: { goals: ReadonlyMap<string, G
   return <Goals cards={cards} leagues={leagues} a={a} b={b} />;
 }
 
-function Limits({ scored, unit, season }: { scored: boolean; unit: string; season: SeasonId }) {
+function Limits({ scored, tables, unit, season }: { scored: boolean; tables: boolean; unit: string; season: SeasonId }) {
   return (
     <section className="lx-limits" aria-labelledby="lx-limits-h">
       <h3 id="lx-limits-h" className="kicker">What this cannot tell you</h3>
       <ul>
         <li>Which {unit} is the hardest. Everyone is scored on what they did against their own {unit}’s teams, so more high scores can mean better players or easier opponents.</li>
         {season === '2015' && <li>Anything about the Bundesliga: the 2015/16 release holds only one club’s matches.</li>}
-        {scored && <li>Results, points or tables: the data has none, so a club’s chances stand in for them.</li>}
+        {scored && !tables && <li>Results, points or tables: the data has none, so a club’s chances stand in for them.</li>}
         {!scored && <li>How a {unit} plays without the ball: this view has finishing only{season === '2026' ? '. Choose another score above for the rest' : ', and only 2026/27 has more'}.</li>}
         <li>How it compares with another season: scores are set against the players of their own.</li>
       </ul>

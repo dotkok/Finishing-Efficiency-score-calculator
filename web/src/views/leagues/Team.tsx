@@ -2,8 +2,9 @@
  * A club's players where they play, on a pitch that lies on the page
  * (ground.ts): each stands on a coin, as wide as their minutes and as gold as
  * their score. A season is their average places; one match is where each of
- * them played that day. Pointing at a player lays out every match of theirs,
- * so an average place says how much it hides.
+ * them played that day. Pointing at a player raises their season's heatmap
+ * under them (relief.ts), or lays out each match of theirs as a dot, so an
+ * average place says how much it hides.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
@@ -15,7 +16,10 @@ import type { Glide } from './glide.ts';
 import { glide } from './glide.ts';
 import type { Place } from './ground.ts';
 import { edge, face, goal, ground, lines, names, part, strips } from './ground.ts';
+import { inkAt } from './heatink.ts';
 import { usePoint, walk } from './point.tsx';
+import type { Were } from './relief.ts';
+import { between, drawn, heatOf, heightAt, hottest, STEPS, terraces, TOP } from './relief.ts';
 
 /** What a pitch has room to say: the family name, with what belongs to it. */
 export const last = (name: string) => { const p = name.split(' '); return p.length > 1 ? p.slice(1).join(' ') : name; };
@@ -46,13 +50,15 @@ const oval = (x: number, y: number, r: number, ry: number) => `M${(x - r).toFixe
 
 /** Under the near line, level with whoever it is about: a card there covers nobody. */
 const CLEAR = { sides: ['below', 'above'], by: (m: Box, pitch: Box): Box => ({ x: m.x, y: pitch.y, w: m.w, h: pitch.h }), gap: 2 } as const;
-export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
+export function Team({ w, rows, full, seat, trail, laid, ink, mean, onOpen, name, tip }: {
   w: number; rows: readonly Stood[];
   /** The minutes that fill a coin. */
   full: number;
   seat: Seat;
   /** Where a player was in each of their matches. */
-  trail: (pid: number) => readonly Place[];
+  trail: (pid: number) => readonly Were[];
+  /** What is laid out for the player pointed at, and the heatmap's colours. */
+  laid: 'heat' | 'dots'; ink: Uint8Array;
   /** How far up the pitch the team stood, on average: 0 to 100. */
   mean: number;
   onOpen: (key: string) => void; name: string; tip: (r: Stood) => ReactNode;
@@ -68,7 +74,10 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
 
   const spots = useMemo(() => stand(rows, { w, tall, rest, room, R, full }), [w, tall, rest, room, rows, full, R]);
   const all = useMemo(() => new Map(spots.put.map((q) => [q.row.key, q])), [spots]);
-  const lit = hot !== null && all.has(hot) ? hot : null;
+  // a finger is gone once it has tapped, but the card it opened is still about someone
+  const lit = hot !== null && all.has(hot) ? hot : p.id !== null && all.has(p.id) ? p.id : null;
+  const heats = useMemo(() => new Map(rows.map((r) => [r.key, heatOf(trail(r.pid))])), [rows, trail]);
+  const want = laid === 'heat' && lit ? heats.get(lit) ?? null : null;
 
   // the drawing is one thing, moved by hand: React says what is on it, this says where
   const now = useRef({ look: [moves() ? 0 : rest, 0] as readonly number[], at: new Map<string, Glide>() });
@@ -82,6 +91,27 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
     due.current = true;
     queueMicrotask(() => { due.current = false; paint.current(); });
   };
+  // the hill under whoever is pointed at: how far up it is, and how far from the last player's to this one's
+  const hill = useRef({ from: null as Float32Array | null, to: null as Float32Array | null, now: null as Float32Array | null, cut: [] as ReturnType<typeof terraces>, of: null as Float32Array | null, k: 0, start: 0, end: 0, up: 0 });
+  const rise = useRef<Glide | null>(null);
+  useLayoutEffect(() => {
+    const h = hill.current;
+    rise.current ??= glide([0, 0], ([k, up]) => {
+      h.k = k;
+      h.up = Math.max(0, up / 100);
+      if (h.from && h.to) h.now = between(h.from, h.to, h.end > h.start ? (k - h.start) / (h.end - h.start) : 1);
+      soon();
+    });
+    if (want && want !== h.to) {
+      // from flat ground it only rises; from another player's it becomes theirs on the way
+      h.from = h.up < 0.05 || !h.now ? want : h.now;
+      h.to = want;
+      h.now = h.from;
+      h.start = h.k;
+      h.end += 100;
+    }
+    rise.current.to([h.end, want ? 100 : 0]);
+  }, [want]); // eslint-disable-line react-hooks/exhaustive-deps
   // it is seen from above first, and lies back as it comes into view
   const seen = useRef(!moves());
   paint.current = () => {
@@ -99,9 +129,23 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
       set(far ? '.frame.far' : '.frame.near', f.frame);
       set(far ? '.net.far' : '.net.near', f.net);
     }
+    const h = hill.current;
+    const up = h.now ? h.up : 0;
+    if (h.now && up && h.of !== h.now) { h.cut = terraces(h.now); h.of = h.now; }
+    const mound = svg.current?.querySelector<SVGGElement>('.hill');
+    if (mound) {
+      mound.style.opacity = String(Math.min(1, up * 1.5));
+      STEPS.forEach((_, i) => {
+        const [wall, tread] = [mound.children[2 * i], mound.children[2 * i + 1]];
+        const step = (TOP * up) / STEPS.length;
+        wall.setAttribute('d', up ? drawn(h.cut[i], g.at, step * i) : '');
+        tread.setAttribute('d', up ? drawn(h.cut[i], g.at, step * (i + 1)) : '');
+      });
+    }
     for (const [key, q] of all) {
       const place = now.current.at.get(key)?.now() ?? q.at;
-      const [x, y] = g.at(place[0], place[1]);
+      // whoever stands where the hill is stands on it
+      const [x, y] = g.at(place[0], place[1], up ? heightAt(h.now!, place[0], place[1]) * TOP * up : 0);
       const ry = q.size * g.flat;
       const high = 5 * stands;
       const coin = svg.current?.querySelector(`[data-b="${CSS.escape(key)}"]`);
@@ -116,11 +160,12 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
         el.style.zIndex = String(10 + Math.round(y));
         el.style.setProperty('--stand', stands.toFixed(3));
         el.style.setProperty('--ry', `${ry.toFixed(1)}px`);
+        el.style.setProperty('--rise', `${(g.at(place[0], place[1])[1] - y).toFixed(1)}px`);
       }
     }
-    const h = lit ? all.get(lit)! : null;
-    const from = h ? g.at(...(now.current.at.get(lit!)?.now() ?? h.at) as unknown as Place) : null;
-    const pts = h ? trail(h.row.pid).map((q) => g.at(...q)) : [];
+    const who = lit && !want ? all.get(lit)! : null;
+    const from = who ? g.at(...(now.current.at.get(lit!)?.now() ?? who.at) as unknown as Place) : null;
+    const pts = who ? trail(who.row.pid).map((q) => g.at(q[0], q[1])) : [];
     set('.trail', from ? pts.map((q) => `M${from[0].toFixed(1)} ${from[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('') : '');
     set('.were', pts.map((q) => oval(q[0], q[1], 3.2, 3.2 * g.flat)).join(''));
   };
@@ -138,7 +183,7 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
     paint.current();
   }, [all, rest, w]);
   useLayoutEffect(() => { paint.current(); });
-  useEffect(() => () => { look.current?.stop(); look.current = null; now.current.at.forEach((f) => f.stop()); now.current.at.clear(); }, []);
+  useEffect(() => () => { look.current?.stop(); look.current = null; rise.current?.stop(); rise.current = null; now.current.at.forEach((f) => f.stop()); now.current.at.clear(); }, []);
 
   const settle = useRef(() => {});
   settle.current = () => look.current?.to([rest, 0]);
@@ -168,10 +213,14 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
   };
   const near = [...spots.put].sort((a, b) => b.row.mins - a.row.mins);
   return (
-    <div className={`lx-team ${seat}${lit ? ' lit' : ''}`} ref={p.box} style={{ height: spots.H }} {...grab}>
+    <div className={`lx-team ${seat}${lit ? ' lit' : ''}${want ? ' warm' : ''}`} ref={p.box} style={{ height: spots.H }} {...grab}>
       <svg ref={svg} width={w} height={spots.H} aria-hidden="true">
         <path className="edge" /><path className="face" /><path className="mown" /><path className="lines" /><path className="mean" />
         <path className="net far" /><path className="frame far" />
+        <g className="hill">{STEPS.flatMap((s, i) => {
+          const c = inkAt(ink, (s + (STEPS[i + 1] ?? 1)) / 2);
+          return [<path key={`w${s}`} className="wall" style={{ '--c': c, fillOpacity: 0.3 + 0.7 * s } as React.CSSProperties} />, <path key={`t${s}`} className="tread" style={{ '--c': c, fillOpacity: 0.42 + 0.58 * s } as React.CSSProperties} />];
+        })}</g>
         <path className="trail" /><path className="were" />
         {spots.put.map(({ row }) => (
           <g key={row.key} data-b={row.key} className={`coin${lit === row.key ? ' hot' : ''}`} style={{ '--gold-part': `${row.gold}%` } as React.CSSProperties}><path className="shade" /><path className="rim" /><path className="top" /></g>
@@ -184,7 +233,7 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
           return (
             <button key={row.key} type="button" data-mark data-t={row.key} tabIndex={i ? -1 : 0} className={`${lit === row.key ? 'hot' : ''}${nm ? '' : ' mute'}`.trim() || undefined} style={{ '--r': `${size.toFixed(1)}px`, '--nx': `${(nm?.[0] ?? 0).toFixed(1)}px`, '--ny': `${(nm?.[1] ?? size + 12).toFixed(1)}px` } as React.CSSProperties} {...m}
               onPointerEnter={(e) => { m.onPointerEnter(e); setHot(row.key); }} onPointerLeave={(e) => { m.onPointerLeave(e); easeHot(); }}
-              onFocus={(e) => { m.onFocus(e); setHot(row.key); }} onBlur={() => { m.onBlur(); setHot(null); }} aria-label={row.say}>
+              onFocus={(e) => { m.onFocus(e); setHot(row.key); }} onBlur={() => { m.onBlur(); setHot(null); }} aria-label={heats.get(row.key) ? `${row.say}. ${hottest(heats.get(row.key)!)}` : row.say}>
               <Bust pid={row.pid} name={row.name} /><span className="nm">{cut(last(row.name))}</span>
             </button>
           );

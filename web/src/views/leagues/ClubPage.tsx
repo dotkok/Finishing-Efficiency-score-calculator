@@ -30,12 +30,18 @@ import { signed2 } from './Even.tsx';
 import type { Club, Strength, StyleMeasure } from './figures.ts';
 import { at, byMinutes, clubsOf, enoughFor, evenShare, formOf, movedClub, placeIn, theBest } from './figures.ts';
 import { Corners, EndsTable, Mirror } from './BothEnds.tsx';
+import { ClubPick } from './ClubPick.tsx';
 import { DayCard } from './DayCard.tsx';
 import type { Ends } from './ends.ts';
 import { placeBy } from './ends.ts';
 import type { LeanRow } from './Leans.tsx';
 import { Leans } from './Leans.tsx';
 import { Matches } from './Matches.tsx';
+import type { Standing } from './table.ts';
+import { tableOf } from './table.ts';
+import { Pips, standingOf } from './Table.tsx';
+import { gradient } from '../../charts/ramp.ts';
+import { useHeatInk } from './heatink.ts';
 import type { Seat, Stood } from './Team.tsx';
 import { goldOf, Team } from './Team.tsx';
 
@@ -50,7 +56,7 @@ const listed = (v: string[]) => (v.length > 1 ? `${v.slice(0, -1).join(', ')} an
 export interface Ways { onOpen: (key: string) => void; openClub: (lg: string, club: string) => void; onClub: (c: string) => void; back: () => void }
 
 /** The name, what it is among its league's, and the ways on from it. */
-function Head({ name, league, names, say: line, strip, go }: { name: string; league: string; names: string[]; say: ReactNode; strip: { l: string; v: ReactNode; sub: string }[]; go: Ways }) {
+function Head({ name, league, names, table = null, say: line, strip, go }: { name: string; league: string; names: string[]; table?: readonly Standing[] | null; say: ReactNode; strip: { l: string; v: ReactNode; sub: string }[]; go: Ways }) {
   return (
     <>
       <section className="lx-head" aria-labelledby="lx-title">
@@ -60,8 +66,8 @@ function Head({ name, league, names, say: line, strip, go }: { name: string; lea
           <p>{line}</p>
         </div>
         <div className="lx-acts">
-          <label className="lx-vs"><span className="f-label">Club</span>
-            <select className="input" value={name} onChange={(e) => go.openClub(league, e.target.value)}>{names.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+          <span className="lx-vs"><span className="f-label" aria-hidden="true">Club</span>
+            <ClubPick league={league} names={names} table={table} value={name} onPick={(c) => go.openClub(league, c)} /></span>
           <button type="button" className="pill" onClick={() => go.onClub(name)}>Open on the board</button>
         </div>
       </section>
@@ -157,6 +163,8 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
   const [rows, setRows] = useState<'numbers' | 'scores'>('numbers');
   const [look, setLook] = useState<'shots' | 'heat'>('shots');
   const [seat, setSeat] = useState<Seat>('stand');
+  const [laid, setLaid] = useState<'heat' | 'dots'>('heat');
+  const ink = useHeatInk();
   /** The match the pitch shows; none is the whole season. */
   const [day, setMatch] = useState<string | null>(null);
   const [games, setGames] = useState<Map<number, Game[]> | 'bad' | null>(null);
@@ -234,7 +242,7 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
   const minutes = stood.reduce((t, s) => t + s.mins, 0);
   const mean = minutes ? stood.reduce((t, s) => t + s.at[0] * s.mins, 0) / minutes : NaN;
   const gameOf = (pid: number) => (met && games && games !== 'bad' ? games.get(pid)?.find((x) => x.day === met.day && x.opp === met.opp) ?? null : null);
-  const wereAt = useCallback((pid: number) => (games && games !== 'bad' ? (games.get(pid) ?? []).flatMap((g) => (g.x === null || g.y === null ? [] : [[g.x, g.y] as const])) : []), [games]);
+  const wereAt = useCallback((pid: number) => (games && games !== 'bad' ? (games.get(pid) ?? []).flatMap((g) => (g.x === null || g.y === null ? [] : [[g.x, g.y, g.mins] as const])) : []), [games]);
   const thatDay = met ? team.flatMap((r) => { const g = gameOf(r.o!.pid); return g ? [{ r, g }] : []; }).sort((a, b) => (b.g.s[lens] ?? 0) - (a.g.s[lens] ?? 0)) : [];
   const toPitch = (d: string) => {
     setMatch(d);
@@ -251,11 +259,14 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
     return [say(true).length ? `both high for ${listed(say(true))}` : '', say(false).length ? `both low for ${listed(say(false))}` : ''].filter(Boolean).join('; ') || 'alike in being near the middle';
   };
   const gap = goals - xg;
+  const table = useMemo(() => (ends ? tableOf(ends.filter((e) => e.league === league)) : null), [ends, league]);
+  const stands = standingOf(table, name);
   return (
     <>
-      <Head name={name} league={league} names={names} go={go}
+      <Head name={name} league={league} names={names} table={table} go={go}
         say={<>{club ? club.rows.length : 0} ranked players.{known.length > 0 && <> In {theLeague(league)} it has {listed(known.map((k) => `the ${k}`))}.</>} This page counts every position, whatever is chosen above.</>}
         strip={[
+          ...(stands ? [{ l: 'In the table', v: <>{ord(stands.n)}<Pips form={stands.form} /></>, sub: `${stands.pts} points from ${stands.p} matches` }] : []),
           { l: 'Overall', v: n1(club?.all ?? NaN), sub: place ? `${ord(place)} of ${placed} in the league` : 'too few players to place' },
           { l: 'Chances for, less against', v: signed2(v), sub: Number.isFinite(v) ? `xG a game, ${ord(strength.filter((s) => s.v > v).length + 1)} of ${strength.length}` : 'not known' },
           { l: `Of the best ${best.length}`, v: String(club?.best ?? 0), sub: `an even share is ${(evenShare(best.length, counts).get(league)! / counts.get(league)!).toFixed(1)}` },
@@ -305,18 +316,21 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
               <Segmented label="Seen" value={seat} onChange={setSeat} options={[{ value: 'stand', label: 'From the stand' }, { value: 'above', label: 'From above' }]} />
             </>
           )}
-          note={`${met ? 'Only its ranked players are drawn, and only those on for 20 minutes or more.' : 'These are averages of a season, not a formation: the line-ups are not in this data.'} Players on top of each other are moved apart, but never more than three and a half metres. Goalkeepers are not scored here, so none is drawn.`}>
+          note={`${met ? 'Only its ranked players are drawn, and only those on for 20 minutes or more.' : 'These are averages of a season, not a formation: the line-ups are not in this data.'} Players on top of each other are moved apart, but never more than three and a half metres. Goalkeepers are not scored here, so none is drawn.${laid === 'heat' ? ' The heatmap is made from one average place a match, counted by minutes, not from every touch.' : ''}`}>
           {() => (
             <div className="lx-side">
               <div>
+                <div className="lx-laid"><span>Point at a player for their season’s</span>
+                  <Segmented label="Shown for the player pointed at" value={laid} onChange={setLaid} options={[{ value: 'heat', label: 'Heatmap' }, { value: 'dots', label: 'Matches' }]} />
+                  <p className="chart-key">{laid === 'heat' ? <span>Less often<i className="lx-k heat" style={{ background: gradient(ink) }} />Most often</span> : <span><i className="lx-k were" />One match: their average place that day</span>}</p></div>
                 <Measure>{(w) => (
-                  <Team w={w} rows={stood} full={met ? 90 : Math.max(...team.map((r) => r.o!.c.min))} seat={seat} trail={wereAt} mean={mean} onOpen={go.onOpen} name={name} tip={(s) => {
+                  <Team w={w} rows={stood} full={met ? 90 : Math.max(...team.map((r) => r.o!.c.min))} seat={seat} trail={wereAt} laid={laid} ink={ink} mean={mean} onOpen={go.onOpen} name={name} tip={(s) => {
                     const r = team.find((x) => x.key === s.key)!;
                     const g = gameOf(s.pid);
                     return g && met ? <DayCard r={r} g={g} by={lens} when={`${met.home ? 'Home to' : 'Away to'} ${met.opp}`} /> : <PlayerCard r={r} board={board} many={roleOf(out, r.o!.role).many} by={lens} />;
                   }} />
                 )}</Measure>
-                <p className="chart-key"><span><i className="lx-c big" /><i className="lx-c" />{met ? 'Minutes on the pitch' : 'Minutes this season'}</span><span><i className="lx-c big none" /><i className="lx-c big" />Ordinary, to the best</span><span><i className="lx-k bar dash" />How far up the team stood</span><span><i className="lx-k were" />Pointed at: where they were in each match</span></p>
+                <p className="chart-key"><span><i className="lx-c big" /><i className="lx-c" />{met ? 'Minutes on the pitch' : 'Minutes this season'}</span><span><i className="lx-c big none" /><i className="lx-c big" />Ordinary, to the best</span><span><i className="lx-k bar dash" />How far up the team stood</span></p>
               </div>
               {met ? <div><h4 className="kicker">{dayOf({ day: met.day } as Game)}, {met.home ? 'home to' : 'away to'} {met.opp}</h4>
                 <Players rows={thatDay.map(({ r, g }) => ({ key: r.key, name: r.name, note: `${g.mins}′`, v: (g.s[lens] ?? NaN).toFixed(1), top: (g.s[lens] ?? 0) >= 9 }))} onOpen={go.onOpen} /></div>

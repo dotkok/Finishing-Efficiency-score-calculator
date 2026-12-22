@@ -8,6 +8,7 @@ import { at, byMinutes, clubCounts, clubsOf, evenShare, formOf, goalFigures, han
 import type { ClubGame } from '../src/views/leagues/figures.ts';
 import { alikeTo, apart, effectOf, inCommon, leanOf, matchesOf, vectorsOf } from '../src/views/leagues/club.ts';
 import { endsOf, placeBy, strengthsOf } from '../src/views/leagues/ends.ts';
+import { markOf, resultOf, tableOf } from '../src/views/leagues/table.ts';
 import { ground, names, part } from '../src/views/leagues/ground.ts';
 
 const o = (name: string, squad: string, league: string, min: number, s0: number | null, c: Record<string, number> = {}): OutRow =>
@@ -222,4 +223,19 @@ test('no name runs through another: it takes a free side, or waits to be pointed
   assert.ok(at[0] && at.some((n) => n === null));
   const put = at.flatMap((n, i) => (n ? [[all[i].x + n[0], all[i].y + n[1]]] : []));
   for (let i = 0; i < put.length; i++) for (let j = i + 1; j < put.length; j++) assert.ok(Math.abs(put[i][0] - put[j][0]) > 47 || Math.abs(put[i][1] - put[j][1]) > 14, `${put[i]} and ${put[j]}`);
+});
+
+test('the table goes by points, then goal difference, then goals, and shares a place when all are level', () => {
+  const g = (day: string, home: string, away: string, h: number, a: number): Meeting =>
+    ({ day, date: Number(day.replace('-', '')), home, away, h: { xg: h / 2, n: 9, g: h }, a: { xg: a / 2, n: 9, g: a } });
+  const ends = endsOf([g('09-01', 'A', 'B', 2, 0), g('09-08', 'C', 'D', 3, 1), g('09-15', 'B', 'C', 1, 1), g('09-22', 'D', 'A', 0, 0), g('09-29', 'E', 'F', 0, 0)], () => 'X');
+  const line = (r: ReturnType<typeof tableOf>[number]) => [r.n, r.name, r.p, `${r.w}-${r.d}-${r.l}`, `${r.gf}:${r.ga}`, r.gd, r.pts];
+  assert.deepEqual(tableOf(ends).map(line), [
+    [1, 'C', 2, '1-1-0', '4:2', 2, 4], [2, 'A', 2, '1-1-0', '2:0', 2, 4],
+    [3, 'E', 1, '0-1-0', '0:0', 0, 1], [3, 'F', 1, '0-1-0', '0:0', 0, 1],
+    [5, 'B', 2, '0-1-1', '1:3', -2, 1], [5, 'D', 2, '0-1-1', '1:3', -2, 1]]);
+  assert.deepEqual(tableOf(ends)[0].form.map(resultOf), ['W', 'D']);
+  assert.deepEqual(tableOf(ends, 'home').slice(0, 2).map(line), [[1, 'C', 1, '1-0-0', '3:1', 2, 3], [2, 'A', 1, '1-0-0', '2:0', 2, 3]]);
+  assert.deepEqual(['cup', '', 'off', 'down'], [0, 4, 15, 16].map((i) => markOf('Bundesliga', i, 18)));
+  assert.equal(markOf('Somewhere', 0, 18), '');
 });
