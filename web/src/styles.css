@@ -193,6 +193,8 @@ header.top {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
   mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent); }
 .footer-wave-slide { animation: footer-wave 4.83s linear infinite; }
+/* not before it can be seen: it kept the whole page drawing from the moment it opened */
+.od:not(.is-inked) .footer-wave-slide { animation-play-state: paused; }
 @keyframes footer-wave { to { transform: translateX(calc(-1 * var(--wave-lambda))); } }
 .od .footer-wave { opacity: 0; transition: opacity 1.2s var(--ease-ink); }
 .od.is-inked .footer-wave { opacity: 0.35; }

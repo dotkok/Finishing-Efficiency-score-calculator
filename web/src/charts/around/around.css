@@ -1,38 +1,69 @@
-/* A player and the ten most like them, three ways (Well, Web, Branches). The faces are peak.css's. */
+/* A player and the ten most like them, three ways (Star, Well, Branches). The
+ * strokes are after the site's glyph sheet (ink.ts). */
 @import '../stand/peak.css';
-.wl-net, .wl-orbit, .wl-pull, .wb-tie, .tr-link { fill: none; }
-/* the sheet: brightest where the weight is */
+/* a little light behind the player, so the drawing sits in the page and not on it */
+.star::before, .tree::before { content: ''; position: absolute; inset: -4% 2%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--gold) 13%, transparent), transparent); }
+
+/* ── who ───────────────────────────────────────────────────────────── */
+.star .pk-me .bust, .well .pk-me .bust, .tree .pk-me .bust { border: 2px solid var(--gold); outline: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); outline-offset: 5px; }
+.star .pk-me .bust-i, .well .pk-me .bust-i, .tree .pk-me .bust-i { font-size: 1.7rem; }
+.star .pk-one .bust, .tree .pk-one .bust { border: 1.4px solid var(--ink); box-shadow: 0 6px 12px -6px rgba(21, 21, 21, 0.45); }
+.star .pk-one.on .bust, .star .pk-one:hover .bust, .tree .pk-one.on .bust, .tree .pk-one:hover .bust { border: 2px solid var(--gold); outline: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); outline-offset: 3px; scale: 1.08; }
+/* a first name is said quietly, the last one is read, and the number is the accent's */
+.peak:is(.star, .well, .tree) .pk-name { white-space: nowrap; line-height: 1.12; color: var(--ink); text-shadow: none; font-weight: 400; }
+.peak:is(.star, .well, .tree) .pk-name small { display: block; font-size: 0.6875rem; color: var(--ink-soft); letter-spacing: 0.01em; }
+.peak:is(.star, .well, .tree) .pk-name b { font-family: var(--font-display); font-size: 1rem; font-weight: 500; }
+.peak:is(.star, .well, .tree) .pk-name i { font-style: normal; font-size: 0.75rem; color: var(--gold); }
+.peak:is(.star, .well, .tree) .pk-one:is(.on, :hover) .pk-name { font-weight: 400; }
+.peak:is(.star, .well, .tree) .pk-one:is(.on, :hover) .pk-name b { text-decoration: underline; text-decoration-color: var(--gold); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+
+/* ── the star ──────────────────────────────────────────────────────── */
+.st-hot { stop-color: var(--gold); stop-opacity: 0.62; }
+.st-warm { stop-color: var(--gold); stop-opacity: 0.26; }
+.st-cold { stop-color: var(--gold); stop-opacity: 0.05; }
+.st-body { stroke: var(--ink); stroke-width: 1.7; stroke-linejoin: miter; stroke-miterlimit: 12; }
+.st-line { fill: none; stroke: var(--ink); stroke-width: 0.8; stroke-opacity: 0.42; }
+.st-spine { fill: none; stroke: var(--ink); stroke-width: 0.8; stroke-opacity: 0.3; }
+.st-own { fill: var(--gold); fill-opacity: 0.88; stroke: var(--ink); stroke-width: 1.7; }
+.st-scallop { fill: none; stroke: color-mix(in srgb, var(--ink) 62%, transparent); stroke-width: 1.5; stroke-linecap: round; }
+.star .pk-one { cursor: grab; }
+.star .pk-one:active { cursor: grabbing; }
+
+/* ── the orbit ─────────────────────────────────────────────────────── */
+.wl-net, .wl-pull { fill: none; }
 .wl-net { stroke-width: 0.7; }
-.wl-hot { stop-color: var(--gold); stop-opacity: 0.95; }
-.wl-warm { stop-color: color-mix(in srgb, var(--gold) 55%, var(--ink)); stop-opacity: 0.34; }
-.wl-cold { stop-color: var(--ink); stop-opacity: 0.07; }
+.wl-hot { stop-color: var(--gold); stop-opacity: 0.85; }
+.wl-warm { stop-color: color-mix(in srgb, var(--gold) 60%, var(--ink)); stop-opacity: 0.26; }
+.wl-cold { stop-color: var(--ink); stop-opacity: 0.05; }
 .wl-glow { stop-color: var(--gold); }
-.wl-orbit { stroke: color-mix(in srgb, var(--ink) 46%, transparent); stroke-width: 1; }
-.wl-orbit.on { stroke: var(--gold); stroke-width: 2; }
 .wl-pull { stroke: var(--gold); stroke-width: 1.6; stroke-dasharray: 2 4; stroke-linecap: round; }
+.wl-trails { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.wl-trail { position: absolute; overflow: visible; will-change: transform; }
+.wl-trail circle { fill: none; stroke: var(--ink); stroke-opacity: 0.16; stroke-width: 0.9; }
+.wl-trail path { fill: var(--ink); fill-opacity: 0.86; }
+.wl-trail.on circle { stroke: var(--gold); stroke-opacity: 0.9; stroke-width: 1.4; }
+.wl-trail.on path { fill: var(--gold); fill-opacity: 1; }
 .well .pk-one, .well .pk-one .bust, .well .pk-name { will-change: transform; }
 /* a ball, not a coin: lit from the upper left, and dark underneath */
 .well .bust::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 32% 24%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 38%), radial-gradient(circle at 38% 32%, rgba(0, 0, 0, 0) 52%, rgba(0, 0, 0, 0.42) 100%); }
-.well .pk-me .bust { box-shadow: 0 16px 20px -8px rgba(0, 0, 0, 0.6), 0 0 40px 4px color-mix(in srgb, var(--gold) 42%, transparent); }
+.well .pk-me .bust { box-shadow: 0 16px 20px -8px rgba(0, 0, 0, 0.6), 0 0 46px 8px color-mix(in srgb, var(--gold) 36%, transparent); outline: none; }
+/* the sheet stops short of every name, instead of running through it */
+.well .pk-name { padding: 1px 5px; border-radius: 6px; background: color-mix(in srgb, var(--paper-2) 84%, transparent); box-shadow: 0 0 7px 4px color-mix(in srgb, var(--paper-2) 84%, transparent); }
 
-.wb-tie { stroke: color-mix(in srgb, var(--ink) 24%, transparent); stroke-width: 0.8; stroke-dasharray: 1.5 4; stroke-linecap: round; }
-.wb-tie.own { stroke: color-mix(in srgb, var(--ink) 58%, transparent); stroke-dasharray: none; }
-.wb-tie.on { stroke: color-mix(in srgb, var(--gold) 80%, var(--ink)); stroke-opacity: 1; }
-.web .pk-one { cursor: grab; }
-.web .pk-one:active { cursor: grabbing; }
+[data-misprint] .well .pk-name { background: none; box-shadow: none; }
 
-.tr-link { stroke: color-mix(in srgb, var(--ink) 52%, transparent); stroke-width: 1.1; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke 0.18s; }
-.tr-link.d1 { stroke-width: 2; }
-.tr-link.on { stroke: var(--gold); }
-.grown .tr-link { stroke-dashoffset: 0; transition: stroke 0.18s, stroke-dashoffset 0.7s var(--ease-ink); }
-.grown .tr-link.d2 { transition-delay: 0s, 0.5s; }
-.tr-knot circle { fill: var(--paper-2); stroke: var(--ink); stroke-width: 1.4; }
-.tr-knot text { font-family: var(--font-mono); font-size: 12px; text-anchor: middle; fill: var(--ink-soft); paint-order: stroke; stroke: var(--paper-2); stroke-width: 5px; stroke-linejoin: round; }
-.tr-knot.on circle { fill: var(--gold); stroke: var(--gold); }
-.tr-knot.on text { fill: var(--ink); font-weight: 600; }
-.tree .pk-one, .tree .tr-knot { opacity: 0; transition: opacity 0.4s var(--ease-ink); }
-.tree.grown .tr-knot { opacity: 1; transition-delay: 0.35s; }
-.tree.grown .pk-one { opacity: 1; transition-delay: 0.95s; }
-.tree, .tree:active, .web, .web:active { cursor: default !important; }
-[data-quality] .tr-link, [data-quality] .tree .pk-one, [data-quality] .tr-knot { transition: none !important; }
-@media (prefers-reduced-motion: reduce) { .tr-link, .tree .pk-one, .tr-knot { transition: none !important; } }
+/* ── the branches ──────────────────────────────────────────────────── */
+.br-ink { fill: var(--ink); fill-opacity: 0.9; transition: fill 0.18s; }
+.br-ink.bare { fill-opacity: 0.32; }
+.br-ink.on { fill: var(--gold); fill-opacity: 1; }
+.br-knot { opacity: var(--knot, 1); }
+.br-knot path { fill: var(--paper-2); stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: miter; }
+.br-knot text { font-family: var(--font-display); font-style: italic; font-size: 17px; fill: var(--ink); paint-order: stroke; stroke: var(--paper-2); stroke-width: 6px; stroke-linejoin: round; }
+.br-knot.on path { fill: var(--gold); stroke: var(--gold); }
+.br-knot.on text { fill: var(--gold); }
+.br-knot.bare path { stroke-opacity: 0.5; }
+.br-knot.bare text { fill: var(--ink-faint); font-size: 15px; }
+.peak:not(.named) .br-knot text { font-size: 13px; }
+.tree, .tree:active, .star, .star:active { cursor: default !important; }
+[data-quality] .br-ink { transition: none; }
+@media (prefers-reduced-motion: reduce) { .br-ink { transition: none; } }

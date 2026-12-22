@@ -1,7 +1,7 @@
 /** src/alike.ts: who is most like a player, and by how much. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apart, around } from '../src/alike.ts';
+import { apart, around, circle } from '../src/alike.ts';
 import type { Ranked } from '../src/model.ts';
 
 const them = (key: string, s: (number | null)[]) => ({ key, o: { s } }) as unknown as Ranked;
@@ -30,4 +30,12 @@ test('nobody is left off the edge, and a position of three has no hill', () => {
   const far = around(me, [me, ...Array.from({ length: 10 }, (_, i) => them(`f${i}`, [0, 0, 0, 0, 0, 0, i / 10]))])!;
   assert.ok(far.kin.every((k) => k.gap < far.edge));
   assert.equal(around(me, [me, them('a', me.o!.s), them('b', me.o!.s)]), null);
+});
+test('round the star, whoever is alike stands side by side', () => {
+  // six of them on a line, handed over out of order: the shortest way round goes up one side and down the other
+  const at = [0, 3, 1, 5, 2, 4];
+  const way = circle(at.map((a) => at.map((b) => Math.abs(a - b))));
+  assert.deepEqual([...way].sort(), [0, 1, 2, 3, 4, 5]);
+  assert.equal(way[0], 0);
+  assert.equal(way.reduce((t, i, n) => t + Math.abs(at[i] - at[way[(n + 1) % 6]]), 0), 10);
 });

@@ -49,3 +49,23 @@ export function around(p: Ranked, field: readonly Ranked[], many = 10): Around |
   });
   return { kin, half: all[Math.floor((all.length - 1) / 2)].gap, edge: Math.max(2, ten[ten.length - 1].gap * 1.14) };
 }
+
+/** Round in the order that puts whoever is alike side by side, the most alike of all first. */
+export function circle(gap: readonly (readonly number[])[]): number[] {
+  const n = gap.length;
+  const g = (a: number, b: number) => (Number.isFinite(gap[a][b]) ? gap[a][b] : 3);
+  const way = [0];
+  while (way.length < n) {
+    const left = gap.map((_, i) => i).filter((i) => !way.includes(i));
+    way.push(left.reduce((a, b) => (g(way[way.length - 1], b) < g(way[way.length - 1], a) ? b : a)));
+  }
+  // turn any stretch round that makes the whole way shorter
+  for (let again = true; again;) {
+    again = false;
+    for (let i = 1; i < n - 1; i++) for (let j = i + 1; j < n; j++) {
+      const [a, b, c, d] = [way[i - 1], way[i], way[j], way[(j + 1) % n]];
+      if (g(a, c) + g(b, d) < g(a, b) + g(c, d) - 1e-9) { way.splice(i, j - i + 1, ...way.slice(i, j + 1).reverse()); again = true; }
+    }
+  }
+  return way;
+}

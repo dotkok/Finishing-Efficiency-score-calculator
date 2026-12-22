@@ -2,7 +2,9 @@
  * The ten most like a player in orbit round them, with weight (2026-12-22).
  * A level one looked flat to Grace, as if the player in the middle had no
  * gravity: so here they bend the sheet everybody goes round on, and the most
- * alike goes round deepest in it. The sheet is lines and no surface.
+ * alike goes round deepest in it. The sheet is lines and no surface, and each
+ * of the ten draws a comma of ink behind them, so which way they go is seen
+ * even when they stand still.
  *
  * It begins level. The player drops onto it, it gives, and the ten are drawn
  * in and caught one after another. Then they go round slowly by themselves,
@@ -15,11 +17,11 @@ import type { Ranked } from '../../model.ts';
 import { moves } from '../../spatial/core/calm.ts';
 import type { Follower } from '../../spatial/core/spring.ts';
 import { follow } from '../../spatial/core/spring.ts';
-import { Bust } from '../../ui/Bust.tsx';
+import type { XY } from './ink.ts';
+import { line } from './ink.ts';
 import type { Asked, Pose } from './ones.tsx';
-import { lay, Ones, pose } from './ones.tsx';
+import { faceOf, lay, Me, Ones, pose, useTags } from './ones.tsx';
 
-type XY = readonly [number, number];
 const rad = (d: number) => (d * Math.PI) / 180;
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 /** Once round, in seconds. */
@@ -34,8 +36,15 @@ const sag = (r: number) => DEEP / (1 + (r / 0.33) ** 2);
 const down = (r: number) => sag(r) - sag(RIM);
 /** The first is this far round from the front, so nobody stands straight behind the player. */
 const ASIDE = 20;
-const RINGS = Array.from({ length: 19 }, (_, i) => 0.13 + (i * (RIM - 0.13)) / 18);
-const line = (pts: readonly XY[]) => `M${pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('L')}`;
+const RINGS = Array.from({ length: 13 }, (_, i) => 0.15 + (RIM - 0.15) * (i / 12) ** 1.15);
+/** How much of the way round the ink trails behind them, in degrees. */
+const TRAIL = 78;
+/** A comma of ink on a circle `r` across: nothing where it begins, broad where they are. It is drawn once, lying flat, and only ever turned. */
+const comma = (r: number, fat: number) => {
+  const at = (u: number, out: number): XY => { const a = rad(-TRAIL + (TRAIL - 3) * u); return [Math.cos(a) * (r + out * (fat / 2) * u ** 1.5), Math.sin(a) * (r + out * (fat / 2) * u ** 1.5)]; };
+  const us = Array.from({ length: 25 }, (_, i) => i / 24);
+  return `${line([...us.map((u) => at(u, 1)), ...us.reverse().map((u) => at(u, -1))])}Z`;
+};
 
 export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around; asked: Asked }) {
   const { kin } = near;
@@ -43,13 +52,15 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const R = Math.min(w / 2 - (names ? 86 : 22), 320) / 1.12;
-  const tall = names ? 96 : 56;
-  const d = names ? 42 : 30;
-  const over = R * (names ? 0.5 : 0.62) + (names ? 58 : 18);
+  const tall = names ? 108 : 60;
+  const face = faceOf(near, names);
+  const d = (k: (typeof kin)[number]) => Math.round(face(k) * 0.86);
+  const wide = useMemo(() => new Map(kin.map((k) => [k.r.key, d(k)])), [kin, names]); // eslint-disable-line react-hooks/exhaustive-deps
+  const over = R * (names ? 0.5 : 0.74) + (names ? 58 : 18);
   const H = asked.high;
-  const cy = Math.round(over + Math.max(0, H - over - R * (names ? 1.03 : 1.14) - 6) / 2);
+  const cy = Math.round(over + Math.max(0, H - over - R * (names ? 1.03 : 1.22) - 6) / 2);
   /** How far it lies back, and whatever turns it: by hand, by the arrows, by itself. */
-  const lie = useRef(names ? 52 : 46);
+  const lie = useRef(names ? 52 : 38);
   const drift = useRef(0);
   const [start, end] = [names ? 0.42 : 0.46, 1];
 
@@ -60,6 +71,7 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
   })]), [p.key, kin]); // eslint-disable-line react-hooks/exhaustive-deps
   const radii = useMemo(() => kin.map((k) => Math.hypot(...spots.get(k.r.key)!)), [kin, spots]);
 
+  const tags = useTags(root, [kin, w, names]);
   /** Where a place on the sheet is seen, and how big things are there. */
   const seen = (x: number, y: number, under: number): [x: number, y: number, size: number] => {
     const [c, s] = [Math.cos(rad(lie.current)), Math.sin(rad(lie.current))];
@@ -67,12 +79,15 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
     return [w / 2 + R * x * q, cy + R * (y * c + under * s) * q, q];
   };
   const turned = ([x, y]: XY, t: number): XY => { const [c, s] = [Math.cos(rad(t)), Math.sin(rad(t))]; return [x * c - y * s, x * s + y * c]; };
-  const poseAt = (spot: XY, t: number, dip = 1): { pose: Pose; y: number } => {
+  const poseAt = (key: string, spot: XY, t: number, dip = 1): { pose: Pose; y: number } => {
     const [x, y] = turned(spot, t);
     const r = Math.hypot(x, y) || 1;
     const [px, py, q] = seen(x, y, r > RIM ? 0 : down(r) * dip);
-    return { pose: pose(px, py, q, x / r, y / r, d), y };
+    // the name stands on the outside of them, whichever side that is by now: the only side nobody else is on
+    return { pose: pose(px, py, q, x / r, y / r, wide.get(key) ?? 40, tags.get(key), w), y };
   };
+  /** Somebody's trail, lying on the sheet and turned to where they are: the same sum as `seen`, left to the browser (rotateX is the tilt, translateZ how far down). */
+  const trailAt = (spot: XY, t: number, dip = 1) => `rotateX(${lie.current.toFixed(2)}deg) translateZ(${(-down(Math.hypot(...spot)) * dip * R).toFixed(2)}px) rotateZ(${((Math.atan2(spot[1], spot[0]) * 180) / Math.PI + t).toFixed(2)}deg)`;
   const deep = (b: HTMLElement, y: number) => { const z = String(20 + Math.round(y * 12)); if (b.style.zIndex !== z) b.style.zIndex = z; };
 
   // `open` runs once, from the level sheet to the ten in orbit; `go` is the turn, and from one player to the next
@@ -102,18 +117,22 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
     const same = `${dip} ${lie.current} ${w}`;
     if (drawn.current !== same) {
       drawn.current = same;
-      set('.wl-net', RINGS.map(ring).join('') + Array.from({ length: 40 }, (_, i) => { const a = (i * Math.PI) / 20; return line(RINGS.map((r) => { const [px, py] = seen(r * Math.cos(a), r * Math.sin(a), down(r) * dip); return [px, py] as const; })); }).join(''));
-      el.querySelectorAll('.wl-orbit').forEach((e, i) => e.setAttribute('d', ring(radii[i])));
+      set('.wl-net', RINGS.map(ring).join('') + Array.from({ length: 36 }, (_, i) => { const a = (i * Math.PI) / 18; return line(RINGS.map((r) => { const [px, py] = seen(r * Math.cos(a), r * Math.sin(a), down(r) * dip); return [px, py] as const; })); }).join(''));
     }
     let held: XY | null = null;
+    const tails = el.querySelectorAll<SVGElement>('.wl-trail');
     el.querySelectorAll<HTMLElement>('.pk-one').forEach((b, i) => {
       const key = b.dataset.key!;
       const [a, c] = [f.was.get(key) ?? [0, 0], f.at.get(key) ?? [0, 0]];
       // caught: from outside the sheet, round and in
       const late = (1 - clamp((o - 0.36 - 0.02 * i) / 0.36)) ** 2;
       const spot = turned([(a[0] + (c[0] - a[0]) * t) * (1 + 0.9 * late), (a[1] + (c[1] - a[1]) * t) * (1 + 0.9 * late)], -170 * late);
-      const at = poseAt(spot, turn, dip);
+      const at = poseAt(key, spot, turn, dip);
       lay(b, at.pose, names);
+      const tail = tails[i];
+      tail.style.transform = trailAt(spots.get(key)!, turn, dip);
+      // the ink runs once they have been caught
+      tail.style.opacity = String(t < 1 ? 0 : clamp(1 - late * 6));
       b.style.opacity = late > 0.001 ? String(clamp(1.15 - late * 1.5)) : '';
       deep(b, at.y);
       if (key === shown && late < 0.05) held = turned(spot, turn);
@@ -126,7 +145,6 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
     const h = held as XY | null;
     // the pull: from them down the slope to the player
     set('.wl-pull', h ? line(Array.from({ length: 15 }, (_, i) => { const n = 1 - i / 14; const [px, py] = seen(h[0] * n, h[1] * n, down(Math.hypot(h[0] * n, h[1] * n)) * dip); return [px, py] as const; })) : '');
-    el.querySelectorAll('.wl-orbit').forEach((e, i) => e.classList.toggle('on', kin[i]?.r.key === shown && o > 0.7));
   };
 
   // ── what turns it ─────────────────────────────────────────────────────
@@ -151,12 +169,17 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
     const from = go.current.now()[0] + drift.current;
     const ones = [...root.current!.querySelectorAll<HTMLElement>('.pk-one')];
     const list: Animation[] = [];
-    ones.forEach((b) => {
-      const way = Array.from({ length: 91 }, (_, q) => poseAt(spots.get(b.dataset.key!)!, from + q * 4).pose);
-      const run = (e: Element, k: 0 | 1 | 2) => list.push(e.animate(way.map((v) => ({ transform: v[k] })), { duration: ROUND * 1000, iterations: Infinity }));
+    const once = { duration: ROUND * 1000, iterations: Infinity };
+    const tails = root.current!.querySelectorAll('.wl-trail');
+    ones.forEach((b, i) => {
+      const key = b.dataset.key!;
+      const name = b.lastElementChild as HTMLElement;
+      const way = Array.from({ length: 91 }, (_, q) => poseAt(key, spots.get(key)!, from + q * 4).pose);
+      const run = (e: Element, k: 0 | 1 | 2) => list.push(e.animate(way.map((v) => ({ transform: v[k] })), once));
       run(b, 0);
       run(b.firstElementChild!, 1);
-      if (names) run(b.lastElementChild!, 2);
+      if (names) run(name, 2);
+      list.push(tails[i].animate([{ transform: trailAt(spots.get(key)!, from) }, { transform: trailAt(spots.get(key)!, from + 360) }], once));
     });
     const depth = window.setInterval(() => {
       const t = from + (Number(list[0].currentTime ?? 0) * 360) / (ROUND * 1000);
@@ -226,11 +249,17 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
         </defs>
         <ellipse cx={w / 2} cy={cy + R * 0.4} rx={R * 0.5} ry={R * 0.34} fill={`url(#${id}g)`} />
         <path className="wl-net" stroke={`url(#${id}n)`} />
-        {kin.map((k) => <path key={k.r.key} className="wl-orbit" />)}
         <path className="wl-pull" />
       </svg>
-      <span className="pk-me" style={{ width: tall, height: tall }} aria-hidden="true"><Bust pid={p.o!.pid} name={p.name} tone="a" /></span>
-      <Ones kin={kin} d={d} asked={asked} num busy={() => !!pulled.current?.far} />
+      <div className="wl-trails" style={{ perspective: EYE * R, perspectiveOrigin: `${w / 2}px ${cy}px` }} aria-hidden="true">
+        {kin.map((k, n) => {
+          const r = radii[n] * R;
+          const m = r + 6;
+          return <svg key={k.r.key} className={`wl-trail${k.r.key === shown ? ' on' : ''}`} width={2 * m} height={2 * m} viewBox={`${-m} ${-m} ${2 * m} ${2 * m}`} style={{ left: w / 2 - m, top: cy - m }}><circle r={r} /><path d={comma(r, names ? 9 : 6)} /></svg>;
+        })}
+      </div>
+      <Me p={p} tall={tall} />
+      <Ones kin={kin} d={d} asked={asked} busy={() => !!pulled.current?.far} />
     </div>
   );
 }

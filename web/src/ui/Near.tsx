@@ -29,16 +29,16 @@ type View = 'alike' | 'score';
 let last: View = 'alike';
 /** Each is fetched when a player's page first needs it; the two hills are shelved, and only Studio brings them. */
 const PARTS = {
-  web: () => import('../charts/around/Web.tsx').then((m) => ({ default: m.Web })),
+  star: () => import('../charts/around/Star.tsx').then((m) => ({ default: m.Star })),
   orbit: () => import('../charts/around/Well.tsx').then((m) => ({ default: m.Well })),
   branches: () => import('../charts/around/Branches.tsx').then((m) => ({ default: m.Branches })),
 };
-const LOOKS = { web: lazy(PARTS.web), orbit: lazy(PARTS.orbit), branches: lazy(PARTS.branches) };
+const LOOKS = { star: lazy(PARTS.star), orbit: lazy(PARTS.orbit), branches: lazy(PARTS.branches) };
 const Peak = lazy(() => import('../charts/stand/Peak.tsx').then((m) => ({ default: m.Peak })));
 const WORDS: Record<Drawing, { name: string; how: string; hand: string }> = {
-  web: { name: 'Web', how: 'The more alike, the shorter and thicker the line. A dotted line joins two of the ten who are more like each other.', hand: 'Pull anybody about.' },
+  star: { name: 'Star', how: 'The player is the star. The more alike somebody is, the shorter the point that reaches them, and a scallop joins two who are more like each other.', hand: 'Pull anybody about.' },
   orbit: { name: 'Orbit', how: 'The player’s weight bends the sheet, and the most alike go round deepest in it.', hand: 'Drag to turn it and tip it.' },
-  branches: { name: 'Branches', how: 'Each hangs on the score where the two of them are closest. Further out is less alike.', hand: '' },
+  branches: { name: 'Branches', how: 'Seven scores, and each of the ten on the one where the two of them are closest. Further out is less alike.', hand: '' },
   hill: { name: 'Hill', how: 'The player is the top, and each of the ten is a layer, the most alike highest.', hand: 'Drag to turn it.' },
   hillorbit: { name: 'Hill and orbit', how: 'The nearer the top, the more alike: each ring is a point a score further away.', hand: 'Drag to turn it.' },
 };
@@ -107,10 +107,9 @@ export function Near({ p, board, field, by, many, narrow, onSelect }: {
       <p className="cguide">The ten {many} whose seven scores are most like {p.name}’s. The number is how far apart they are on a score, on average. {phone ? 'Hold' : 'Point at'} anybody to compare the two, and {phone ? 'tap' : 'press'} to open them.</p>
       <div ref={box} className="near">
         <div className="near-side">
-          {choose && <div className="near-try"><Segmented label="How the ten are shown" value={look} options={TURNS.map((d) => ({ value: d, label: WORDS[d].name }))} onChange={choose} /></div>}
           <Measure className="near-hill">{(w) => {
             const names = w >= 560;
-            const high = names ? 500 : Math.round(Math.min(350, w));
+            const high = names ? 520 : Math.round(Math.min(360, w * 1.04));
             const asked = { shown: k.r.key, front: now?.front ?? null, held: !!lit, names, high, settled, onPoint: point, onLeave: easeBeside, onKey: face, onSelect };
             const Look = look === 'hill' || look === 'hillorbit' ? null : LOOKS[look];
             return (
@@ -119,7 +118,10 @@ export function Near({ p, board, field, by, many, narrow, onSelect }: {
               </Suspense>
             );
           }}</Measure>
-          <p className="near-how hint">{how}{!phone && !(flat && look.startsWith('hill')) && hand && ` ${hand}`}</p>
+          <footer className="near-foot">
+            {choose && <div className="near-try"><Segmented label="How the ten are shown" value={look} options={TURNS.map((d) => ({ value: d, label: WORDS[d].name }))} onChange={choose} /></div>}
+            <p className="near-how hint">{how}{!phone && !(flat && look.startsWith('hill')) && hand && ` ${hand}`}</p>
+          </footer>
         </div>
         <div className="near-said">
           <header>

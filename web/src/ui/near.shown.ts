@@ -4,8 +4,8 @@ import { moves } from '../spatial/core/calm.ts';
 import { misprint } from '../spatial/core/misprint.ts';
 import { look } from './cards.ts';
 
-export type Drawing = 'web' | 'orbit' | 'branches' | 'hill' | 'hillorbit';
-export const TURNS: readonly Drawing[] = ['web', 'orbit', 'branches'];
+export type Drawing = 'star' | 'orbit' | 'branches' | 'hill' | 'hillorbit';
+export const TURNS: readonly Drawing[] = ['star', 'orbit', 'branches'];
 /** How long after it comes into view, and from then on (ms). The site's own colours turn at about this pace. */
 const FIRST = 12000;
 const EVERY = 24000;
@@ -17,10 +17,10 @@ const TOUCHED = 9000;
 /** What a visitor picked, for as long as the page is open. */
 let pick: Drawing | null = null;
 /** Where the turning had got to: the next player's page goes on from there. */
-let at: Drawing = 'web';
+let at: Drawing = 'star';
 
 /**
- * Web, Orbit, Branches and round again, each change under the site's glitch.
+ * Star, Orbit, Branches and round again, each change under the site's glitch.
  * Grace could not choose between them (2026-12-22). It never changes under
  * somebody: not while the section is pointed at, was touched a moment ago or
  * has the keyboard, not out of sight, and not with motion turned down. Where
@@ -29,7 +29,7 @@ let at: Drawing = 'web';
 export function useDrawing(box: React.RefObject<HTMLElement>, /** The drawing is on the page, and not the list by score. */ up: boolean) {
   const own = look('near-look');
   const turning = own === 'glitch';
-  const [now, setNow] = useState<Drawing>(turning ? pick ?? at : own === 'list' ? 'web' : own);
+  const [now, setNow] = useState<Drawing>(turning ? pick ?? at : own === 'list' ? 'star' : own);
   const [free, setFree] = useState(turning && !pick);
   /** One has been seen already: the next is simply there, with no entrance. */
   const settled = useRef(false);
