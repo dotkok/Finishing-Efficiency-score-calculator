@@ -259,6 +259,8 @@ header.top {
 .who { display: flex; flex-direction: column; min-width: 0; }
 .who .name { font-family: var(--font-body); font-size: var(--text-sm); font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lb .who .club { white-space: normal; }
+/* five narrow columns: a long name or club takes a second line */
+.lg-col .who .name, .lg-col .who .club { white-space: normal; line-height: 1.3; text-overflow: clip; }
 .who .club { font-family: var(--font-mono); font-size: var(--text-floor); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg { text-decoration: none; letter-spacing: 0.06em; }
 .lb-list { display: none; list-style: none; }
@@ -306,7 +308,16 @@ header.top {
 .panel { padding: 16px 18px 18px; display: grid; gap: 18px; }
 .panel-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .panel-title { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 6px; }
-.panel-title h2 { font-size: var(--text-xl); line-height: 1.1; }
+.panel-title h2 { --name-size: var(--text-xl); line-height: 1.1; }
+/* A name is never split inside a word: ui/NameHead.tsx measures its widest one
+   as --em, and the type gives way until that fits. --beside is what stands
+   next to the name inside the same container. */
+.pf-name { flex: 1; min-width: 0; }
+.panel-who, .pf-name { container-type: inline-size; }
+.name-head { font-size: min(var(--name-size), calc((100cqi - var(--beside, 0px)) / var(--em, 1))); overflow-wrap: break-word; }
+.name-probe { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; }
+.name-probe > span { display: inline-block; font-family: var(--font-display); font-weight: 500; white-space: nowrap; }
+.name-probe > span > span { display: block; }
 .sub { margin-top: 4px; color: var(--ink-faint); font-family: var(--font-mono); font-size: var(--text-floor); }
 .big { display: flex; flex-direction: column; align-items: flex-end; }
 .big .num { font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1; color: var(--gold); }
@@ -327,13 +338,15 @@ header.top {
 .pbars.comps .track span { background: var(--ink-soft); }
 .ladder { list-style: none; display: grid; }
 .ladder button {
-  width: 100%; display: grid; grid-template-columns: 2.4em minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  width: 100%; display: grid; grid-template-columns: 1.7em minmax(0, 1fr) auto; align-items: center; gap: 8px;
   min-height: 36px; padding: 4px 6px; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; text-align: left;
 }
 .ladder button:hover { background: var(--gold-soft); }
 .ladder button.me { background: var(--gold-soft); box-shadow: inset 2px 0 0 var(--gold); cursor: default; }
 .ladder .r { color: var(--ink-faint); font-size: var(--text-floor); }
-.ladder .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a long name takes a second line; it is not cut short */
+.ladder .n { line-height: 1.25; overflow-wrap: break-word; }
+.ladder .fesbar .num { min-width: 1.8em; }
 .ladder li { animation: fes-rise 0.45s var(--ease-ink) both; animation-delay: calc(var(--k, 0) * 45ms + 200ms); }
 .panel-actions { display: flex; gap: 8px; }
 
@@ -385,7 +398,7 @@ header.top {
 .vs-side.b .combo { text-align: left; }
 .vs-side .combo .input { border-top: 3px solid var(--gold); }
 .vs-side.b .combo .input { border-top-color: var(--ink); }
-.vs-side h2 { margin-top: 18px; font-size: clamp(1.35rem, 0.8rem + 2.2vw, 2.4rem); line-height: 1.05; }
+.vs-side h2 { --name-size: clamp(1.35rem, 0.8rem + 2.2vw, 2.4rem); margin-top: 18px; line-height: 1.05; }
 .vs-fes { display: flex; align-items: baseline; gap: 10px; margin-top: 12px; }
 .vs-side.b .vs-fes { justify-content: flex-end; }
 .vs-fes .num { font-family: var(--font-display); font-size: var(--text-3xl, 2.6rem); line-height: 1; }
@@ -945,7 +958,7 @@ figure svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; 
   .filters-row .seg, .lg-bar .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .filters-row .seg::-webkit-scrollbar, .lg-bar .seg::-webkit-scrollbar { display: none; }
   .top-tools { margin-left: auto; }
-  .panel-title h2 { font-size: var(--text-lg); }
+  .panel-title h2 { --name-size: var(--text-lg); }
   .big .num { font-size: var(--text-xl); }
 }
 @media (max-width: 520px) {

@@ -28,6 +28,7 @@ import { Radar } from '../charts/Shapes.tsx';
 import { Measure, median } from '../charts/kit.tsx';
 import { measure } from '../charts/measures.ts';
 import { MiniStrip } from '../charts/MiniStrip.tsx';
+import { NameHead } from './NameHead.tsx';
 
 const COMPS = [
   { k: 'WGP', name: 'Goal overperformance' },
@@ -118,7 +119,7 @@ export function PlayerPanel({ p, board, population, meta, mover, onSelect, onClo
       <div className="panel-title">
         <Bust pid={pidOf(p)} name={p.name} />
         <div className="panel-who">
-          <h2 id={wide ? 'pf-name' : undefined} tabIndex={wide ? -1 : undefined}>{p.name}</h2>
+          <NameHead id={wide ? 'pf-name' : undefined} tabIndex={wide ? -1 : undefined} name={p.name} />
           <p className="sub">{p.squad} · <LeagueTag league={p.league} /></p>
         </div>
         <div className="big">

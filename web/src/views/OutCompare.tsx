@@ -38,6 +38,7 @@ import { Peek } from '../ui/preview/Peek.tsx';
 import { askRow, hush, leave } from '../ui/preview/peek.ts';
 import { LeagueTag, ord, say, Segmented } from '../ui/primitives.tsx';
 import { Tie } from './Tie.tsx';
+import { NameHead } from '../ui/NameHead.tsx';
 
 type View = 'duel' | 'field' | 'table';
 const IDS: Record<LensId, string[]> = {
@@ -163,7 +164,7 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
             <div className="vs-who">
               <Bust pid={r.o!.pid} name={r.name} tone={tone} />
               <div>
-                <h2>{r.name}</h2>
+                <NameHead name={r.name} />
                 <p className="sub"><Tag r={r} />{r.squad} · <LeagueTag league={r.league} /></p>
               </div>
             </div>

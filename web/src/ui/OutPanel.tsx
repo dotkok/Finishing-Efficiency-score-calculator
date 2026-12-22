@@ -25,6 +25,7 @@ import { Hex } from '../charts/WholePitch.tsx';
 import { Bust } from './Bust.tsx';
 import { Tag } from './OutBoard.tsx';
 import { CloseButton, FesBar, LeagueTag, ord, say } from './primitives.tsx';
+import { NameHead } from './NameHead.tsx';
 
 export const one = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(1));
 type Board = readonly Ranked[];
@@ -206,7 +207,7 @@ export function OutPanel({ p, board, out, by, setBy, onSelect, onClose, onCompar
         <div className="panel-title">
           <Bust pid={o.pid} name={p.name} />
           <div className="panel-who">
-            <h2>{p.name}</h2>
+            <NameHead name={p.name} />
             <p className="sub"><Tag r={p} />{p.squad} · <LeagueTag league={p.league} /></p>
           </div>
           <div className="big"><span className="num">{say(p)}</span><span className="kicker">{name}</span></div>

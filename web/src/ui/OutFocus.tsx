@@ -25,6 +25,7 @@ import { Tag } from './OutBoard.tsx';
 import { Around, Facts, FewNote, matchBy, one, Parts, pctOn, Place, placedIn, ScoreRows, Shape, ticksOn, Where } from './OutPanel.tsx';
 import { LeagueTag, ord, say, useNarrow } from './primitives.tsx';
 import { ShotMap } from './ShotMap.tsx';
+import { NameHead } from './NameHead.tsx';
 
 type Board = readonly Ranked[];
 /** The numbers behind their chances: how many, how good, and what came of them. */
@@ -171,8 +172,8 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
           <div className="pf-id">
             <Bust pid={o.pid} name={p.name} />
             <div className="pf-name">
-              <p className="kicker">{p.few ? `${single}, not ranked` : `Scored among ${role.many}`}</p>
-              <h2 id="pf-name" tabIndex={-1}>{p.name}</h2>
+              <p className="kicker">{p.few ? `${single}, not ranked` : <>Scored among <span>{role.many}</span></>}</p>
+              <NameHead id="pf-name" tabIndex={-1} name={p.name} />
               <p className="sub"><Tag r={p} />{p.squad} · <LeagueTag league={p.league} /></p>
             </div>
             <div className="big"><span className="num">{say(p)}</span><span className="kicker">{by === 'fin' ? 'FES' : lensOf(by).name}</span></div>

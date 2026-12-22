@@ -77,13 +77,14 @@
 .bust.small .bust-i { font-size: 1rem; }
 .vs-who { display: flex; align-items: center; gap: 18px; margin-top: 18px; min-width: 0; }
 .vs-who > div { min-width: 0; }
-.vs-who h2 { margin-top: 0; overflow-wrap: anywhere; }
+.vs-who { container-type: inline-size; --beside: calc(clamp(76px, 10vw, 128px) + 18px); }
+.vs-who h2 { margin-top: 0; }
 .vs-side.b .vs-who { flex-direction: row-reverse; }
 .panel-title { align-items: center; }
 .panel-title .bust { width: 72px; height: 72px; }
 .panel-who { flex: 1; min-width: 0; }
 @media (max-width: 767px) {
-  .vs-who, .vs-side.b .vs-who { flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 12px; }
+  .vs-who, .vs-side.b .vs-who { flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 12px; --beside: 0px; }
   .vs-side.b .vs-who { align-items: flex-end; }
   .panel-title { gap: 12px; }
   .panel-title .bust { width: 56px; height: 56px; }
@@ -321,7 +322,7 @@
 .builders li button:hover, .builders li button.hot, .builders li button.me { background: var(--gold-soft); --ink-faint: var(--ink-soft); }
 .builders li button.me { box-shadow: inset 2px 0 0 var(--gold); }
 .builders .r { color: var(--ink-faint); font-size: var(--text-floor); }
-.builders .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.builders .n { line-height: 1.25; overflow-wrap: break-word; }
 .builders li .num:last-child { text-align: right; }
 .builders .stack { display: flex; gap: 2px; height: 9px; }
 .builders .stack i { display: block; border-radius: 1.5px; transition: width 0.5s var(--ease-ink); }

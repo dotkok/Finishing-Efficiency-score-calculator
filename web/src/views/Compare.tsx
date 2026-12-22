@@ -25,6 +25,7 @@ import { DuelBars, DuelTable, FieldStrips, linesFor, Race } from '../charts/Duel
 import { Measure, median } from '../charts/kit.tsx';
 import { setHot } from '../charts/link.ts';
 import { MEASURES } from '../charts/measures.ts';
+import { NameHead } from '../ui/NameHead.tsx';
 
 const pickMeasures = (ids: string[]) => ids.map((id) => MEASURES.find((m) => m.id === id)!);
 // within the score, the conversion part needs no other name
@@ -133,7 +134,7 @@ export function Compare({ board, population, a, b, setAB, meta }: {
             <div className="vs-who">
               <Bust pid={pidOf(r)} name={r.name} tone={tone} />
               <div>
-                <h2>{r.name}</h2>
+                <NameHead name={r.name} />
                 <p className="sub">{r.squad} · <LeagueTag league={r.league} /></p>
               </div>
             </div>
