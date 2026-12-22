@@ -173,7 +173,7 @@
 .lx-matches circle { fill: var(--paper-2); stroke: var(--ink-soft); stroke-width: 1.8; }
 .lx-matches .up .stem { stroke: var(--gold); }
 .lx-matches .up circle { fill: var(--gold); stroke: var(--gold); }
-.lx-matches .m { outline: none; }
+.lx-matches .m { outline: none; transition: transform 0.32s var(--ease-ink); }
 .lx-matches .m.at .hit, .lx-matches .m:focus-visible .hit { fill: var(--press); }
 .lx-matches .m:focus-visible .hit { stroke: var(--ink); }
 .lx-k { display: inline-block; width: 10px; height: 10px; border: 1.8px solid var(--ink-soft); border-radius: 50%; }
@@ -207,7 +207,7 @@
 .lx-team .who .bust, .lx-team .who .nm { position: absolute; pointer-events: auto; cursor: pointer; }
 .lx-team.lit .who button:not(.hot) { opacity: 0.55; }
 /* from the stand they are on their feet, held inside the near lip of the coin; from above, a face on it */
-.lx-team .who .bust { --p: calc(var(--r) * 2.1); left: calc(var(--p) / -2); bottom: calc(var(--ry) * -0.62); width: var(--p); height: var(--p); border: 0; border-radius: 0; background: none; overflow: visible; transition: transform 0.22s var(--ease-ink); transform-origin: 50% 100%; }
+.lx-team .who .bust { --p: calc(var(--r) * 2.1); left: calc(var(--p) / -2); bottom: calc(var(--ry) * -0.62 * var(--stand, 1) - var(--p) / 2 * (1 - var(--stand, 1))); width: var(--p); height: var(--p); border: 0; border-radius: 0; background: none; overflow: visible; transition: transform 0.22s var(--ease-ink); transform-origin: 50% 100%; }
 .lx-team .who .bust img { border-radius: 0 0 50% 50% / 0 0 30% 30%; }
 .lx-team .who .bust-i { display: grid; place-items: center; width: 74%; height: 74%; align-self: end; border: 1px solid var(--ctl); border-radius: 50% 50% 46% 46%; background: var(--paper); font-size: calc(var(--r) * 0.72); color: var(--ink); }
 .lx-team .who button.hot .bust, .lx-team .who button:hover .bust { transform: translateY(-3px) scale(1.12); }
@@ -217,7 +217,11 @@
 .lx-team .who .nm { top: var(--foot); left: 0; transform: translateX(-50%); padding: 0 3px; white-space: nowrap; font-size: 12px; line-height: 15px; color: var(--ink); text-shadow: 0 0 2px var(--paper), 0 0 2px var(--paper), 0 0 3px var(--paper), 0 0 4px var(--paper); }
 .lx-team .who .hot .nm { font-weight: 700; }
 .lx-team .who button:focus-visible .nm { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 2px; }
-.lx-team .tip { z-index: 2000; }
+/* the cards of these pages */
+.lx-card { max-width: 280px; }
+.lx-card .sp-card { padding: 10px 14px; }
+.lx-card p { margin: 0; }
+.pc .lx-day { margin-top: 2px; }
 .lx-c { display: inline-block; width: 8px !important; height: 8px; border: 1px solid var(--ink-soft); border-radius: 50%; background: var(--gold); }
 .lx-c.big { width: 14px !important; height: 14px !important; }
 .lx-c.none { background: var(--paper-2); }
@@ -241,7 +245,7 @@
 .lx-corners .say { font-style: italic; }
 .lx-corners .ax { fill: var(--ink-soft); }
 .lx-corners circle { fill: var(--ink-faint); stroke: var(--paper-2); stroke-width: 1.5; outline: none; transition: r 0.18s var(--ease-ink); }
-.lx-corners circle.at { fill: var(--ink); r: 7.5px; }
+.lx-corners circle:not(.me):hover, .lx-corners circle.at:not(.me) { fill: var(--ink); r: 7.5px; }
 .lx-corners circle.me { fill: var(--gold); stroke: var(--ink); cursor: default; }
 .lx-corners circle:focus-visible { stroke: var(--ink); stroke-width: 2.5; }
 .lx-corners .nm { font-family: var(--font-body); font-size: 11.5px; fill: var(--ink-soft); pointer-events: none; }
@@ -324,4 +328,4 @@
   .lx-clubs tbody .club button, .lx-clubs thead button, .lx-players button, .lx-near button, .lg-col h3 button { min-height: 44px; }
 }
 
-[data-quality] :is(.lx .bar i, .lx-best .dots i, .lx-team .coin, .lx-team .who button, .lx-team .who .bust, .lx-corners circle, .lx-leans .cut button) { transition: none; }
+[data-quality] :is(.lx-matches .m, .lx .bar i, .lx-best .dots i, .lx-team .coin, .lx-team .who button, .lx-team .who .bust, .lx-corners circle, .lx-leans .cut button) { transition: none; }

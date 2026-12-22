@@ -7,7 +7,8 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
-import { setHot, useHot } from '../../charts/link.ts';
+import { easeHot, setHot, useHot } from '../../charts/link.ts';
+import { moves } from '../../spatial/core/calm.ts';
 import { Bust } from '../../ui/Bust.tsx';
 import type { Glide } from './glide.ts';
 import { glide } from './glide.ts';
@@ -59,10 +60,19 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
   const lit = hot !== null && all.has(hot) ? hot : null;
 
   // the drawing is one thing, moved by hand: React says what is on it, this says where
-  const now = useRef({ look: [rest, 0] as readonly number[], at: new Map<string, Glide>() });
+  const now = useRef({ look: [moves() ? 0 : rest, 0] as readonly number[], at: new Map<string, Glide>() });
   const look = useRef<Glide | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const paint = useRef(() => {});
+  // everything that moves in a frame is drawn once in it
+  const due = useRef(false);
+  const soon = () => {
+    if (due.current) return;
+    due.current = true;
+    queueMicrotask(() => { due.current = false; paint.current(); });
+  };
+  // it is seen from above first, and lies back as it comes into view
+  const seen = useRef(!moves());
   paint.current = () => {
     const [lie, turn] = now.current.look;
     const g = ground(w, tall, { lie, turn }, room);
@@ -106,19 +116,28 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
   };
   useLayoutEffect(() => {
     const n = now.current;
-    look.current ??= glide(n.look, (x) => { n.look = x; paint.current(); });
-    look.current.to([rest, 0]);
+    look.current ??= glide(n.look, (x) => { n.look = x; soon(); });
+    if (seen.current) look.current.to([rest, 0]);
     // whoever is still on the pitch walks to their new place; whoever has just come on is there already
     for (const [key, f] of n.at) if (!all.has(key)) { f.stop(); n.at.delete(key); }
     for (const [key, q] of all) {
       const f = n.at.get(key);
       if (f) f.to(q.at);
-      else n.at.set(key, glide(q.at, () => paint.current()));
+      else n.at.set(key, glide(q.at, soon));
     }
     paint.current();
   }, [all, rest, w]);
   useLayoutEffect(() => { paint.current(); });
   useEffect(() => () => { look.current?.stop(); look.current = null; now.current.at.forEach((f) => f.stop()); now.current.at.clear(); }, []);
+
+  const settle = useRef(() => {});
+  settle.current = () => look.current?.to([rest, 0]);
+  useEffect(() => {
+    if (seen.current || !p.box.current) return;
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { seen.current = true; settle.current(); io.disconnect(); } }, { threshold: 0.45 });
+    io.observe(p.box.current);
+    return () => io.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // taken by an empty part it turns with the hand, and settles back when it is let go
   const held = useRef<[number, number] | null>(null);
@@ -154,14 +173,14 @@ export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
           const m = p.on(row.key, row, () => onOpen(row.key));
           return (
             <button key={row.key} type="button" data-mark data-t={row.key} tabIndex={i ? -1 : 0} className={lit === row.key ? 'hot' : undefined} style={{ '--r': `${size.toFixed(1)}px` } as React.CSSProperties} {...m}
-              onPointerEnter={(e) => { m.onPointerEnter(e); setHot(row.key); }} onPointerLeave={(e) => { m.onPointerLeave(e); setHot(null); }}
+              onPointerEnter={(e) => { m.onPointerEnter(e); setHot(row.key); }} onPointerLeave={(e) => { m.onPointerLeave(e); easeHot(); }}
               onFocus={(e) => { m.onFocus(e); setHot(row.key); }} onBlur={() => { m.onBlur(); setHot(null); }} aria-label={row.say}>
               <Bust pid={row.pid} name={row.name} /><span className="nm">{cut(last(row.name))}</span>
             </button>
           );
         })}
       </div>
-      {p.tip(tip)}
+      {p.tip(tip, true)}
     </div>
   );
 }

@@ -55,14 +55,14 @@ export function Matches({ w, matches, order, shots, of, name, onDay }: {
           {list.map((m, i) => {
             const up = m.v >= m.usual;
             return (
-              <g key={`${m.day}${m.opp}`} data-mark role="button" tabIndex={i ? -1 : 0} className={`m${up ? ' up' : ''}${day === m.day ? ' at' : ''}`} {...both(p.on(m.day, m, () => onDay(m.day)), m.day)}
+              <g key={`${m.day}${m.opp}`} data-mark role="button" tabIndex={i ? -1 : 0} style={{ transform: `translateX(${x(i).toFixed(1)}px)` }} className={`m${up ? ' up' : ''}${day === m.day ? ' at' : ''}`} {...both(p.on(m.day, m, () => onDay(m.day)), m.day)}
                 aria-label={`${said(m)}: ${m.v.toFixed(1)}, usually ${m.usual.toFixed(1)}`}>
-                <rect className="hit" x={x(i) - band / 2} y={0} width={band} height={H} />
-                <line className="stem" x1={x(i)} x2={x(i)} y1={y(m.usual)} y2={y(m.v)} />
-                <line className="usual" x1={x(i) - half} x2={x(i) + half} y1={y(m.usual)} y2={y(m.usual)} />
-                <circle cx={x(i)} cy={y(m.v)} r={Math.min(6, Math.max(3.2, band * 0.28))} />
-                <text className="ha" x={x(i)} y={H - foot + 18} textAnchor="middle">{band >= 11 ? (m.home ? 'H' : 'A') : ''}</text>
-                {named && <text className="opp" transform={`translate(${x(i) + 4} ${H - foot + 32}) rotate(-52)`} textAnchor="end">{cut(m.opp, 17)}</text>}
+                <rect className="hit" x={-band / 2} y={0} width={band} height={H} />
+                <line className="stem" x1={0} x2={0} y1={y(m.usual)} y2={y(m.v)} />
+                <line className="usual" x1={-half} x2={half} y1={y(m.usual)} y2={y(m.usual)} />
+                <circle cx={0} cy={y(m.v)} r={Math.min(6, Math.max(3.2, band * 0.28))} />
+                <text className="ha" x={0} y={H - foot + 18} textAnchor="middle">{band >= 11 ? (m.home ? 'H' : 'A') : ''}</text>
+                {named && <text className="opp" transform={`translate(4 ${H - foot + 32}) rotate(-52)`} textAnchor="end">{cut(m.opp, 17)}</text>}
               </g>
             );
           })}

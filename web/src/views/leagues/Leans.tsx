@@ -1,16 +1,18 @@
 /** Who a club leans on: its chances, the chances it sets up and its minutes, each a bar cut up by player, the largest first. */
 import type { Lean, Part } from './club.ts';
-import { setHot, useHot } from '../../charts/link.ts';
+import { easeHot, setHot, useHot } from '../../charts/link.ts';
 import { Measure } from '../../charts/kit.tsx';
 import { ord } from './words.ts';
 import { usePoint, walk } from './point.tsx';
 
 export interface LeanRow { id: string; name: string; note: string; lean: Lean; /** How many players the figure counts. */ n: number; place: number; of: number; usual: number; f: (v: number) => string }
 const last = (name: string) => { const p = name.split(' '); return p.length > 1 ? p.slice(1).join(' ') : name; };
+/** The club's share is written over each bar. */
+const UNDER = ['below', 'above'] as const;
 const pct = (v: number) => `${Math.round(100 * v)}%`;
 
 export function Leans({ rows, onOpen }: { rows: readonly LeanRow[]; onOpen: (key: string) => void }) {
-  const p = usePoint<Part & { row: LeanRow; at: number }>();
+  const p = usePoint<Part & { row: LeanRow; at: number }>(UNDER);
   const hot = useHot();
   return (
     <div className={`lx-leans${hot && rows.some((r) => r.lean.parts.some((q) => q.key === hot)) ? ' lit' : ''}`} ref={p.box}>
@@ -24,7 +26,7 @@ export function Leans({ rows, onOpen }: { rows: readonly LeanRow[]; onOpen: (key
                 const m = p.on(`${r.id}|${q.key}`, { ...q, row: r, at: i + 1 }, () => onOpen(q.key));
                 return (
                   <button key={q.key} type="button" data-mark tabIndex={i ? -1 : 0} className={`${i < r.n ? 'top' : ''}${hot === q.key ? ' hot' : ''}`.trim() || undefined} style={{ flexGrow: q.share }}
-                    aria-label={`${q.name}, ${pct(q.share)}`} {...m} onPointerEnter={(e) => { m.onPointerEnter(e); setHot(q.key); }} onPointerLeave={(e) => { m.onPointerLeave(e); setHot(null); }}
+                    aria-label={`${q.name}, ${pct(q.share)}`} {...m} onPointerEnter={(e) => { m.onPointerEnter(e); setHot(q.key); }} onPointerLeave={(e) => { m.onPointerLeave(e); easeHot(); }}
                     onFocus={(e) => { m.onFocus(e); setHot(q.key); }} onBlur={() => { m.onBlur(); setHot(null); }}>
                     {q.share * w > last(q.name).length * 7 + 14 && <span aria-hidden="true">{last(q.name)}</span>}
                   </button>

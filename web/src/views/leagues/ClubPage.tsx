@@ -12,12 +12,14 @@ import type { Shot } from '../../data.ts';
 import type { Ranked } from '../../model.ts';
 import { keyOf, placeOf, theLeague } from '../../model.ts';
 import type { Few, Game, LensId, OutData, OutRow } from '../../out.ts';
-import { ALL, dateOf, dayOf, lensOf, loadFew, loadGames, loadShots, rankOut } from '../../out.ts';
+import { ALL, dateOf, dayOf, lensOf, loadFew, loadGames, loadShots, rankOut, roleOf } from '../../out.ts';
 import { ord, say, Segmented } from '../../ui/primitives.tsx';
+import { PlayerCard } from '../../ui/preview/PlayerCard.tsx';
+import '../../ui/preview/preview.css';
 import { ChanceMap } from '../../ui/ChanceMap.tsx';
 import { byDate, ShotMap } from '../../ui/ShotMap.tsx';
 import { ChartPlate, Measure } from '../../charts/kit.tsx';
-import { setHot, useHot, useHotShot } from '../../charts/link.ts';
+import { easeHot, setHot, useHot, useHotShot } from '../../charts/link.ts';
 import { MiniStrip } from '../../charts/MiniStrip.tsx';
 import { Cumulative } from '../../charts/ShotCharts.tsx';
 import { readTier } from '../../theme/quality.ts';
@@ -28,6 +30,7 @@ import { signed2 } from './Even.tsx';
 import type { Club, Strength, StyleMeasure } from './figures.ts';
 import { at, byMinutes, clubsOf, enoughFor, evenShare, formOf, movedClub, placeIn, theBest } from './figures.ts';
 import { Corners, EndsTable, Mirror } from './BothEnds.tsx';
+import { DayCard } from './DayCard.tsx';
 import type { Ends } from './ends.ts';
 import { placeBy } from './ends.ts';
 import type { LeanRow } from './Leans.tsx';
@@ -74,7 +77,7 @@ function Players({ rows, onOpen }: { rows: readonly { key: string; name: string;
     <ol className="lx-players">
       {rows.map((r) => (
         <li key={r.key}><button type="button" onClick={() => onOpen(r.key)} className={`${r.top ? 'top10' : ''}${hot === r.key ? ' hot' : ''}`.trim() || undefined}
-          onPointerEnter={() => setHot(r.key)} onPointerLeave={() => setHot(null)} onFocus={() => setHot(r.key)} onBlur={() => setHot(null)}>
+          onPointerEnter={() => setHot(r.key)} onPointerLeave={easeHot} onFocus={() => setHot(r.key)} onBlur={() => setHot(null)}>
           <span className="name">{r.name}</span><span className="num pl">{r.note}</span><b className="num">{r.v}</b>
         </button></li>
       ))}
@@ -310,14 +313,7 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
                   <Team w={w} rows={stood} full={met ? 90 : Math.max(...team.map((r) => r.o!.c.min))} seat={seat} trail={wereAt} mean={mean} onOpen={go.onOpen} name={name} tip={(s) => {
                     const r = team.find((x) => x.key === s.key)!;
                     const g = gameOf(s.pid);
-                    return (
-                      <>
-                        <p className="tip-name">{r.name}</p>
-                        <p className="tip-sub">#{placeOf(r)} of {r.of} · {Math.round(r.o!.c.min).toLocaleString('en-GB')} minutes</p>
-                        <p className="tip-nums num">{r.sn ?? 'Score'} {say(r)}</p>
-                        {g && <p className="tip-nums num">{g.mins} minutes that day, {(g.s[lens] ?? NaN).toFixed(1)}{g.g ? ` · ${g.g} ${g.g === 1 ? 'goal' : 'goals'}` : ''}{g.a ? ` · ${g.a} ${g.a === 1 ? 'assist' : 'assists'}` : ''}</p>}
-                      </>
-                    );
+                    return g && met ? <DayCard r={r} g={g} by={lens} when={`${met.home ? 'Home to' : 'Away to'} ${met.opp}`} /> : <PlayerCard r={r} board={board} many={roleOf(out, r.o!.role).many} by={lens} />;
                   }} />
                 )}</Measure>
                 <p className="chart-key"><span><i className="lx-c big" /><i className="lx-c" />{met ? 'Minutes on the pitch' : 'Minutes this season'}</span><span><i className="lx-c big none" /><i className="lx-c big" />Ordinary, to the best</span><span><i className="lx-k bar dash" />How far up the team stood</span><span><i className="lx-k were" />Pointed at: where they were in each match</span></p>

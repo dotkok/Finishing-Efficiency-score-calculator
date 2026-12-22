@@ -1,41 +1,78 @@
 /**
  * Pointing at a mark on the Leagues page, in one place: what a mark listens
- * for, and the label that answers. Every chart here goes through `on` and
- * `tip`, so a richer layer can take over by changing this file alone.
+ * for, and the card that answers. Every chart here goes through `on` and
+ * `tip`; the card, how it travels and when it means to come are the shared
+ * layer's (src/spatial). What lights up under the pointer never waits for it.
  * A finger has no hover: the first tap names the mark, the second opens it.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { Tip } from '../../charts/kit.tsx';
+import { DepthCard } from '../../spatial/components/DepthCard.tsx';
+import type { Spot } from '../../spatial/components/Popup.tsx';
+import { Popup } from '../../spatial/components/Popup.tsx';
+import { intent } from '../../spatial/core/intent.ts';
+import type { Box } from '../../spatial/core/place.ts';
+import { boxOf } from '../../spatial/core/place.ts';
 
-interface Now<T> { id: string; item: T; x: number; y: number; w: number }
+interface Now<T> {
+  id: string; item: T;
+  /** The mark, or a point of the chart when the chart is read as a whole. */
+  el: Element; at?: { x: number; y: number };
+  /** Asked with a key: it stays with the mark when the page scrolls. */
+  keyed?: boolean;
+}
+/** The window under whatever is stuck to its top, and over the tabs at its foot. */
+function view(): Box {
+  const top = Math.max(0, document.querySelector('.filters')?.getBoundingClientRect().bottom ?? 0);
+  const h = window.innerHeight - (document.querySelector<HTMLElement>('.tabbar')?.offsetHeight ?? 0);
+  return { x: 0, y: top < h / 2 ? top : 0, w: document.documentElement.clientWidth, h: h - (top < h / 2 ? top : 0) };
+}
+function spotOf(n: Now<unknown>, sides?: Spot['sides']): Spot {
+  const b = boxOf(n.el.getBoundingClientRect());
+  if (n.at) return { by: { x: b.x + n.at.x - 8, y: b.y + n.at.y - 8, w: 16, h: 16 } };
+  // a mark as tall as its chart is read from beside it
+  return b.h > 150 ? { by: b, sides: ['right', 'left'], gap: 6 } : { by: b, sides };
+}
 
-export function usePoint<T>() {
+/** `sides`: where the card goes first, for a chart with something to read over it. */
+export function usePoint<T>(sides?: Spot['sides']) {
   const box = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState<Now<T> | null>(null);
+  const hover = useMemo(() => intent<Now<T>>((a, b) => a.id === b.id, setNow), []);
+  const [moved, setMoved] = useState(0);
   const finger = useRef(false);
   const was = useRef(false);
-  const show = (id: string, item: T, x: number, y: number) => setNow({ id, item, x, y, w: box.current?.clientWidth ?? 0 });
-  const hide = () => setNow(null);
-  const beside = (id: string, item: T, el: Element) => {
-    const b = box.current?.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    if (b) show(id, item, r.left + r.width / 2 - b.left, r.top + r.height / 2 - b.top);
-  };
-  /** Everything a mark needs: its label on hover, focus or a first tap, and what pressing it does. */
+  useEffect(() => {
+    // the pointer has moved on when the page scrolls under it; a key brings its mark into view, and the card goes along
+    const scrolled = () => (hover.open()?.keyed ? setMoved((n) => n + 1) : hover.cancel());
+    window.addEventListener('scroll', scrolled, { passive: true, capture: true });
+    window.addEventListener('resize', hover.cancel);
+    return () => {
+      window.removeEventListener('scroll', scrolled, { capture: true });
+      window.removeEventListener('resize', hover.cancel);
+      hover.cancel();
+    };
+  }, [hover]);
+  const over = (id: string, item: T) => (e: PointerEvent<Element>) => { if (e.pointerType !== 'touch') hover.over({ id, item, el: e.currentTarget }, e.clientX, e.clientY); };
+  /** Everything a mark needs: its card on hover, focus or a first tap, and what pressing it does. */
   const on = (id: string, item: T, go?: () => void) => ({
-    onPointerDown: (e: PointerEvent<Element>) => { finger.current = e.pointerType === 'touch'; was.current = now?.id === id; },
-    onPointerEnter: (e: PointerEvent<Element>) => { if (e.pointerType !== 'touch') beside(id, item, e.currentTarget); },
-    onPointerLeave: (e: PointerEvent<Element>) => { if (e.pointerType !== 'touch') hide(); },
-    onFocus: (e: { currentTarget: Element }) => beside(id, item, e.currentTarget),
-    onBlur: hide,
+    onPointerDown: (e: PointerEvent<Element>) => { finger.current = e.pointerType === 'touch'; was.current = hover.open()?.id === id; },
+    onPointerEnter: over(id, item),
+    onPointerMove: over(id, item),
+    onPointerLeave: (e: PointerEvent<Element>) => { if (e.pointerType !== 'touch') hover.out(); },
+    onFocus: (e: { currentTarget: Element }) => { if (e.currentTarget.matches(':focus-visible')) hover.now({ id, item, el: e.currentTarget, keyed: true }); },
+    onBlur: () => hover.cancel(),
     onClick: (e: { currentTarget: Element }) => {
-      if (finger.current && !was.current) beside(id, item, e.currentTarget);
-      else go?.();
+      if (finger.current && !was.current) hover.now({ id, item, el: e.currentTarget });
+      else { hover.cancel(); go?.(); }
     },
   });
-  const tip = (render: (item: T) => ReactNode) => now && <Tip x={now.x} y={now.y} w={now.w}>{render(now.item)}</Tip>;
-  return { box, on, tip, show, hide, id: now?.id ?? null, item: now?.item ?? null };
+  /** Read as a whole: the nearest point of the chart to the pointer, at once. */
+  const show = (id: string, item: T, x: number, y: number) => { if (box.current) hover.now({ id: `${id}`, item, el: box.current, at: { x, y } }); };
+  const spot = useMemo(() => (now ? spotOf(now, sides) : null), [now, moved]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** `bare`: what is given is a card already. */
+  const tip = (render: (item: T) => ReactNode, bare = false) => <Popup spot={spot} view={view}>{now && (bare ? render(now.item) : <DepthCard className="lx-card" sheets={1}>{render(now.item)}</DepthCard>)}</Popup>;
+  return { box, on, tip, show, hide: hover.cancel, id: now?.id ?? null, item: now?.item ?? null };
 }
 
 /** One stop on the Tab key for a whole set of marks; the arrows walk along them. */
