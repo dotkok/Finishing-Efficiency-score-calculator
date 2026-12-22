@@ -27,7 +27,7 @@ import { SpotContext } from '../charts/link.ts';
 import { NEED } from '../find.ts';
 import { FewBoard } from '../ui/FewBoard.tsx';
 import { OutBoard } from '../ui/OutBoard.tsx';
-import { peek } from '../ui/preview/peek.ts';
+import { hush, peek } from '../ui/preview/peek.ts';
 import { Peek } from '../ui/preview/Peek.tsx';
 import { Shelf } from '../ui/preview/Shelf.tsx';
 import { say, useNarrow } from '../ui/primitives.tsx';
@@ -104,7 +104,7 @@ export function OutOverview({ out, board, few, retry, goals, role, by, setBy, se
     if (k === p?.key || k === q?.key) return open(k, order);
     const card = document.querySelector<HTMLElement>(`.sp-pop [data-who="${CSS.escape(k)}"]`);
     if (card) pickUp('pin', { card });
-    peek.cancel();
+    hush(k);
     if (!order) setFar(k);
     setDocked(!order);
     // a third takes the second one's place: the first stays what everything is measured against
@@ -190,7 +190,7 @@ export function OutOverview({ out, board, few, retry, goals, role, by, setBy, se
         </div>
 
         {narrow && shelf}
-        {!page && <Peek out={out} board={board} few={low} by={by} a={p} b={q} lead={leader ?? null} />}
+        {!page && <Peek out={out} board={board} few={low} by={by} a={p} lead={leader ?? null} />}
 
         <div className="ov-goals">
           <ChartPlate id="goals" wide title={<>The goals behind the <em>goals</em></>} minH={520}

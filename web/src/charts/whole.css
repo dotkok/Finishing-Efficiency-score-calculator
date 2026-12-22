@@ -5,11 +5,15 @@
 .pchart .sheets > svg:last-child { position: relative; pointer-events: auto; }
 .pchart.deep .sheets > svg:focus { outline: none; }
 .pchart.deep .sheets > svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; border-radius: 4px; }
+/* seven thousand dots, painted once: on a layer of their own, neither fading them nor moving a line over them paints them again */
+.pchart.deep .crowd { will-change: opacity; }
+.pchart.deep .sheets > svg:last-child { will-change: transform; }
 .pchart.deep .crowd { transition: opacity 0.18s var(--ease-ink); }
 .pchart.deep.asked .crowd { opacity: 0.42; }
 .pchart .rowname.asked { fill: var(--gold); }
 .thread { pointer-events: none; transition: opacity 0.18s var(--ease-ink); }
 .thread.back { opacity: 0.34; }
+.thread.hid { opacity: 0; }
 .thread path { fill: none; stroke-width: 2; stroke-linejoin: round; }
 .thread .line { stroke: var(--gold); }
 .thread .mk { fill: var(--gold); stroke: var(--paper-2); stroke-width: 2; transition: r 0.12s var(--ease-ink); }

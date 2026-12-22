@@ -1,7 +1,7 @@
 /**
  * Hover intent: does the pointer mean this, or is it passing? A card opens
- * once the pointer has rested; a fast sweep opens nothing; and while one is
- * open, or has only just closed, the next opens almost at once.
+ * once the pointer has rested, and a fast sweep opens nothing. From then on it
+ * goes along: while one is open the next takes its place at once.
  * What lights up under the pointer should not wait for any of this.
  */
 export interface IntentOptions {
@@ -11,7 +11,7 @@ export interface IntentOptions {
   speed?: number;
   /** How long after closing the next one is still quick (ms). */
   warm?: number;
-  /** The wait between one card and the next (ms). */
+  /** The wait when one has only just closed (ms). */
   handover?: number;
   /** How long a card stays when the pointer leaves, so a gap between two marks does not blink (ms). */
   grace?: number;
@@ -32,7 +32,7 @@ export interface Intent<T> {
 }
 
 export function intent<T>(same: (a: T, b: T) => boolean, show: (t: T | null) => void, o: IntentOptions = {}, clock: Clock = real): Intent<T> {
-  const { rest = 110, speed = 0.45, warm = 400, handover = 50, grace = 90 } = o;
+  const { rest = 110, speed = 0.45, warm = 500, handover = 30, grace = 140 } = o;
   let shown: T | null = null;
   let next: T | null = null;
   let timer: unknown = null;
@@ -66,12 +66,11 @@ export function intent<T>(same: (a: T, b: T) => boolean, show: (t: T | null) => 
         keep();
         return;
       }
+      if (shown) return put(t);
       if (next && same(next, t) && !fast) return;
-      const quick = shown !== null || at - closedAt < warm;
-      if (shown) keep();
       drop();
       next = t;
-      timer = clock.set(() => put(t), quick && !fast ? handover : quick ? handover * 2 : wait);
+      timer = clock.set(() => put(t), at - closedAt < warm ? handover : wait);
     },
     out() {
       drop();

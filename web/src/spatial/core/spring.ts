@@ -6,6 +6,13 @@
  */
 import { moves } from './calm.ts';
 
+/**
+ * The pace of anything that goes along with the pointer: nearly there in 80 ms,
+ * at rest in 140. Things that answer the same movement share it, or they come
+ * in one after another and the whole feels slow.
+ */
+export const ALONG = 48;
+
 /** One step of `dt` seconds. `pace` is how eager it is: about 4.7 / pace seconds to arrive. */
 export function step(x: number, v: number, to: number, pace: number, dt: number): [x: number, v: number] {
   const d = x - to;
@@ -26,8 +33,8 @@ const awake = new Set<(dt: number) => boolean>();
 let id = 0;
 let last = 0;
 function loop(t: number) {
-  // after a pause the first step is a small one, not the length of the pause
-  const dt = Math.min(0.032, Math.max(0.001, (t - last) / 1000));
+  // the time that has really passed, however long the frame took: a slow page shows fewer frames, never slow motion
+  const dt = Math.min(0.25, Math.max(0.001, (t - last) / 1000));
   last = t;
   for (const f of awake) if (!f(dt)) awake.delete(f);
   id = awake.size ? requestAnimationFrame(loop) : 0;

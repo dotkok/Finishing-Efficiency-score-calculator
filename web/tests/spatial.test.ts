@@ -39,6 +39,11 @@ test('a follower arrives, and never goes past', () => {
   }
 });
 
+test('a slow page shows fewer frames of the same motion', () => {
+  const after = (dt: number) => { let [x, v] = [0, 0]; for (let t = 0; t < 0.12 - 1e-9; t += dt) [x, v] = step(x, v, 100, 48, dt); return x; };
+  near(after(0.12), after(0.01), 1e-6);
+});
+
 test('the pen and the marks agree on when it gets there', () => {
   for (const c of Object.values(EASE)) for (const far of [0.1, 0.35, 0.5, 0.8]) near(reached(c, when(c, far)), far, 1e-4);
   assert.equal(when(EASE.pen, 0), 0);
@@ -91,17 +96,16 @@ test('a sweep across many opens none of them', () => {
   assert.deepEqual(seen, []);
 });
 
-test('once one is open the next is quick, and a gap between them does not blink', () => {
+test('once one is open the next takes its place at once, however fast, and a gap between them does not blink', () => {
   const { h, seen, it } = asking();
   it.over('a', 0, 0);
   h.pass(120);
   it.out();
-  h.pass(60);
-  it.over('b', 6, 0);
-  h.pass(60);
+  h.pass(100);
+  it.over('b', 300, 0);
   assert.deepEqual(seen, ['a', 'b']);
   it.out();
-  h.pass(100);
+  h.pass(150);
   assert.deepEqual(seen, ['a', 'b', null]);
   it.now('c');
   assert.equal(it.open(), 'c');

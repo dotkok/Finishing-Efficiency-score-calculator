@@ -9,11 +9,11 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import type { Ranked } from '../model.ts';
 import type { LensId } from '../out.ts';
 import { LENSES, SHORT, SKILLS } from '../out.ts';
-import { setHot, useHot, useIsHot } from '../charts/link.ts';
+import { easeHot, setHot, useHot, useIsHot } from '../charts/link.ts';
 import type { Follower } from '../spatial/core/spring.ts';
-import { follow } from '../spatial/core/spring.ts';
+import { ALONG, follow } from '../spatial/core/spring.ts';
 import { FindNote } from './Missing.tsx';
-import { askRow, askScore, peek } from './preview/peek.ts';
+import { askRow, askScore, leave, peek } from './preview/peek.ts';
 import { FesBar, LeagueTag, Segmented } from './primitives.tsx';
 
 /** The feed's own position; where it only says "midfielder", the one worked out from where they play. */
@@ -45,7 +45,7 @@ export const Row = memo(function Row({ r, on, second, by, onSelect }: { r: Ranke
   return (
     <tr tabIndex={0} data-k={r.key} aria-selected={on} className={`${top(r) ? 'top' : ''}${hot ? ' hot' : ''}${second ? ' second' : ''}`.trim() || undefined}
       onClick={() => onSelect(r.key)} onKeyDown={move} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); askRow.enter(r.key, e); }} onPointerMove={(e) => askRow.move(r.key, e)}
-      onPointerLeave={() => { if (peek.open()?.keyed) return; setHot(null); peek.out(); }} onBlur={() => { setHot(null); peek.out(); }}
+      onPointerLeave={() => { if (peek.open()?.keyed) return; easeHot(); leave(); }} onBlur={() => { setHot(null); peek.out(); }}
       onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) { setHot(r.key); peek.now({ kind: 'player', key: r.key, from: 'row', el: e.currentTarget, keyed: true }); } }}>
       <td className="n rank"><First r={r} /></td>
       <td className="l">
@@ -91,6 +91,7 @@ function Lift({ list }: { list: React.RefObject<HTMLDivElement | null> }) {
   const hot = useHot();
   const slip = useRef<HTMLElement>(null);
   const to = useRef<Follower | null>(null);
+  const tall = useRef(0);
   useLayoutEffect(() => {
     const row = hot ? list.current?.querySelector<HTMLElement>(`tr[data-k="${CSS.escape(hot)}"]`) : null;
     const up = row && row.offsetParent ? row : null;
@@ -98,9 +99,10 @@ function Lift({ list }: { list: React.RefObject<HTMLDivElement | null> }) {
       const el = slip.current;
       if (!el) return;
       el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) scale(${(0.985 + 0.015 * on).toFixed(4)})`;
-      el.style.height = `${h.toFixed(1)}px`;
+      // rows are nearly all as tall as each other, and a new height is a new layout
+      if (Math.abs(h - tall.current) > 0.5) el.style.height = `${(tall.current = h)}px`;
       el.style.opacity = on.toFixed(3);
-    }, { pace: 34, near: 0.01 });
+    }, { pace: ALONG, near: 0.01 });
     const [y, h, on] = to.current.now();
     if (!up) return to.current.to([y, h, 0]);
     // it comes up where it is asked for, and only slides once it is up
@@ -182,7 +184,7 @@ export function OutBoard({ rows, query, elsewhere, word, selected, second, reach
     );
   };
   return (
-    <div ref={box} className="board outboard">
+    <div ref={box} className="board outboard lifts">
       <Lift list={box} />
       <table className="lb">
         <thead>

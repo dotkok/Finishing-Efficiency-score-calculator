@@ -3,13 +3,19 @@
  * charts/whole.css; the cards' is src/spatial/styles/spatial.css. */
 
 /* ── The row pointed at ──────────────────────────────────────────────── */
-.outboard { position: relative; }
+.outboard { position: relative; contain: layout style; }
 .outboard .lb { position: relative; z-index: 1; }
 .lift {
-  position: absolute; z-index: 0; left: 0; right: 0; top: 0; height: 0; opacity: 0; border-radius: 4px; background: var(--paper); pointer-events: none;
+  position: absolute; z-index: 0; left: 0; right: 0; top: 0; height: 0; opacity: 0; border-radius: 4px; background: var(--paper); pointer-events: none; will-change: transform;
+  background-image: linear-gradient(var(--gold-soft), var(--gold-soft));
   box-shadow: 0 0 0 1px var(--line), 0 2px 3px rgba(21, 21, 21, 0.1), 0 10px 18px -8px rgba(21, 21, 21, 0.34);
 }
 .dark .lift { box-shadow: 0 0 0 1px var(--line), inset 0 1px 0 color-mix(in srgb, var(--ink) 24%, transparent), 0 10px 18px -6px #000; }
+/* the slip carries the colour, so there is one thing moving and not a fade behind it */
+.outboard.lifts .lb tbody tr:is(:hover, .hot):not([aria-selected="true"], .second) { background: none; }
+.outboard.lifts .lb tbody tr { transition: none; }
+/* heavier, by a hair of outline: a real bold is wider, and has the browser lay the whole table out again at every row */
+.outboard .lb tbody tr:is(:hover, .hot):not([aria-selected="true"]) td.g { font-weight: 400; -webkit-text-stroke: 0.35px currentColor; }
 .lb tbody tr.second { background: color-mix(in srgb, var(--ink) 7%, transparent); box-shadow: inset 3px 0 0 var(--ink); }
 
 /* ── A player's card ─────────────────────────────────────────────────── */
@@ -34,6 +40,7 @@
 .pc-score span { font-size: 0.6875rem; color: var(--ink-soft); }
 .pc-low { display: flex; align-items: center; gap: 14px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); font-size: 0.8125rem; line-height: 1.4; color: var(--ink); }
 .pc-low p { display: grid; gap: 1px; min-width: 0; }
+.pc .bust img { transition-duration: 0.12s; }
 .pc-gap { color: var(--ink-soft); }
 .pc-seven { position: relative; flex: none; display: flex; align-items: flex-end; gap: 3px; height: 36px; border-bottom: 1px solid var(--ink-faint); }
 .pc-seven::after { content: ''; position: absolute; left: -3px; right: -3px; bottom: 50%; border-top: 1px dashed var(--ink-faint); }

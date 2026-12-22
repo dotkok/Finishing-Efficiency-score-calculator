@@ -15,9 +15,9 @@ import type { Ranked } from '../model.ts';
 import type { LensId } from '../out.ts';
 import { SKILLS } from '../out.ts';
 import { Tip } from './kit.tsx';
-import { askScore, peek } from '../ui/preview/peek.ts';
+import { askPlayer, askScore, leave, peek } from '../ui/preview/peek.ts';
 import type { Spot } from './link.ts';
-import { setHot, useHot, useSpot } from './link.ts';
+import { easeHot, setHot, useHot, useSpot } from './link.ts';
 import type { Stop } from './Thread.tsx';
 import { Thread } from './Thread.tsx';
 import './whole.css';
@@ -121,7 +121,10 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   }, [board, X, rad, rh]); // eslint-disable-line react-hooks/exhaustive-deps
   const del = useMemo(() => Delaunay.from(dots, (d: Dot) => d.x, (d: Dot) => d.y), [dots]);
   const dim = useMemo(() => (r: Ranked) => (!!spot && !spot.has(r.key)) || (!!keep && !kept(r, keep)), [spot, keep]);
-  const [mine, setMine] = useState<Dot | null>(null);
+  const [asks, setMine] = useState<Dot | null>(null);
+  // a dot is pointed at for as long as its player is lit, so the gap to the next one is not a gap
+  const mine = asks && hot === asks.r.key ? asks : null;
+  useEffect(() => setMine((m) => (m && m.r.key !== hot ? null : m)), [hot]);
   const [brush, setBrush] = useState<{ i: number; a: number; b: number } | null>(null);
   const from = useRef<{ x: number; i: number } | null>(null);
   const dragged = useRef(false);
@@ -134,9 +137,10 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
     if (!dots.length) return null;
     const [x, y] = at(e);
     const d = dots[del.find(x, y)];
-    return d && Math.hypot(d.x - x, d.y - y) < 18 ? d : null;
+    return d && Math.hypot(d.x - x, d.y - y) < (pins && mine ? 26 : 18) ? d : null;
   };
   const point = (d: Dot | null) => {
+    if (!d && pins) return easeHot();
     setMine((m) => (m?.r === d?.r && m?.i === d?.i ? m : d));
     setHot(d?.r.key ?? null);
   };
@@ -146,7 +150,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   const ask = (d: Dot, e: React.PointerEvent | null) => {
     const el = svg.current!;
     const about = { kind: 'player', key: d.r.key, skill: d.i, from: 'dot', el, tip: { x: d.x, y: d.y } } as const;
-    if (e) peek.over(about, e.clientX, e.clientY);
+    if (e) askPlayer(about, e.clientX, e.clientY);
     else peek.now({ ...about, keyed: true });
   };
   // left and right walk a row from score to score; up and down follow the same player to the next row
@@ -177,11 +181,15 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   };
   const line = (r: Ranked) => SKILLS.filter((l) => r.o!.s[l.i] !== null && r.o!.s[l.i] !== undefined)
     .map((l, k) => `${k ? 'L' : 'M'} ${X(r.o!.s[l.i]!).toFixed(1)} ${Y(l.i).toFixed(1)}`).join(' ');
-  const follow = hot && hot !== a?.key && hot !== b?.key ? board.find((r) => r.key === hot) : null;
+  const held = !!pins?.held;
+  const own = hot && (hot === a?.key ? a : hot === b?.key ? b : null);
+  // with depth, whoever is pointed at has the one line, whoever they are: it is never taken away between two players
+  const follow = own ? (pins ? own : null) : hot ? board.find((r) => r.key === hot) : null;
+  // over somebody pinned it lies on the line they have, unseen, and goes on from there
+  const under = held && !!own;
   const marks: [Ranked, string][] = [...(b ? [[b, 'b'] as [Ranked, string]] : []), ...(a ? [[a, 'a'] as [Ranked, string]] : [])];
   const stopsOf = (r: Ranked): Stop[] => SKILLS.filter((l) => r.o!.s[l.i] !== null && r.o!.s[l.i] !== undefined).map((l) => ({ i: l.i, x: X(r.o!.s[l.i]!), y: Y(l.i), v: r.o!.s[l.i]! }));
   const lines = useMemo(() => (pins ? { a: a && stopsOf(a), b: b && stopsOf(b), hot: follow && stopsOf(follow) } : null), [!pins, a, b, follow, X, rh]); // eslint-disable-line react-hooks/exhaustive-deps
-  const held = !!pins?.held;
   // whoever was being followed when they were pinned has their line there already: it is not drawn twice
   const asked = useRef<string | null>(null);
   useEffect(() => { if (follow) asked.current = follow.key; }, [follow]);
@@ -231,7 +239,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
             point(d);
             if (!pins || e.pointerType === 'touch') return;
             if (d) ask(d, e);
-            else if (x >= L || !(e.target as Element).classList.contains('rowname')) peek.out();
+            else if (x >= L || !(e.target as Element).classList.contains('rowname')) leave();
           }
         }}
         onPointerUp={() => {
@@ -239,7 +247,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
           from.current = null;
           setBrush(null);
         }}
-        onPointerLeave={() => { if (!from.current) { point(null); peek.out(); } }}
+        onPointerLeave={() => { if (!from.current) { point(null); leave(); } }}
         onClick={(e) => {
           if (dragged.current) {
             dragged.current = false;
@@ -257,8 +265,8 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
             {a && lines.a && <Thread key={held ? 'a' : 'lead'} who={a.key} stops={lines.a} tone="a" draws={held && asked.current !== a.key} back={!held && !!follow} on={mine?.r.key === a.key ? mine.i : null}
               words={!held && follow ? undefined : { x: w - R + 6, dy: b || follow ? -3 : 4 }} />}
             {b && lines.b && <Thread key="b" who={b.key} stops={lines.b} tone="b" draws={asked.current !== b.key} on={mine?.r.key === b.key ? mine.i : null} words={{ x: w - R + 6, dy: 13 }} />}
-            {follow && lines.hot && <Thread key={held ? 'passing' : 'asked'} who={follow.key} stops={lines.hot} tone={held ? 'hot' : 'a'} on={mine?.r.key === follow.key ? mine.i : null}
-              words={b ? undefined : { x: w - R + 6, dy: held ? 13 : 4 }} />}
+            {follow && lines.hot && <Thread key={held ? 'passing' : 'asked'} who={follow.key} stops={lines.hot} tone={held ? 'hot' : 'a'} under={under} on={mine?.r.key === follow.key ? mine.i : null}
+              words={b || under ? undefined : { x: w - R + 6, dy: held ? 13 : 4 }} />}
           </>
         )}
         {!pins && follow && <path className="run hot" d={line(follow)} />}

@@ -13,11 +13,28 @@ import { LeagueTag, ord, say } from '../primitives.tsx';
 
 type Board = readonly Ranked[];
 const known = (v: number | null | undefined): v is number => v !== null && v !== undefined && Number.isFinite(v);
+/** Every position's scores on each of the seven, gathered once for a board and not for every card. */
+const boards = new WeakMap<Board, Map<string, number[]>>();
+function rolesOf(board: Board) {
+  let m = boards.get(board);
+  if (m) return m;
+  boards.set(board, (m = new Map()));
+  for (const r of board) {
+    r.o!.s.forEach((v, i) => {
+      if (!known(v)) return;
+      const k = `${r.o!.role} ${i}`;
+      const at = m!.get(k);
+      if (at) at.push(v);
+      else m!.set(k, [v]);
+    });
+  }
+  return m;
+}
 /** Their place on one of the seven, among their own position on this board. */
 function placeOn(board: Board, r: Ranked, i: number) {
   const v = r.o!.s[i];
   if (!known(v) || r.few || r.off) return null;
-  const all = board.filter((x) => x.o!.role === r.o!.role).map((x) => x.o!.s[i]).filter(known);
+  const all = rolesOf(board).get(`${r.o!.role} ${i}`)!;
   return { at: 1 + all.filter((x) => x > v).length, of: all.length };
 }
 const placed = (r: Ranked, many: string) => (r.few ? `${Math.round(r.o!.c.min)} minutes, too few to rank` : r.off || !r.rank ? 'Not placed on this board' : `${ord(r.rank)} of ${r.of} ${many}`);
@@ -32,7 +49,7 @@ const Who = ({ r, many }: { r: Ranked; many: string }) => (
 const Score = ({ r, by }: { r: Ranked; by: LensId }) => (
   <p className="pc-score sp-z" style={z(38)}><b>{say(r)}</b><span>{by === 'fin' ? 'FES' : lensOf(by).name}</span></p>
 );
-const Face = ({ r }: { r: Ranked }) => <span className="pc-face sp-z" style={z(10)}><Bust pid={r.o!.pid} name={r.name} /></span>;
+const Face = ({ r }: { r: Ranked }) => <span className="pc-face sp-z" style={z(10)}><Bust key={r.o!.pid} pid={r.o!.pid} name={r.name} /></span>;
 
 export function PlayerCard({ r, board, many, by, skill, against }: {
   r: Ranked; board: Board;

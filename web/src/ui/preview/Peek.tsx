@@ -7,6 +7,7 @@ import type { Spot } from '../../spatial/components/Popup.tsx';
 import { Popup } from '../../spatial/components/Popup.tsx';
 import type { Box } from '../../spatial/core/place.ts';
 import { boxOf } from '../../spatial/core/place.ts';
+import { expect } from '../Bust.tsx';
 import { MeasureCard } from './MeasureCard.tsx';
 import type { Peek as Asked } from './peek.ts';
 import { peek, usePeek } from './peek.ts';
@@ -32,15 +33,14 @@ function spotOf(p: Asked): Spot {
     : { by: { x: t.x - 1, y: t.y - 30, w: 2, h: 60 }, sides: ['above', 'below'], gap: 4, tip: { ...t, off: 8 } };
 }
 
-export function Peek({ out, board, few, by, a, b, lead }: {
+export function Peek({ out, board, few, by, a, lead }: {
   out: OutData; board: readonly Ranked[]; few: readonly Ranked[] | null; by: LensId;
   /** Pinned. */
-  a: Ranked | null; b: Ranked | null; lead: Ranked | null;
+  a: Ranked | null; lead: Ranked | null;
 }) {
   const p = usePeek();
   const who = p?.kind === 'player' ? board.find((r) => r.key === p.key) ?? few?.find((r) => r.key === p.key) ?? null : null;
-  // whoever is pinned has a card already
-  const shown = p && (p.kind === 'score' ? !!(a ?? lead) : !!who && who.key !== a?.key && who.key !== b?.key) ? p : null;
+  const shown = p && (p.kind === 'score' ? !!(a ?? lead) : !!who) ? p : null;
   const [moved, setMoved] = useState(0);
   const spot = useMemo(() => (shown ? spotOf(shown) : null), [shown, moved]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -55,6 +55,14 @@ export function Peek({ out, board, few, by, a, b, lead }: {
       peek.cancel();
     };
   }, []);
+  // the rows either side are who comes next
+  useEffect(() => {
+    if (shown?.from !== 'row') return;
+    for (const el of [shown.el.previousElementSibling, shown.el.nextElementSibling]) {
+      const k = (el as HTMLElement | null)?.dataset.k;
+      if (k) expect((board.find((r) => r.key === k) ?? few?.find((r) => r.key === k))?.o?.pid);
+    }
+  }, [shown, board, few]);
   useEffect(() => {
     if (!shown?.keyed) return;
     const el = shown.el;
@@ -64,7 +72,7 @@ export function Peek({ out, board, few, by, a, b, lead }: {
   return (
     <Popup spot={spot} id={ID} view={view}>
       {shown?.kind === 'score' ? <MeasureCard key={shown.key} id={shown.key} out={out} p={(a ?? lead)!} board={board} ranks={shown.from === 'name' || shown.key !== by} />
-        : who && shown ? <PlayerCard r={who} board={board} many={roleOf(out, who.o!.role).many} by={by} skill={shown.kind === 'player' ? shown.skill : undefined} against={a} /> : null}
+        : who && shown ? <PlayerCard r={who} board={board} many={roleOf(out, who.o!.role).many} by={by} skill={shown.kind === 'player' ? shown.skill : undefined} against={who.key === a?.key ? null : a} /> : null}
     </Popup>
   );
 }

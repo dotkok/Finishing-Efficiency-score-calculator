@@ -24,8 +24,8 @@ under all of it. It knows nothing about football, and needs no library.
 | File | What it is for |
 | --- | --- |
 | `core/motion.ts` | `MS` and `EASE`, the shared timings. `play(el, from)` brings an element to rest from somewhere. `when(curve, far)` says when a pen gets that far along |
-| `core/spring.ts` | `follow(start, each)`: values that chase a target without overshooting |
-| `core/intent.ts` | `intent(same, show)`: whether the pointer means it. Rest, speed gate, quick handover |
+| `core/spring.ts` | `follow(start, each)`: values that chase a target without overshooting. Whatever answers the same movement shares `ALONG` |
+| `core/intent.ts` | `intent(same, show)`: whether the pointer means it. A rest and a speed gate to open; then it goes along at once |
 | `core/place.ts` | `place({ by, size, view })`: where a card goes |
 | `core/tilt.ts` | `tilt(el)`: writes `--rx`, `--ry` and `--near` from the pointer |
 | `core/flip.ts` | `flip(root)`: `read()` before a list changes order, `play()` after |

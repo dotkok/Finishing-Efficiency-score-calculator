@@ -15,6 +15,7 @@ import type { Shot } from '../data.ts';
 
 function store<T>() {
   let now: T | null = null;
+  let going = 0;
   const subs = new Set<() => void>();
   const subscribe = (f: () => void) => {
     subs.add(f);
@@ -22,11 +23,18 @@ function store<T>() {
       subs.delete(f);
     };
   };
+  const set = (v: T | null) => {
+    clearTimeout(going);
+    if (v === now) return;
+    now = v;
+    subs.forEach((f) => f());
+  };
   return {
-    set: (v: T | null) => {
-      if (v === now) return;
-      now = v;
-      subs.forEach((f) => f());
+    set,
+    /** Off, unless somebody else is pointed at within a moment: the gap between two marks is not leaving. */
+    ease: () => {
+      clearTimeout(going);
+      going = window.setTimeout(() => set(null), 140);
     },
     use: () => useSyncExternalStore(subscribe, () => now),
     useIs: (v: T) => useSyncExternalStore(subscribe, () => now === v),
@@ -35,6 +43,7 @@ function store<T>() {
 
 const player = store<string>();
 export const setHot = player.set;
+export const easeHot = player.ease;
 export const useHot = player.use;
 /** Only changes for the mark in question, so a long table re-renders two rows per hover. */
 export const useIsHot = player.useIs;

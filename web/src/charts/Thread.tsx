@@ -9,13 +9,13 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { moves } from '../spatial/core/calm.ts';
 import { css, EASE, MS, when } from '../spatial/core/motion.ts';
 import type { Follower } from '../spatial/core/spring.ts';
-import { follow } from '../spatial/core/spring.ts';
+import { ALONG, follow } from '../spatial/core/spring.ts';
 
 /** A place on the line: which score, where, and the number. */
 export interface Stop { i: number; x: number; y: number; v: number }
 const path = (s: readonly Stop[], xs?: readonly number[]) => s.map((p, k) => `${k ? 'L' : 'M'}${(xs ? xs[k] : p.x).toFixed(1)} ${p.y.toFixed(1)}`).join('');
 
-export function Thread({ who, stops, tone, draws = true, back, on, words }: {
+export function Thread({ who, stops, tone, draws = true, back, under, on, words }: {
   who: string; stops: readonly Stop[];
   /** a: the accent; b: ink; hot: ink, dashed, for someone passing through. */
   tone: 'a' | 'b' | 'hot';
@@ -23,6 +23,8 @@ export function Thread({ who, stops, tone, draws = true, back, on, words }: {
   draws?: boolean;
   /** Stepped back while somebody else is asked about. */
   back?: boolean;
+  /** Lying on another's line, unseen. */
+  under?: boolean;
   /** The score pointed at. */
   on?: number | null;
   /** Where the numbers go, if they are written: x, and how far under the row's middle. */
@@ -59,7 +61,7 @@ export function Thread({ who, stops, tone, draws = true, back, on, words }: {
         to.current?.stop();
         el.getAnimations({ subtree: true }).forEach((a) => a.finish());
         set(at);
-        to.current = follow(at, set, { pace: 26 });
+        to.current = follow(at, set, { pace: ALONG });
         to.current.to(stops.map((s) => s.x));
         return;
       }
@@ -69,9 +71,9 @@ export function Thread({ who, stops, tone, draws = true, back, on, words }: {
     }
     if (!draws || !moves()) return;
     const ease = css(EASE.pen);
-    el.querySelectorAll('.pen').forEach((p) => p.animate([{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], { duration: MS.settle, easing: ease }));
+    el.querySelectorAll('.pen').forEach((p) => p.animate([{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], { duration: MS.state, easing: ease }));
     el.querySelectorAll<SVGElement>('[data-k]').forEach((m) => {
-      const delay = when(EASE.pen, far[Number(m.dataset.k)]) * MS.settle;
+      const delay = when(EASE.pen, far[Number(m.dataset.k)]) * MS.state;
       const frames = m.tagName === 'text' ? [{ opacity: 0 }, {}] : [{ transform: 'scale(0)' }, {}];
       m.animate(frames, { duration: MS.quick, delay, easing: css(EASE.ink), fill: 'backwards' });
     });
@@ -80,7 +82,7 @@ export function Thread({ who, stops, tone, draws = true, back, on, words }: {
   if (!stops.length) return null;
   const dashed = tone === 'hot';
   return (
-    <g ref={g} className={`thread ${tone}${back ? ' back' : ''}`} aria-hidden="true">
+    <g ref={g} className={`thread ${tone}${back ? ' back' : ''}${under ? ' hid' : ''}`} aria-hidden="true">
       <g className="under" transform="translate(0 3)">
         <path className="pen" pathLength={1} d={d} />
         {stops.map((s, k) => <circle key={s.i} data-k={k} cx={s.x} cy={s.y} r={5.5} />)}

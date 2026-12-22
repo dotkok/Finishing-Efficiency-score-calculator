@@ -26,8 +26,17 @@ export const peek = intent<Peek>(
 );
 export const usePeek = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => now);
 
-/** A row says most of it already, and a heading is there to be pressed: they wait longer than a dot. */
-const WAIT = { row: 260, head: 320, name: 220 };
+/** Headings are there to be pressed: they wait longer than a player does. */
+const WAIT = { row: 130, head: 300, name: 200 };
+/** Whoever has just been pinned: their card has gone to the shelf, and does not come straight back. */
+let hushed: string | null = null;
+export const hush = (key: string) => { peek.cancel(); hushed = key; };
+export const leave = () => { hushed = null; peek.out(); };
+export function askPlayer(p: Extract<Peek, { kind: 'player' }>, x: number, y: number, rest?: number) {
+  if (p.key === hushed) return;
+  hushed = null;
+  peek.over(p, x, y, rest);
+}
 let lastY = 0;
 let up = false;
 const mouse = (e: React.PointerEvent) => e.pointerType !== 'touch';
@@ -38,7 +47,7 @@ export const askRow = {
     lastY = e.clientY;
     askRow.move(key, e);
   },
-  move: (key: string, e: React.PointerEvent) => { if (mouse(e)) peek.over({ kind: 'player', key, from: 'row', el: e.currentTarget, up }, e.clientX, e.clientY, WAIT.row); },
+  move: (key: string, e: React.PointerEvent) => { if (mouse(e)) askPlayer({ kind: 'player', key, from: 'row', el: e.currentTarget, up }, e.clientX, e.clientY, WAIT.row); },
 };
 export const askScore = (key: LensId, from: 'name' | 'head') => ({
   onPointerMove: (e: React.PointerEvent) => { if (mouse(e)) peek.over({ kind: 'score', key, from, el: e.currentTarget }, e.clientX, e.clientY, WAIT[from]); },

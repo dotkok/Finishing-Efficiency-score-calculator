@@ -19,7 +19,7 @@ function Pin({ r, onOpen, onDrop, ...rest }: { r: Ranked; many: string; by: Lens
     if (landed.current || !box.current) return;
     landed.current = true;
     // from the card they were on, if there was one; up from under the shelf if not
-    if (!putDown('pin', { card: box.current })) play(box.current, { opacity: 0, transform: 'translateY(16px)' }, { ms: MS.state });
+    if (!putDown('pin', { card: box.current }, { ms: MS.state })) play(box.current, { opacity: 0, transform: 'translateY(16px)' }, { ms: MS.state });
   }, []);
   return (
     <li data-flip={r.key} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); }} onPointerLeave={() => setHot(null)}>
