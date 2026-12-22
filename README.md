@@ -288,7 +288,7 @@ cross-check.
    a daily one is about 150. That folder is git-ignored, because this repo is
    public and the licence lets us display the data, not pass it on.
 5. `cd web && npm run build`, then copy `web/dist` into the portfolio's
-   `public/artifacts/fes/`.
+   `public/artifacts/inchstone/`.
 
 On the portfolio nobody has to run this: a daily GitHub job in the site's
 (private) repo runs `update_2026.py` and saves the season to the site's
