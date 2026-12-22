@@ -1,7 +1,8 @@
 /* Around them, as a hill and its ten, with one of them set against the player (Near.tsx). */
 .near { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); gap: 14px 34px; align-items: center; }
-.near-try { display: flex; align-items: center; gap: 10px; margin: -4px 0 12px; }
-.near-try .hint { margin: 0; }
+.near-try { display: flex; margin-bottom: 6px; }
+/* the same room whatever it says, so nothing under it moves when the drawing changes */
+.near-how { min-height: 3em; margin: 4px auto 0; max-width: 62ch; text-align: center; text-wrap: balance; }
 .near-said header { display: flex; align-items: center; gap: 14px; min-height: 6rem; }
 .near-said header .bust { flex: none; width: 72px; height: 72px; }
 .near-said h4 { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 500; line-height: 1.15; text-wrap: balance; }
@@ -41,6 +42,8 @@
 .near-list .n { line-height: 1.2; overflow-wrap: break-word; }
 .near-list .v { font-size: var(--text-floor); color: var(--ink-soft); }
 @media (max-width: 767px) {
+  .near-try { justify-content: center; }
+  .near-how { min-height: 4.5em; }
   .near { grid-template-columns: minmax(0, 1fr); }
   .near-acts .pill { min-height: 44px; }
 }

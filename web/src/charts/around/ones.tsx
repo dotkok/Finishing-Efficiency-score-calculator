@@ -13,6 +13,10 @@ export interface Asked {
   held: boolean;
   /** There is room for everybody's name. */
   names: boolean;
+  /** How high the drawing is: the same for all of them, so that nothing on the page moves when one takes another's place. */
+  high: number;
+  /** It takes another's place, and is simply there: no entrance. */
+  settled: boolean;
   onPoint: (key: string) => void; onLeave: () => void; onKey: (key: string) => void; onSelect: (key: string) => void;
 }
 

@@ -45,8 +45,9 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
   const R = Math.min(w / 2 - (names ? 86 : 22), 320) / 1.12;
   const tall = names ? 96 : 56;
   const d = names ? 42 : 30;
-  const cy = Math.round(R * (names ? 0.5 : 0.62) + (names ? 58 : 18));
-  const H = Math.round(cy + R * (names ? 1.03 : 1.14) + 6);
+  const over = R * (names ? 0.5 : 0.62) + (names ? 58 : 18);
+  const H = asked.high;
+  const cy = Math.round(over + Math.max(0, H - over - R * (names ? 1.03 : 1.14) - 6) / 2);
   /** How far it lies back, and whatever turns it: by hand, by the arrows, by itself. */
   const lie = useRef(names ? 52 : 46);
   const drift = useRef(0);
@@ -78,7 +79,7 @@ export function Well({ w, p, near, asked }: { w: number; p: Ranked; near: Around
   const open = useRef<Follower | null>(null);
   const go = useRef<Follower | null>(null);
   const on = useRef({ was: new Map<string, XY>(), at: spots, start: 0, end: 0 });
-  const begun = useRef(!moves());
+  const begun = useRef(!moves() || asked.settled);
   const drawn = useRef('');
   const pulled = useRef<{ x: number; y: number; turn: number; lie: number; far: boolean } | null>(null);
 

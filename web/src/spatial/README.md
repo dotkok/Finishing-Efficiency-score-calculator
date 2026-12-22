@@ -27,6 +27,7 @@ under all of it. It knows nothing about football, and needs no library.
 | `core/spring.ts` | `follow(start, each)`: values that chase a target without overshooting. Whatever answers the same movement shares `ALONG` |
 | `core/intent.ts` | `intent(same, show)`: whether the pointer means it. A rest and a speed gate to open; then it goes along at once. Whether a section has a card at all is `ui/cards.ts`'s to say |
 | `core/hold.ts` | `pointByHolding()`: press and hold, for a page that answers a mouse. Call it once. Whatever listens for a pointer resting on it answers a held finger too, so nothing is written twice |
+| `core/misprint.ts` | `misprint(el, inks, change)`: the site's glitch, for a drawing. Two inks slip apart, the change lands, and they come back together. For a change that nobody asked for, or for one thing taking another's place; once, and then still |
 | `core/place.ts` | `place({ by, size, view })`: where a card goes |
 | `core/flip.ts` | `flip(root)`: `read()` before a list changes order, `play()` after |
 | `core/carry.ts` | `pickUp(id, parts)` on the way out, `putDown(id, parts)` on the way in |

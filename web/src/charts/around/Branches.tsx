@@ -21,7 +21,7 @@ export function Branches({ w, p, near, asked }: { w: number; p: Ranked; near: Ar
   const { kin, edge } = near;
   const { names, shown } = asked;
   const root = useRef<HTMLDivElement>(null);
-  const H = names ? 480 : Math.min(410, w + 40);
+  const H = asked.high;
   const tall = names ? 92 : 58;
   const d = names ? 44 : 32;
   const R = H / 2 - (names ? 56 : 28);
@@ -39,7 +39,26 @@ export function Branches({ w, p, near, asked }: { w: number; p: Ranked; near: Ar
   /** The curve D3 draws, in a room wider than it is high. */
   const curve = (l: (typeof links)[number]) => draw(l).replace(/(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)/g, (_, x, y) => `${(Number(x) * wide).toFixed(1)},${Number(y).toFixed(1)}`);
   const links = tree.links();
-  const [grown, grow] = useState(!moves());
+  /** Each score's name goes where it covers least: the faces, the player and the other names are all in the way. */
+  const words = useMemo(() => {
+    type Box = readonly [l: number, t: number, r: number, b: number];
+    const over = (a: Box, b: Box) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+    const round = (x: number, y: number, r: number): Box => [x - r, y - r, x + r, y + r];
+    const full: Box[] = [round(0, 0, tall / 2 + 2), ...tree.leaves().map((n) => round(...at(n.x, n.y), d / 2 + 2))];
+    return (tree.children ?? []).map((b) => {
+      const [x, y] = at(b.x, b.y);
+      const long = b.data.name.length * 7.3;
+      const all = ([['middle', 0, -14], ['middle', 0, 15], ['start', 10, 0], ['end', -10, 0], ['start', 4, -13], ['end', -4, -13], ['start', 4, 14], ['end', -4, 14]] as const).map(([side, dx, dy]) => {
+        const l = x + dx - (side === 'middle' ? long / 2 : side === 'end' ? long : 0);
+        const box: Box = [l, y + dy - 8, l + long, y + dy + 8];
+        return { side, x: dx, y: dy, box, bad: full.reduce((t, f) => t + over(box, f), 0) };
+      });
+      const best = all.reduce((a, q) => (q.bad < a.bad - 1 ? q : a));
+      full.push(best.box);
+      return best;
+    });
+  }, [tree, w]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [grown, grow] = useState(!moves() || asked.settled);
   useEffect(() => {
     const io = new IntersectionObserver((es) => { if (es[es.length - 1].isIntersecting) { grow(true); io.disconnect(); } }, { threshold: 0.4 });
     io.observe(root.current!);
@@ -60,11 +79,9 @@ export function Branches({ w, p, near, asked }: { w: number; p: Ranked; near: Ar
       <svg width={w} height={H} aria-hidden="true">
         <g transform={`translate(${w / 2} ${H / 2})`} key={p.key}>
           {links.map((l) => <path key={`${l.target.depth}${l.target.data.name}`} className={`tr-link d${l.target.depth}${on(l.target) ? ' on' : ''}`} d={curve(l)} pathLength={1} />)}
-          {tree.children?.map((b) => {
+          {tree.children?.map((b, n) => {
             const [x, y] = at(b.x, b.y);
-            // beside a branch that goes up or down, over one that goes across: clear of what grows on from it. A phone has no room beside
-            const across = !names || Math.abs(x) > Math.abs(y);
-            return <g key={b.data.name} className={`tr-knot${on(b) ? ' on' : ''}`} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}><circle r={3.5} /><text dy="0.35em" x={across ? 0 : x < 0 ? -10 : 10} y={across ? -14 : 0} style={{ textAnchor: across ? 'middle' : x < 0 ? 'end' : 'start' }}>{b.data.name}</text></g>;
+            return <g key={b.data.name} className={`tr-knot${on(b) ? ' on' : ''}`} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}><circle r={3.5} /><text dy="0.35em" x={words[n].x} y={words[n].y} style={{ textAnchor: words[n].side }}>{b.data.name}</text></g>;
           })}
         </g>
       </svg>

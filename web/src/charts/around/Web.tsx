@@ -24,7 +24,7 @@ export function Web({ w, p, near, asked }: { w: number; p: Ranked; near: Around;
   const { kin, edge } = near;
   const { names, shown } = asked;
   const root = useRef<HTMLDivElement>(null);
-  const H = names ? 470 : Math.min(400, w + 20);
+  const H = asked.high;
   const tall = names ? 92 : 58;
   const d = names ? 46 : 32;
   const R = H / 2 - (names ? 52 : 26);
@@ -64,6 +64,7 @@ export function Web({ w, p, near, asked }: { w: number; p: Ranked; near: Around;
   };
   const sim = useRef<Sim | null>(null);
   const seen = useRef(false);
+  const ready = useRef(asked.settled);
   useLayoutEffect(() => {
     const s: Sim = forceSimulation(nodes)
       .force('far', forceRadial((n: Node) => far(n.gap)).strength((n: Node) => (n.gap ? 0.55 : 0)))
@@ -72,8 +73,9 @@ export function Web({ w, p, near, asked }: { w: number; p: Ranked; near: Around;
       .force('room', forceCollide((n: Node) => (n.gap ? d * 0.86 : tall * 0.62)).iterations(2))
       .velocityDecay(0.32).alphaDecay(0.028).on('tick', () => paint.current()).stop();
     sim.current = s;
-    if (!moves()) s.tick(260);
+    if (!moves() || ready.current) s.tick(260);
     else if (seen.current) s.alpha(1).restart();
+    ready.current = false;
     paint.current();
     return () => { s.stop(); };
   }, [nodes, ties, w]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -82,7 +84,7 @@ export function Web({ w, p, near, asked }: { w: number; p: Ranked; near: Around;
     const io = new IntersectionObserver((es) => {
       if (!es[es.length - 1].isIntersecting) return;
       seen.current = true;
-      if (moves()) sim.current?.alpha(1).restart();
+      if (moves() && !asked.settled) sim.current?.alpha(1).restart();
       io.disconnect();
     }, { threshold: 0.4 });
     io.observe(root.current!);

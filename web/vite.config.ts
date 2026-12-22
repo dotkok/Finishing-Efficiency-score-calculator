@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { LIST } from './src/ui/cards.ts';
+import { CHOICES, LIST } from './src/ui/cards.ts';
 
 /**
  * Hover styles only for something that hovers. On a phone the last thing
@@ -32,7 +32,7 @@ const hoverForMice = {
 const cardList = {
   name: 'card-list',
   generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => void }) {
-    this.emitFile({ type: 'asset', fileName: 'cards.json', source: JSON.stringify(LIST, null, 2) });
+    this.emitFile({ type: 'asset', fileName: 'cards.json', source: JSON.stringify({ ...LIST, ...CHOICES }, null, 2) });
   },
 };
 

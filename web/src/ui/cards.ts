@@ -34,9 +34,6 @@ export const LIST = {
   'player-sides': { page: 'A player’s page', name: 'Best and weakest, their shape, around them', on: false,
     with: 'Each line of these brings a card, and other players are laid over the shape.',
     without: 'What is already written there.' },
-  'player-near': { page: 'A player’s page', name: 'Around them: who is most alike', on: false,
-    with: 'The player in the middle and the ten most like them round about, one of them compared score by score. The list by score is one press away.',
-    without: 'The list by score: whoever is just above and just below.' },
   'charts-own': { page: 'Charts', name: 'Draw your own', on: true,
     with: 'Rest on a dot for that player’s card.',
     without: 'A small label.' },
@@ -64,7 +61,23 @@ export const LIST = {
 } as const satisfies Record<string, Section>;
 export type CardId = keyof typeof LIST;
 
-/** `meta`: "pitch:on goals:off", from the Studio. `query`: ?cards=all or ?cards=none, to see either end of it, or ?cards=player-near:on for one of them. */
+/** Where there is more than on and off: one of several ways to show a section, `one` unless Studio says otherwise. */
+export interface Choice { page: string; name: string; one: string; /** Where in the app it can be seen, from the # on. */ see: string; of: Record<string, { label: string; says: string }> }
+export const CHOICES = {
+  'near-look': { page: 'A player’s page', name: 'Around them: how the ten most alike are shown', one: 'glitch', see: '#/?s=2026&role=3&p=Lamine%20Yamal%7CFC%20Barcelona%7CLa%20Liga', of: {
+    glitch: { label: 'Glitch between three', says: 'Web, then Orbit, then Branches, with the site’s glitch at every change. It waits while anybody is using the section, and stops for good once a visitor picks one.' },
+    web: { label: 'Web', says: 'Lines from the player to each of them, shorter and thicker the more alike.' },
+    orbit: { label: 'Orbit', says: 'They go round the player, whose weight bends the sheet.' },
+    branches: { label: 'Branches', says: 'Each hangs on the score where the two of them are closest.' },
+    hill: { label: 'Hill (shelved)', says: 'The player is the top, and each of the ten is a layer.' },
+    hillorbit: { label: 'Hill and orbit (shelved)', says: 'The same hill, with the ten standing on it.' },
+    list: { label: 'The old list', says: 'Whoever is just above and just below them by score, and nothing else.' },
+  } },
+} as const satisfies Record<string, Choice>;
+export type ChoiceId = keyof typeof CHOICES;
+export type Chosen<I extends ChoiceId> = keyof (typeof CHOICES)[I]['of'];
+
+/** `meta`: "pitch:on goals:off", from the Studio. `query`: ?cards=all or ?cards=none, to see either end of it, or ?cards=pitch:on for one of them. */
 export function chosen(meta: string | null, query: string): Record<CardId, boolean> {
   const all = new URLSearchParams(query).get('cards');
   const said = new Map(`${meta ?? ''} ${all ?? ''}`.split(/[\s,]+/).map((w) => w.split(':') as [string, string]));
@@ -74,7 +87,15 @@ export function chosen(meta: string | null, query: string): Record<CardId, boole
   })) as Record<CardId, boolean>;
 }
 
-const now = typeof document === 'undefined' ? chosen(null, '')
-  : chosen(document.querySelector('meta[name="inchstone-cards"]')?.getAttribute('content') ?? null, window.location.search);
+/** Which of its ways a section is shown in. The same meta and the same link say it: near-look:web. */
+export function picked<I extends ChoiceId>(id: I, meta: string | null, query: string): Chosen<I> {
+  const said = `${meta ?? ''} ${new URLSearchParams(query).get('cards') ?? ''}`.split(/[\s,]+/).map((w) => w.split(':')).filter(([k, v]) => k === id && v in CHOICES[id].of);
+  return (said.length ? said[said.length - 1][1] : CHOICES[id].one) as Chosen<I>;
+}
+
+const said = typeof document === 'undefined' ? [null, ''] as const : [document.querySelector('meta[name="inchstone-cards"]')?.getAttribute('content') ?? null, window.location.search] as const;
+const now = chosen(...said);
 /** Whether this section has its card. */
 export const cards = (id: CardId): boolean => now[id];
+/** Which way this section is shown. */
+export const look = <I extends ChoiceId>(id: I): Chosen<I> => picked(id, ...said);

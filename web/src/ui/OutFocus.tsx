@@ -24,7 +24,7 @@ import { ChanceMap } from './ChanceMap.tsx';
 import { Near } from './Near.tsx';
 import { CopyLink } from './Focus.tsx';
 import { Tag } from './OutBoard.tsx';
-import { cards } from './cards.ts';
+import { cards, look as lookOf } from './cards.ts';
 import { Around, Facts, FewNote, matchBy, Place, placedIn, ScoreRows, Shape, Where } from './OutPanel.tsx';
 import { hush, PeekHere } from './preview/peek.ts';
 import { Peek } from './preview/Peek.tsx';
@@ -138,7 +138,7 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect: open, onCo
   useEffect(() => setFollow(p.key), [p.key]);
   const near = board.some((x) => x.key === p.key) && board.length > 1;
   const single = role.many.slice(0, -1);
-  const hill = cards('player-near');
+  const alike = lookOf('near-look') !== 'list';
   let i = 0;
   const step = () => ({ '--i': i++ } as React.CSSProperties);
   const shape = (
@@ -149,7 +149,7 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect: open, onCo
   );
   const around = near && (
     <section className="plate pad pf-near reveal" style={step()} aria-labelledby="pf-near">
-      {hill ? <Near p={p} board={board} field={field} by={by} many={role.many} onSelect={onSelect} narrow={narrow} />
+      {alike ? <Near p={p} board={board} field={field} by={by} many={role.many} onSelect={onSelect} narrow={narrow} />
         : <Around p={p} board={board} by={by} onSelect={onSelect} each={4} h={<h3 id="pf-near" className="ctitle">Around <em>them</em></h3>} />}
     </section>
   );
@@ -167,7 +167,7 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect: open, onCo
   return (
     <PeekHere.Provider value="player-crowd">
     <article ref={carried} className="focus" aria-label={`${p.name}, player page`}>
-      <div className={`pf-top${near && !hill ? '' : ' alone'}`}>
+      <div className={`pf-top${near && !alike ? '' : ' alone'}`}>
         <header className="plate pad pf-who reveal" style={step()}>
           <div className="pf-id">
             <Bust pid={o.pid} name={p.name} />
@@ -188,9 +188,9 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect: open, onCo
           </div>
         </header>
         {!narrow && shape}
-        {!narrow && !hill && around}
+        {!narrow && !alike && around}
       </div>
-      {!narrow && hill && around}
+      {!narrow && alike && around}
 
       <Later now={!narrow} turn={0}>{six}</Later>
       {narrow && <Later turn={1}>{shape}</Later>}

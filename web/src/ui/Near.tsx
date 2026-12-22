@@ -1,19 +1,17 @@
 /**
  * Around them, on a player's page: whoever is most like them, and not whoever
  * is next on the board (Grace, 2026-12-22: it is their page, so they stay in
- * the middle). The hill (charts/stand/Peak.tsx) shows how alike and who; beside
- * it one of the ten is set against the player, score by score. The places above
- * and below them are still here, under By score.
+ * the middle). One of three drawings shows who and how alike, and they take
+ * turns (near.shown.ts); beside it one of the ten is set against the player,
+ * score by score, and that never changes by itself. The places above and below
+ * them are still here, under By score. Studio can keep it to one drawing, bring
+ * back a shelved one, or the old list: `near-look` in cards.ts.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { Kin } from '../alike.ts';
 import { around } from '../alike.ts';
 import { easeBeside, setBeside, useBeside } from '../charts/link.ts';
 import { Measure } from '../charts/kit.tsx';
-import { Branches } from '../charts/around/Branches.tsx';
-import { Web } from '../charts/around/Web.tsx';
-import { Well } from '../charts/around/Well.tsx';
-import { Peak } from '../charts/stand/Peak.tsx';
 import { useHeatSeat, usePhone } from '../charts/stand/seat.tsx';
 import type { Ranked } from '../model.ts';
 import type { LensId } from '../out.ts';
@@ -21,16 +19,29 @@ import { SKILLS } from '../out.ts';
 import { Bust } from './Bust.tsx';
 import { Around, one } from './OutPanel.tsx';
 import { ord, Segmented } from './primitives.tsx';
+import type { Drawing } from './near.shown.ts';
+import { TURNS, useDrawing } from './near.shown.ts';
 import './near.css';
 
 type Board = readonly Ranked[];
 type View = 'alike' | 'score';
 /** What was chosen last, for the next player. */
 let last: View = 'alike';
-/** Being chosen between (2026-12-22): this row goes, and whatever is not chosen with it, once Grace has picked. */
-type NearLook = 'well' | 'web' | 'tree' | 'hill' | 'both';
-const LOOKS: { value: NearLook; label: string }[] = [{ value: 'well', label: 'Orbit' }, { value: 'web', label: 'Web' }, { value: 'tree', label: 'Branches' }, { value: 'hill', label: 'Hill' }, { value: 'both', label: 'Hill and orbit' }];
-let trial: NearLook = LOOKS.find((l) => l.value === new URLSearchParams(window.location.search).get('near'))?.value ?? 'well';
+/** Each is fetched when a player's page first needs it; the two hills are shelved, and only Studio brings them. */
+const PARTS = {
+  web: () => import('../charts/around/Web.tsx').then((m) => ({ default: m.Web })),
+  orbit: () => import('../charts/around/Well.tsx').then((m) => ({ default: m.Well })),
+  branches: () => import('../charts/around/Branches.tsx').then((m) => ({ default: m.Branches })),
+};
+const LOOKS = { web: lazy(PARTS.web), orbit: lazy(PARTS.orbit), branches: lazy(PARTS.branches) };
+const Peak = lazy(() => import('../charts/stand/Peak.tsx').then((m) => ({ default: m.Peak })));
+const WORDS: Record<Drawing, { name: string; how: string; hand: string }> = {
+  web: { name: 'Web', how: 'The more alike, the shorter and thicker the line. A dotted line joins two of the ten who are more like each other.', hand: 'Pull anybody about.' },
+  orbit: { name: 'Orbit', how: 'The player’s weight bends the sheet, and the most alike go round deepest in it.', hand: 'Drag to turn it and tip it.' },
+  branches: { name: 'Branches', how: 'Each hangs on the score where the two of them are closest. Further out is less alike.', hand: '' },
+  hill: { name: 'Hill', how: 'The player is the top, and each of the ten is a layer, the most alike highest.', hand: 'Drag to turn it.' },
+  hillorbit: { name: 'Hill and orbit', how: 'The nearer the top, the more alike: each ring is a point a score further away.', hand: 'Drag to turn it.' },
+};
 
 /** The two of them on each of the seven scores, 0 to 10. */
 function Versus({ p, k }: { p: Ranked; k: Kin }) {
@@ -63,9 +74,12 @@ export function Near({ p, board, field, by, many, narrow, onSelect }: {
 }) {
   const [view, setView] = useState<View>(last);
   const near = useMemo(() => around(p, field), [p.key, field]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [look, setLook] = useState<NearLook>(trial);
+  const box = useRef<HTMLDivElement>(null);
+  const { now: look, settled, choose } = useDrawing(box, !!near && view === 'alike');
+  // the others are fetched while the first is looked at, so that a change is never a gap
+  useEffect(() => { if (choose) for (const d of TURNS) void PARTS[d as keyof typeof PARTS](); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const lit = useBeside();
-  // whoever was pointed at last stays beside the player, the closest of all to begin with; the hill turns only for the arrows and the keys, never from under the pointer
+  // whoever was pointed at last stays beside the player, the closest of all to begin with; the drawing turns to them only for the arrows and the keys, never from under the pointer
   const [kept, keep] = useState<{ of: string; shown: string; front: string | null } | null>(null);
   const now = kept?.of === p.key ? kept : null;
   useEffect(() => () => setBeside(null), [p.key]);
@@ -86,26 +100,27 @@ export function Near({ p, board, field, by, many, narrow, onSelect }: {
   const face = (key: string) => { setBeside(key); keep({ of: p.key, shown: key, front: key }); };
   const step = (n: number) => { const { key } = kin[(i + n + kin.length) % kin.length].r; keep({ of: p.key, shown: key, front: key }); setBeside(key); };
   const first = p.name.split(' ').pop();
-  const how = {
-    well: 'They go round where the player’s weight bends the sheet, the most alike deepest in it. The number is how far apart they are on a score, on average.',
-    web: 'The more alike, the shorter and stronger the line. A dotted line joins two who are more like each other.',
-    tree: 'Each hangs on the score where the two of them are closest, and further out is less alike overall.',
-    hill: `${p.name} is the top, and each of the ten is a layer under them, the most alike highest.`,
-    both: 'The nearer the top, the more alike: each ring is a point a score further away.',
-  }[look];
-  const hand = { well: ', or drag to turn and tip it', web: ', or pull them about', tree: '', hill: flat ? '' : ', or drag to turn it', both: flat ? '' : ', or drag to turn it' }[look];
+  const { how, hand } = WORDS[look];
   return (
     <>
       <Head view={view} set={setView} />
-      <div className="near-try"><span className="hint">To choose from:</span><Segmented label="How to show it" value={look} options={LOOKS} onChange={(v) => { trial = v; setLook(v); }} /></div>
-      <p className="cguide">The ten {many} whose seven scores are most like {p.name}’s. {how} {phone ? 'Hold somebody to compare them, tap to open them.' : `Point at ${look === 'hill' ? 'a layer to see who it is' : 'somebody to compare them'}, press to open them${hand}.`}</p>
-      <div className="near">
-        <Measure className="near-hill">{(w) => {
-          const asked = { shown: k.r.key, front: now?.front ?? null, held: !!lit, names: w >= 560, onPoint: point, onLeave: easeBeside, onKey: face, onSelect };
-          if (look === 'hill' || look === 'both') return <Peak key={look} w={w} p={p} near={near} look={look} {...asked} />;
-          const Look = { well: Well, web: Web, tree: Branches }[look];
-          return <Look w={w} p={p} near={near} asked={asked} />;
-        }}</Measure>
+      <p className="cguide">The ten {many} whose seven scores are most like {p.name}’s. The number is how far apart they are on a score, on average. {phone ? 'Hold' : 'Point at'} anybody to compare the two, and {phone ? 'tap' : 'press'} to open them.</p>
+      <div ref={box} className="near">
+        <div className="near-side">
+          {choose && <div className="near-try"><Segmented label="How the ten are shown" value={look} options={TURNS.map((d) => ({ value: d, label: WORDS[d].name }))} onChange={choose} /></div>}
+          <Measure className="near-hill">{(w) => {
+            const names = w >= 560;
+            const high = names ? 500 : Math.round(Math.min(350, w));
+            const asked = { shown: k.r.key, front: now?.front ?? null, held: !!lit, names, high, settled, onPoint: point, onLeave: easeBeside, onKey: face, onSelect };
+            const Look = look === 'hill' || look === 'hillorbit' ? null : LOOKS[look];
+            return (
+              <Suspense fallback={<div style={{ height: high }} />}>
+                {Look ? <Look key={look} w={w} p={p} near={near} asked={asked} /> : <Peak key={look} w={w} p={p} near={near} look={look === 'hill' ? 'hill' : 'both'} {...asked} />}
+              </Suspense>
+            );
+          }}</Measure>
+          <p className="near-how hint">{how}{!phone && !(flat && look.startsWith('hill')) && hand && ` ${hand}`}</p>
+        </div>
         <div className="near-said">
           <header>
             <Bust pid={k.r.o!.pid} name={k.r.name} />
