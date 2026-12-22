@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FROM = join(WEB, 'src', 'spatial');
-const SITE = resolve(process.env.FES_SITE_DIR ?? join(WEB, '..', '..', '..', 'site'));
+const SITE = resolve(process.env.FES_SITE_DIR ?? join(WEB, '..', '..', 'site'));
 const TO = join(SITE, 'lib', 'spatial');
 const NOTE = 'GENERATED from Inchstone web/src/spatial by scripts/spatial-share.mjs. Do not edit: change it there and share it again.';
 

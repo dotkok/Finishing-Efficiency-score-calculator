@@ -25,7 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SITE = resolve(process.env.FES_SITE_DIR ?? join(WEB, '..', '..', '..', 'site'));
+const SITE = resolve(process.env.FES_SITE_DIR ?? join(WEB, '..', '..', 'site'));
 const GLOBALS = join(SITE, 'app', 'globals.css');
 const SITE_FONTS = join(SITE, 'app', 'fonts');
 const OUT_CSS = join(WEB, 'src', 'theme', 'tokens.css');
