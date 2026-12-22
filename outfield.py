@@ -16,7 +16,8 @@ What it reads (all git-ignored; plan section 9.11 and Bzzoiro's licence s.4):
 What it writes, beside the season's FES files in web/public/data/2026/:
   outfield.json   the four positions, their weights, and a row a player
   matches.json    every match a player played, scored against every match
-                  played in that position
+                  played in that position; and what each side's chances
+                  came to in every match (see `meetings`)
   goals.json      how many goals, who has a file of moves, and the few moves About plays
   goals/<id>.json every move to a goal that player touched the ball in
   few.json        the season of everyone under 450 minutes, scored against the
@@ -310,6 +311,32 @@ def chances(s: Season) -> pd.DataFrame:
             for e, st in s.stats.items() for x in (st.get("shotmap") or [])
             if x.get("sit") not in ("shootout", "penalty") and x.get("player_id")]
     return pd.DataFrame(rows, columns=["ev", "player_id", "npx", "nsh", "big"]).groupby(["ev", "player_id"])[["npx", "nsh", "big"]].sum()
+
+
+def meetings(s: Season, at: dict) -> list:
+    """Every league match once, oldest first: what each side made of it.
+
+    [month-day, home club, away club, then home and away each: xG, shots, goals],
+    a club by its place in `at`. Penalties count, as they do in a player's xG.
+    Own goals do not: the feed lists them among the shots of the side they
+    counted for, under the name of whoever put them in, with an xG of about a
+    half (all 63 of them, 2026-12-22). They stay in the goals, which are the
+    score. A match without a shot map has the score alone.
+    """
+    out = []
+    for i, (_, e) in s.events.items():
+        shots = [x for x in ((s.stats.get(i) or {}).get("shotmap") or []) if x.get("sit") != "shootout"]
+        for q in s.inc.get(i, ()):
+            if q["type"] == "goal" and q.get("goal_type") == "ownGoal":
+                its = [x for x in shots if x.get("type") == "goal" and x.get("player_id") == q.get("player_id")
+                       and bool(x.get("home")) == bool(q["is_home"])]
+                if its:
+                    shots.remove(min(its, key=lambda x: abs((x.get("min") or 0) - q["minute"])))
+        side = lambda h: [x.get("xg") or 0 for x in shots if bool(x.get("home")) == h]   # noqa: E731
+        made = [[round(sum(v), 2), len(v)] if shots else [None, None] for v in (side(True), side(False))]
+        out.append((e["event_date"], [e["event_date"][5:10], at[e["home_team"]], at[e["away_team"]],
+                                      *made[0], e.get("home_score"), *made[1], e.get("away_score")]))
+    return [r for _, r in sorted(out, key=lambda x: (x[0], x[1][1]))]
 
 
 def fes_scores(board: pd.DataFrame, floor: int = 10) -> pd.Series:
@@ -620,7 +647,7 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
     opps = sorted(set(s.teams.values()))
     oi = {t: i for i, t in enumerate(opps)}
     m = m.join(mm)
-    recs = [dict(opps=opps)]
+    recs = [dict(opps=opps, games=meetings(s, oi))]
     for pid, gp in m.sort_values("when").groupby("player_id"):
         games = []
         for x in gp.itertuples():
@@ -651,6 +678,7 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
 MIN_PLAYERS = 400           # four positions of a full season: about 1,200
 MIN_PER_ROLE = 60
 MAX_DROP = 0.10             # against the last scores that were saved
+MAX_BARE = 0.05             # matches whose shots the feed has lost
 
 
 def check(new: dict, previous: list | None = None) -> list:
@@ -698,6 +726,18 @@ def check(new: dict, previous: list | None = None) -> list:
     extra = [g["i"] for g in new["matches"][1:] if g["i"] not in have]
     if extra:
         bad.append(f"{len(extra)} players have matches but no row")
+    # each match once, between two clubs that are there, with nothing below nought
+    top = new["matches"][0]
+    clubs, games = len(top.get("opps", ())), top.get("games", ())
+    odd = [g for g in games if len(g) != 9 or g[1] == g[2] or not (0 <= g[1] < clubs and 0 <= g[2] < clubs)
+           or any(v is not None and v < 0 for v in g[3:])]
+    if odd:
+        bad.append(f"{len(odd)} matches cannot be read (first: {odd[0]})")
+    if len({(g[1], g[2]) for g in games if len(g) == 9}) != len(games):
+        bad.append("a match is listed twice")
+    bare = sum(g[3] is None for g in games if len(g) == 9)
+    if bare > MAX_BARE * max(1, len(games)):
+        bad.append(f"{bare} of {len(games)} matches have no shots")
     if previous:
         was = len(previous) - 1
         if was and len(rows) < was * (1 - MAX_DROP):
