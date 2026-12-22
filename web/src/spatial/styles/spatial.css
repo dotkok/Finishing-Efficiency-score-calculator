@@ -15,24 +15,26 @@
 .sp-stage { position: relative; perspective: 900px; }
 .sp-card {
   position: relative; transform-style: preserve-3d; padding: 14px 16px; color: var(--sp-ink);
+  /* square to the page, unless its popup tilts */
   transform: rotateX(calc(var(--rest-x, 0deg) + var(--rx, 0deg))) rotateY(calc(var(--rest-y, 0deg) + var(--ry, 0deg)));
 }
 .sp-face, .sp-sheet { position: absolute; inset: 0; border: 1px solid var(--sp-line); border-radius: 0.5rem; }
 .sp-face { background: var(--sp-paper); box-shadow: inset 0 1px 0 var(--sp-edge); }
 .sp-sheet {
   background: color-mix(in srgb, var(--sp-back) 86%, var(--sp-ink) calc(var(--n) * 3%));
-  transform: translate3d(calc(var(--n) * 2.5px), calc(var(--n) * 3px), calc(var(--n) * -13px)) rotate(calc((var(--n) - 0.5) * 0.45deg));
+  transform: translate3d(calc(var(--n) * 2.5px), calc(var(--n) * 3px), calc(var(--n) * -13px)) rotate(calc((var(--n) - 0.5) * var(--sp-skew, 0deg)));
 }
 /* only the sheet at the back throws a shadow on the page */
 .sp-card > .sp-sheet:first-child { box-shadow: 0 2px 3px var(--sp-shade), 0 16px 30px -8px var(--sp-shade); }
-.sp-z { transform: translateZ(calc(var(--z, 0) * (1px + var(--near, 0) * 0.45px))); }
+.sp-z { transform: translateZ(calc(var(--z, 0) * 1px)); }
 
 /* ── The card that comes and goes ────────────────────────────────────── */
 .sp-pop { position: fixed; z-index: 88; left: 0; top: 0; width: max-content; max-width: calc(100vw - 20px); pointer-events: none; will-change: transform; }
-.sp-pop[data-side="left"] { --rest-y: 4deg; }
-.sp-pop[data-side="right"] { --rest-y: -4deg; }
-.sp-pop[data-side="above"] { --rest-x: 4deg; }
-.sp-pop[data-side="below"] { --rest-x: -4deg; }
+.sp-pop[data-tilts] { --sp-skew: 0.45deg; }
+.sp-pop[data-tilts][data-side="left"] { --rest-y: 4deg; }
+.sp-pop[data-tilts][data-side="right"] { --rest-y: -4deg; }
+.sp-pop[data-tilts][data-side="above"] { --rest-x: 4deg; }
+.sp-pop[data-tilts][data-side="below"] { --rest-x: -4deg; }
 .sp-tether { position: fixed; z-index: 87; left: 0; top: 0; width: 1px; height: 1px; margin-top: -0.5px; background: color-mix(in srgb, var(--ink, #151515) 55%, transparent); transform-origin: 0 50%; transform: scaleX(0); pointer-events: none; }
 
 /* a sheet of paper on its way from one surface to the next (core/carry.ts) */
@@ -67,9 +69,9 @@
 /* ── Less motion ─────────────────────────────────────────────────────── */
 [data-quality] .sp-stack { animation: none; }
 [data-quality] .sp-slab .front b { transition: none; }
-[data-quality] .sp-pop[data-side] { --rest-x: 0deg; --rest-y: 0deg; }
+[data-quality] .sp-pop[data-tilts][data-side] { --rest-x: 0deg; --rest-y: 0deg; }
 @media (prefers-reduced-motion: reduce) {
   .sp-stack { animation: none; }
   .sp-slab .front b { transition: none; }
-  .sp-pop[data-side] { --rest-x: 0deg; --rest-y: 0deg; }
+  .sp-pop[data-tilts][data-side] { --rest-x: 0deg; --rest-y: 0deg; }
 }
