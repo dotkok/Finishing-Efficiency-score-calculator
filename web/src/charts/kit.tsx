@@ -7,7 +7,7 @@
  *   twelve charts costs only the ones being read.
  * - ChartPlate: a titled plate with a one-line reading guide, its own tools,
  *   and a body that mounts on approach at its real width.
- * - Tip, the statistics (median, mean, least squares), and colour helpers
+ * - Tip (tip.tsx), the statistics (median, mean, least squares), and colour helpers
  *   built only from the portfolio's tokens (dataviz: one-hue ramps; the
  *   component palette validated 2026-12-07, plan §5.000).
  * Motion stays Round R's: marks bloom, bars grow, lines draw, all off under
@@ -89,16 +89,7 @@ export function ChartPlate({ id, title, guide, tools, children, minH = 320, wide
   );
 }
 
-/** Beside the mark, on whichever side has room, so it never sits on what it names. */
-export function Tip({ x, y, w, children }: { x: number; y: number; w: number; children: ReactNode }) {
-  const left = x + 14 + 220 > w && x > w / 2;
-  return (
-    <div className="tip" role="status"
-      style={{ ...(left ? { right: Math.max(0, w - x + 14) } : { left: Math.max(0, x + 14) }), top: Math.max(0, y - 70) }}>
-      {children}
-    </div>
-  );
-}
+export { PlayerTip, Raised, Tip } from './tip.tsx';
 
 /** A row of controls inside a chart's plate: its own choices, above the marks. */
 export function ChartBar({ children }: { children: ReactNode }) {

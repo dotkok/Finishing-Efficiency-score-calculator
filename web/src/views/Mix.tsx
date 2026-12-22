@@ -2,7 +2,7 @@
  * Your own mix: what counts towards the overall score, and how much. Drag a
  * weight and the order answers; follow one player through it.
  */
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import { placeOf } from '../model.ts';
 import type { OutData } from '../out.ts';
@@ -11,10 +11,13 @@ import { ChartPlate, Measure } from '../charts/kit.tsx';
 import { setHot } from '../charts/link.ts';
 import { MiniStrip } from '../charts/MiniStrip.tsx';
 import { RankShift } from '../charts/Shapes.tsx';
+import { Glide } from '../spatial/components/Glide.tsx';
 import { Picker } from '../ui/Picker.tsx';
+import { Peek } from '../ui/preview/Peek.tsx';
+import { askRow, askScore, leave } from '../ui/preview/peek.ts';
 import { FesBar, ord } from '../ui/primitives.tsx';
 
-const NAMES = [...LENSES.filter((l) => l.i >= 0).map((l) => l.name), 'Team effect'];
+const PARTS = [...LENSES.filter((l) => l.i >= 0).map((l) => ({ id: l.id, name: l.name })), { id: null, name: 'Team effect' }];
 
 export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
   out: OutData; role: number; leagues: string[]; mins: number; onOpen: (k: string) => void; renderSwitch: React.ReactNode;
@@ -29,6 +32,9 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
     setWho(null);
   }, [base]);
   const dw = useDeferredValue(w);
+  const list = useRef<HTMLOListElement>(null);
+  /** A preset moves everyone at once, and takes a little longer than a drag. */
+  const [ms, setMs] = useState(300);
   const board = useMemo(() => rankOut(out, { role, by: 'all', leagues, mins }), [out, role, leagues, mins]);
   const mixed = useMemo<Ranked[]>(() => {
     // untouched, every position is on its own weights; a moved weight counts for them all, each still against its own average
@@ -61,18 +67,18 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
         <h2 className="ctitle">Your own <em>mix</em></h2>
         <p className="cguide">How much each score counts towards a {R.many.slice(0, -1)}’s overall. Drag one and the order answers.{every && ' To start with, each position has weights of its own, and the bars show the four averaged. Move one and these count for everybody, each player still set against their own position.'}</p>
         <div className="namechips asks" role="group" aria-label="Start from">
-          {presets.map((q) => <button key={q.name} type="button" className="chip" aria-pressed={q.w.every((x, i) => x === w[i])} onClick={() => setW(q.w)}>{q.name}</button>)}
+          {presets.map((q) => <button key={q.name} type="button" className="chip" aria-pressed={q.w.every((x, i) => x === w[i])} onClick={() => { setMs(420); setW(q.w); }}>{q.name}</button>)}
         </div>
         <div className="mix-rows">
-          {NAMES.map((n, i) => (
-            <label key={n} className="mix-row">
-              <span>{n}</span>
-              <input type="range" className="scrub" min={0} max={80} value={w[i]} onChange={(e) => setW((o) => o.map((x, j) => (j === i ? Number(e.target.value) : x)))} />
+          {PARTS.map(({ id, name }, i) => (
+            <label key={name} className="mix-row" data-line>
+              <span className={id ? 'asks-card' : undefined} {...(id && askScore(id, 'line'))}>{name}</span>
+              <input type="range" className="scrub" min={0} max={80} value={w[i]} onChange={(e) => { setMs(300); setW((o) => o.map((x, j) => (j === i ? Number(e.target.value) : x))); }} />
               <span className="num">{Math.round((100 * w[i]) / total)}%</span>
             </label>
           ))}
         </div>
-        {!same && <button type="button" className="pill" onClick={() => setW(base)}>Back to {every ? 'each position’s' : `the ${R.many}’`} own</button>}
+        {!same && <button type="button" className="pill" onClick={() => { setMs(420); setW(base); }}>Back to {every ? 'each position’s' : `the ${R.many}’`} own</button>}
       </section>
 
       <section className="plate pad calc-out" aria-label="Result">
@@ -80,12 +86,13 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
         <p className="calc-fes num" aria-live="polite">{p.fes.toFixed(1)}</p>
         <p className="rankline num">{ord(p.rank)} of {p.of} {out.roles[p.o!.role].many}{d !== 0 && ` · ${Math.abs(d)} ${Math.abs(d) === 1 ? 'place' : 'places'} ${d > 0 ? 'up' : 'down'} on your mix`}</p>
         <Measure>{(mw) => <MiniStrip w={mw} ticks={ticks} f={(v) => v.toFixed(1)} label="Everyone on your mix" mark={p.fes} markLabel={p.name} dom={[0, 10]} onSelect={setWho} />}</Measure>
-        <ol className={`ladder${every ? ' mixed' : ''}`}>
+        <Glide of={list} on={mixed.slice(0, 10).map((r) => r.key).join()} ms={ms}>
+        <ol ref={list} className={`ladder${every ? ' mixed' : ''}`}>
           {mixed.slice(0, 10).map((r) => {
             const q = (was.get(r.key) ?? r.rank) - r.rank;
             return (
-              <li key={r.key}>
-                <button type="button" className={r.key === p.key ? 'me' : undefined} onClick={() => setWho(r.key)} onDoubleClick={() => onOpen(r.key)} onPointerEnter={() => setHot(r.key)} onPointerLeave={() => setHot(null)}>
+              <li key={r.key} data-flip={r.key}>
+                <button type="button" className={r.key === p.key ? 'me' : undefined} onClick={() => setWho(r.key)} onDoubleClick={() => onOpen(r.key)} onPointerEnter={(e) => { setHot(r.key); askRow.enter(r.key, e); }} onPointerMove={(e) => askRow.move(r.key, e)} onPointerLeave={() => { setHot(null); leave(); }}>
                   <span className="num r">{placeOf(r)}</span>
                   <span className="n">{r.name}{q !== 0 && <span className={`mv${q > 0 ? ' up' : ''}`}> {q > 0 ? '↑' : '↓'}{Math.abs(q)}</span>}</span>
                   <FesBar v={r.fes} dp={1} />
@@ -94,6 +101,7 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
             );
           })}
         </ol>
+        </Glide>
         <button type="button" className="pill" onClick={() => onOpen(p.key)}>Open {p.name}</button>
       </section>
     </div>
@@ -103,6 +111,7 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
           {(cw) => <RankShift w={Math.min(cw, 820)} items={shift} aLabel="On your mix" bLabel="On its own" selected={p.key} onSelect={setWho} />}
         </ChartPlate>
       </div>
+      <Peek out={out} board={mixed} few={null} by="all" a={null} lead={p} plain />
     </>
   );
 }

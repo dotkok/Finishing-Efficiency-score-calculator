@@ -23,6 +23,8 @@ import { MatchByMatch } from '../charts/matches.tsx';
 import type { RefLine, SP } from '../charts/Scatter.tsx';
 import { Scatter } from '../charts/Scatter.tsx';
 import { Beeswarm } from '../charts/Shapes.tsx';
+import { Peek } from '../ui/preview/Peek.tsx';
+import { hush, PeekHere } from '../ui/preview/peek.ts';
 import { say, Segmented, Sheet, topTen } from '../ui/primitives.tsx';
 
 const niceMax = (v: number) => scaleLinear().domain([0, Math.max(1e-6, v)]).nice(6).domain()[1] as number;
@@ -127,16 +129,16 @@ function Better({ board, selected, onSelect }: Props) {
   const all = fit(pts.flatMap((p) => [p.x, p.y]), 0, 1);
   return (
     <>
-      <ChartPlate id="c-sig" wide title={<>Better than the <em>pass</em></>} minH={520} guide="Across: how often passes like theirs usually find a team-mate. Up: how often theirs did. Above the line is better than the pass.">
+      <ChartPlate id="c-sig" wide title={<>More passes than <em>expected</em></>} minH={520} guide="Across: the share of passes like theirs that is usually completed. Up: the share they completed. Above the line is better than expected.">
         {(w) => (
-          <Scatter w={w} pts={pts} xDom={all} yDom={all} xTitle="Expected" yTitle="Found a team-mate" xFmt={pct} yFmt={pct} xVal={pct} yVal={pct}
+          <Scatter w={w} pts={pts} xDom={all} yDom={all} xTitle="Expected" yTitle="Completed" xFmt={pct} yFmt={pct} xVal={pct} yVal={pct}
             lines={[{ x1: all[0], y1: all[0], x2: all[1], y2: all[1], cls: 'parity', label: 'as expected' }]}
             labelKeys={far} selected={selected} onSelect={onSelect} tip={(r) => `${c(r).pax > 0 ? '+' : '−'}${Math.abs(c(r).pax).toFixed(1)} passes a game above expected`}
             aria={`Pass completion against what was expected, for ${pts.length} players.`} legend={<><Key board={board} by="pass" /><span><i className="k-line" />As expected</span></>} />
         )}
       </ChartPlate>
-      <ChartPlate id="c-gap" wide title="Passes above expected" guide="Passes a game that found a team-mate when the average player’s would not have." minH={940}>
-        {(w) => <Diverging w={w} board={rows} selected={selected} onSelect={onSelect} gapOf={{ get: (r) => c(r).pax, axis: 'passes above expected a game', over: 'Finds more than the passes deserve', under: 'Finds fewer', say: (r) => `${pct(c(r).cmp)} found, ${pct(c(r).exp)} expected`, first: 'gaps' }} />}
+      <ChartPlate id="c-gap" wide title="Passes above expected" guide="Passes a game they completed and the average player would not have." minH={940}>
+        {(w) => <Diverging w={w} board={rows} selected={selected} onSelect={onSelect} gapOf={{ get: (r) => c(r).pax, axis: 'passes above expected a game', over: 'Completes more than expected', under: 'Completes fewer', say: (r) => `${pct(c(r).cmp)} completed, ${pct(c(r).exp)} expected`, first: 'gaps' }} />}
       </ChartPlate>
     </>
   );
@@ -223,7 +225,7 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
 }) {
   // someone followed among the goals is followed there: their profile used to open over the moves
   const [quiet, setQuiet] = useState<string | null>(null);
-  const sel = (k: string) => { setQuiet(null); onSelect(k); };
+  const sel = (k: string) => { hush(k); setQuiet(null); onSelect(k); };
   const p = selected ? board.find((r) => r.key === selected) ?? null : null;
   const L = lensOf(by);
   const R = roleOf(out, role);
@@ -258,6 +260,7 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
   const SECTIONS = [['ch-explore', 'Your own'], ['ch-sig', L.name], ['ch-order', 'The order'], ['ch-where', 'Where'], ['ch-match', 'Match by match'], ['ch-leagues', 'Leagues'], ...(by === 'crea' ? [['ch-goals', 'Goals']] : [])];
   if (!board.length) return <p className="empty">No players match these filters.</p>;
   return (
+    <PeekHere.Provider value>
     <SpotContext.Provider value={lit}>
       <div className="charts out">
         <div className="charts-bar">
@@ -332,7 +335,9 @@ export function OutCharts({ out, board, role, by, population, selected, onSelect
         )}
         {p && quiet !== p.key && <Sheet label={`${p.name}, player profile`} onClose={() => onSelect(null)}>{renderPanel(p)}</Sheet>}
       </div>
+      <Peek out={out} board={board} few={null} by={by} a={null} lead={board[0]} />
     </SpotContext.Provider>
+    </PeekHere.Provider>
   );
 }
 export const scoreOf = say;

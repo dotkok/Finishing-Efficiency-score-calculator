@@ -9,8 +9,8 @@ import { say, sayName, topTen } from '../ui/primitives.tsx';
 import { HeatMap } from './Heat.tsx';
 import type { Spot as Warm } from './heat.ts';
 import { hills, peakOf, pile, PITCH, planOf, playedAt, spreadOf } from './heat.ts';
-import { Tip } from './kit.tsx';
-import { setHot, spotClass, useHot, useSpot } from './link.ts';
+import { PlayerTip, Raised, Tip } from './kit.tsx';
+import { easeHot, setHot, spotClass, useHot, useSpot } from './link.ts';
 
 /** The feed: x 0-100 towards their goal, y 0-100 with the left wing at 100. */
 export const fieldH = (w: number) => Math.round((w * 68) / 105);
@@ -109,13 +109,14 @@ export function WhereMap({ w, board, selected, onSelect, zone, setZone }: {
   };
   const point = (k: string | null) => {
     setMine(k);
-    setHot(k);
+    if (k) setHot(k);
+    else easeHot();
   };
   const inside = zone ? pts.filter((p) => inZone(zone, p.d.o!.c.ax, p.d.o!.c.ay)).sort((a, b) => a.d.rank - b.d.rank) : [];
   const h1 = hot ? pts.find((p) => p.d.key === hot) : null;
   const sel = pts.find((p) => p.d.key === selected);
   return (
-    <figure className="fchart where">
+    <figure className={`fchart where${h1 ? ' asked' : ''}`}>
       <div className="plot">
         <svg ref={svg} width={w} height={h} role="img" aria-label={`Where ${pts.length} players spend their matches, attacking to the right. Drag a box, or use the buttons below, to keep one part of the pitch.`}
           onPointerDown={B.down} onPointerUp={B.up} onPointerCancel={B.up} onPointerLeave={() => point(null)}
@@ -130,15 +131,10 @@ export function WhereMap({ w, board, selected, onSelect, zone, setZone }: {
           {zone && !B.box && <rect className="zoombox" x={px(zone[0], w)} y={py(zone[3], w)} width={px(zone[1] - zone[0], w)} height={py(zone[2], w) - py(zone[3], w)} />}
           {B.box && <rect className="zoombox" x={B.box[0]} y={B.box[1]} width={B.box[2] - B.box[0]} height={B.box[3] - B.box[1]} />}
           {sel && <circle className="ring" cx={sel.x} cy={sel.y} r={9} />}
+          {h1 && <Raised x={h1.x} y={h1.y} r={h1.d.rank <= 10 ? 4.6 : 3.4} top={h1.d.rank <= 10} />}
           {h1 && <circle className="hover" cx={h1.x} cy={h1.y} r={8} />}
         </svg>
-        {h1 && mine === h1.d.key && (
-          <Tip x={h1.x} y={h1.y} w={w}>
-            <p className="tip-name">{h1.d.name}</p>
-            <p className="tip-sub">{h1.d.squad} · {h1.d.league}</p>
-            <p className="tip-nums num">#{placeOf(h1.d)} · {sayName(h1.d)} {say(h1.d)}</p>
-          </Tip>
-        )}
+        {h1 && mine === h1.d.key && <PlayerTip d={h1.d} x={h1.x} y={h1.y} w={w} />}
       </div>
       <div className="namechips wherechips" role="group" aria-label="Keep one part of the pitch">
         {PRESETS.map((q) => {

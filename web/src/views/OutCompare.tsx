@@ -25,13 +25,18 @@ import { GoalsSide } from '../charts/GoalMoves.tsx';
 import { Measure, median } from '../charts/kit.tsx';
 import { setHot } from '../charts/link.ts';
 import { MatchHeat, MatchSpots, PLAYED_NOTE, SeasonSpot } from '../charts/field.tsx';
+import { Glide } from '../spatial/components/Glide.tsx';
 import { readTier } from '../theme/quality.ts';
-import { FormRace, GameTip, MATCH_LENSES, useGames } from '../charts/matches.tsx';
+import { FormRace } from '../charts/FormRace.tsx';
+import { GameTip, MATCH_LENSES, useGames } from '../charts/matches.tsx';
 import { Hex, WholePitch } from '../charts/WholePitch.tsx';
 import { Bust } from '../ui/Bust.tsx';
 import { Tag } from '../ui/OutBoard.tsx';
 import { Picker } from '../ui/Picker.tsx';
+import { Peek } from '../ui/preview/Peek.tsx';
+import { askRow, hush, leave } from '../ui/preview/peek.ts';
 import { LeagueTag, ord, say, Segmented } from '../ui/primitives.tsx';
+import { Tie } from './Tie.tsx';
 
 type View = 'duel' | 'field' | 'table';
 const IDS: Record<LensId, string[]> = {
@@ -96,6 +101,7 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
   const [attr, setAttr] = useState<LensId | null>(null);
   useEffect(() => setAttr(null), [by]);
   const nums = useRef<HTMLDivElement>(null);
+  const both = useRef<HTMLDivElement>(null);
   const mBy = MATCH_LENSES.some((l) => l.id === by) ? by : 'all';
   const med = useMemo(() => SKILLS.map((l) => median(board.map((r) => r.o!.s[l.i] ?? NaN))), [board]);
   const SIX = useMemo(() => ['all', ...SKILLS.map((l) => l.id)].map((id) => outMeasure(`s-${id}`)), []);
@@ -129,6 +135,7 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
   const chooser: PickLine = {
     on: `s-${beside}`,
     set: (id) => {
+      hush(id.slice(2));
       setAttr(id.slice(2) as LensId);
       // on a phone the numbers are under the scores, not beside them
       if (window.matchMedia('(max-width: 899px)').matches) nums.current?.scrollIntoView({ behavior: readTier() === 'full' ? 'smooth' : 'auto', block: 'start' });
@@ -168,7 +175,7 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
           <div className="namechips" role="group" aria-label={`Put ${A.name} beside someone else`}>
             <span className="f-label">Try {A.name} against</span>
             {rivals(role === ALL ? peers(ra) : all, A, B).map(({ r, why }) => (
-              <button key={r.key} type="button" className="chip" onClick={() => setAB(A.key, r.key)} onPointerEnter={() => setHot(r.key)} onPointerLeave={() => setHot(null)}>{r.name} <span className="why">{why}</span></button>
+              <button key={r.key} type="button" className="chip" onClick={() => { hush(r.key); setAB(A.key, r.key); }} onPointerEnter={(e) => { setHot(r.key); askRow.enter(r.key, e); }} onPointerMove={(e) => askRow.move(r.key, e)} onPointerLeave={() => { setHot(null); leave(); }}>{r.name} <span className="why">{why}</span></button>
             ))}
           </div>
         </div>
@@ -205,10 +212,11 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
             <Segmented label="Order the measures by" value={order} onChange={setOrder} options={[{ value: 'listed', label: 'Grouped' }, { value: 'gap', label: 'Biggest gap' }]} />
           </div>
         </header>
-        <div className="cmp-grid">
+        <div className="cmp-grid tied" ref={both}>
+          <Tie of={both} on={`${beside} ${order} ${view}`} />
           <div>
             <div className="cmp-h"><h4 className="kicker">The scores, out of 10</h4></div>
-            {draw(score, 'The scores', chooser)}
+            <Glide of={both} on={`${view} ${[...sorted(score), ...sorted(shown)].map((l) => l.m.id).join()}`} step={22}>{draw(score, 'The scores', chooser)}</Glide>
             <p className="hint">Press a score to put its numbers beside it.</p>
           </div>
           <div ref={nums} id="cmp-nums">
@@ -277,6 +285,7 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
           {([[A, 'a'], [B, 'b']] as const).map(([r, tone]) => <GoalsSide key={tone} r={r} tone={tone} onOpen={() => toGoals(r.key)} />)}
         </div>
       </section>
+      <Peek out={out} board={role === ALL ? all : board} few={few} by={by} a={A} b={B} lead={A} />
     </div>
   );
 }

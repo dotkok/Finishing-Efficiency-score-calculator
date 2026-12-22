@@ -22,6 +22,8 @@ import { UnitTag } from '../ui/Unit.tsx';
 import { median, Tip } from './kit.tsx';
 import { setHot, useHot } from './link.ts';
 import type { Measure } from './measures.ts';
+import { askScore } from '../ui/preview/peek.ts';
+import type { LensId } from '../out.ts';
 
 export interface Line {
   m: Measure;
@@ -77,14 +79,14 @@ const side = (l: Line, who: -1 | 1) => (l.lead === who ? ' up' : l.lead === 0 ? 
 /** Pressing a score's name shows the numbers behind it, beside the scores. */
 export interface PickLine { on: string; set: (id: string) => void }
 const Name = ({ l, text, pick }: { l: Line; text: string; pick?: PickLine }) => (pick
-  ? <button type="button" className="pickline" aria-pressed={pick.on === l.m.id} title={`Show the numbers: ${text.toLowerCase()}`} onClick={() => pick.set(l.m.id)}>{text}</button>
+  ? <button type="button" className="pickline" aria-pressed={pick.on === l.m.id} aria-label={`${text}: show its numbers`} {...askScore(l.m.id.slice(2) as LensId, 'line')} onClick={() => pick.set(l.m.id)}>{text}</button>
   : <>{text}</>);
 
 export function DuelBars({ lines, A, B, pick }: { lines: readonly Line[]; A: Ranked; B: Ranked; pick?: PickLine }) {
   return (
     <ul className="duel-bars">
       {lines.map((l, k) => (
-        <li key={l.m.id} style={{ '--k': k } as React.CSSProperties}>
+        <li key={l.m.id} data-flip={l.m.id} data-line style={{ '--k': k } as React.CSSProperties}>
           <span className={`v a${side(l, -1)}`}><b className="num">{l.m.f(l.a)}</b><i className="num" title={`${ord(l.ra)} of ${l.n} in this view`}>{ord(l.ra)}</i></span>
           <span className="label"><Name l={l} text={l.m.short} pick={pick} />{!pick && <UnitTag m={l.m} who={[A, B]} />}</span>
           <span className={`v b${side(l, 1)}`}><i className="num" title={`${ord(l.rb)} of ${l.nOfB} in this view`}>{ord(l.rb)}</i><b className="num">{l.m.f(l.b)}</b></span>
@@ -106,7 +108,7 @@ export function DuelTable({ lines, A, B, caption, pick }: { lines: readonly Line
         </thead>
         <tbody>
           {lines.map((l) => (
-            <tr key={l.m.id}>
+            <tr key={l.m.id} data-flip={l.m.id} data-line>
               <td className={`r num${l.lead < 0 ? ' win' : ''}`}><i className="pl">{ord(l.ra)}</i>{l.m.f(l.a)}</td>
               <th scope="row"><Name l={l} text={l.m.short} pick={pick} />{!pick && <UnitTag m={l.m} who={[A, B]} />}</th>
               <td className={`l num${l.lead > 0 ? ' win' : ''}`}>{l.m.f(l.b)}<i className="pl">{ord(l.rb)}</i></td>
@@ -160,7 +162,7 @@ function Strip({ l, w, board, A, B, onPick, pick }: {
   };
   const other = h && h.r.key !== A.key && h.r.key !== B.key;
   return (
-    <li className="strip-row">
+    <li className="strip-row" data-flip={m.id} data-line>
       <span className="l"><Name l={l} text={pick ? m.short : m.label} pick={pick} />{!pick && <UnitTag m={m} who={[A, B]} />}</span>
       <span className="plot">
         <svg width={w} height={H} role="img" onPointerMove={(e) => { setMine(true); setHot(near(e)?.r.key ?? null); }}

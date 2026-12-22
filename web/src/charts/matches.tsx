@@ -4,12 +4,13 @@
  * run of them; the pitch beside it answers.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { scaleLinear, scaleUtc, line, curveMonotoneX } from 'd3';
+import { scaleLinear } from 'd3';
 import type { Ranked } from '../model.ts';
 import type { Game, LensId } from '../out.ts';
 import { dateOf, dayOf, LENSES, lensOf, loadGames } from '../out.ts';
 import { Segmented } from '../ui/primitives.tsx';
 import { Picker } from '../ui/Picker.tsx';
+import { GameTip } from './GameTip.tsx';
 import { Measure, Tip } from './kit.tsx';
 import { MatchSpots } from './field.tsx';
 
@@ -26,17 +27,7 @@ const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.lengt
 export const MATCH_LENSES = LENSES.filter((l) => l.id !== 'fin');
 const matchLens = (id: LensId): LensId => (id === 'fin' ? 'all' : id);
 
-export function GameTip({ g, by, name }: { g: Game; by: LensId; name?: string }) {
-  const did = [g.g ? `${g.g} ${g.g === 1 ? 'goal' : 'goals'}` : '', g.a ? `${g.a} ${g.a === 1 ? 'assist' : 'assists'}` : ''].filter(Boolean).join(', ');
-  return (
-    <>
-      {name && <p className="tip-sub">{name}</p>}
-      <p className="tip-name">{g.home ? 'Home to' : 'Away at'} {g.opp}</p>
-      <p className="tip-sub">{dayOf(g)} · {g.mins} minutes</p>
-      <p className="tip-nums num">{lensOf(by).name} {g.s[by].toFixed(1)}{did && ` · ${did}`}</p>
-    </>
-  );
-}
+export { GameTip };
 
 type Pick = 'all' | 'last' | 'home' | 'away';
 
@@ -158,67 +149,5 @@ function MatchBars({ w, games, by, hot, setHot, on, level, run, setRun }: {
       {g && <Tip x={m.l + hot! * bw + bw / 2} y={100} w={w}><GameTip g={g} by={by} /></Tip>}
       <p className="chart-key"><span><i className="k-top" />Better than usual</span><span><i className="k-neg" />Worse</span><span><i className="k-line" />Their average</span><span>● scored</span></p>
     </div>
-  );
-}
-
-/** Two players' form on one line: the average of their last five matches, as the season went. */
-export function FormRace({ w, a, b, names, by }: { w: number; a: Game[]; b: Game[]; names: [string, string]; by: LensId }) {
-  const H = 280;
-  const m = { l: 30, r: w > 560 ? 120 : 40, t: 14, b: 30 };
-  const run = (gs: Game[]) => gs.map((g, i) => ({ t: dateOf(g), v: mean(gs.slice(Math.max(0, i - 4), i + 1).map((q) => q.s[by])), g }));
-  const [A, B] = useMemo(() => [run(a), run(b)], [a, b, by]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ts = [...A, ...B].map((p) => p.t);
-  const svg = useRef<SVGSVGElement>(null);
-  const [hot, setHot] = useState<[0 | 1, number] | null>(null);
-  if (!ts.length) return <p className="hint">No matches to draw.</p>;
-  const x = scaleUtc().domain([Math.min(...ts), Math.max(...ts)]).range([m.l, w - m.r]);
-  const y = scaleLinear().domain([0, 10]).range([H - m.b, m.t]);
-  const path = (s: typeof A) => line().x((p: any) => x(p.t)).y((p: any) => y(p.v)).curve(curveMonotoneX)(s as any) ?? '';
-  const look = (e: React.PointerEvent) => {
-    const r = svg.current!.getBoundingClientRect();
-    const [mx, my] = [e.clientX - r.left, e.clientY - r.top];
-    let best: [0 | 1, number] | null = null;
-    let d = 40;
-    ([A, B] as const).forEach((s, k) => s.forEach((p, i) => {
-      const q = Math.hypot(x(p.t) - mx, y(p.v) - my);
-      if (q < d) {
-        d = q;
-        best = [k as 0 | 1, i];
-      }
-    }));
-    setHot(best);
-  };
-  const key = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') return setHot(null);
-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    const swap = e.key === 'ArrowUp' || e.key === 'ArrowDown';
-    if (!step && !swap) return;
-    e.preventDefault();
-    setHot((h) => {
-      const k = (h ? (swap ? 1 - h[0] : h[0]) : 0) as 0 | 1;
-      return [k, Math.max(0, Math.min((k ? B : A).length - 1, (h ? h[1] : 0) + step))];
-    });
-  };
-  const h = hot ? (hot[0] ? B : A)[hot[1]] : null;
-  const ends = [A, B].map((s) => s[s.length - 1]);
-  const gap = ends[0] && ends[1] ? y(ends[0].v) - y(ends[1].v) : 99;
-  return (
-    <figure className="fchart race">
-      <svg ref={svg} width={w} height={H} role="application" tabIndex={0} aria-label={`The average of their last five matches. ${names[0]} ends on ${ends[0]?.v.toFixed(1)}, ${names[1]} on ${ends[1]?.v.toFixed(1)}. Arrow keys read the matches.`}
-        onPointerMove={look} onPointerDown={look} onPointerLeave={() => setHot(null)} onKeyDown={key} onBlur={() => setHot(null)}>
-        <g className="grid" aria-hidden="true">{[0, 2.5, 5, 7.5, 10].map((t) => <line key={t} className={t === 5 ? 'zero' : undefined} x1={m.l} x2={w - m.r} y1={y(t)} y2={y(t)} />)}</g>
-        <g className="axis" aria-hidden="true">
-          {[0, 5, 10].map((t) => <text key={t} x={m.l - 8} y={y(t) + 4} textAnchor="end">{t}</text>)}
-          {x.ticks(w > 560 ? 5 : 3).map((d: Date) => <text key={+d} x={x(d)} y={H - 10} textAnchor="middle">{d.toLocaleDateString('en-GB', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</text>)}
-        </g>
-        <path className="run b" d={path(B)} />
-        <path className="run a" d={path(A)} />
-        {([B, A] as const).map((s, k) => <g key={k} className={`goals ${k ? 'a' : 'b'}`} aria-hidden="true">{s.map((p, i) => <circle key={i} cx={x(p.t)} cy={y(p.v)} r={2.5} />)}</g>)}
-        {ends.map((p, k) => p && <text key={k} className={`endlabel ${k ? 'b' : 'a'}`} x={x(p.t) + 9} y={y(p.v) + 4 + (Math.abs(gap) < 16 ? ((k ? -1 : 1) * Math.sign(gap || 1) * (16 - Math.abs(gap))) / 2 : 0)}>{p.v.toFixed(1)}{w > 560 ? ` ${names[k].split(' ').slice(-1)[0]}` : ''}</text>)}
-        {h && <circle className={`dot ${hot![0] ? 'b' : 'a'}`} cx={x(h.t)} cy={y(h.v)} r={6} />}
-      </svg>
-      {h && <Tip x={x(h.t)} y={y(h.v)} w={w}><GameTip g={h.g} by={by} name={names[hot![0]]} /><p className="tip-sub">Last five: {h.v.toFixed(1)}</p></Tip>}
-      <figcaption className="chart-key"><span><i className="k-run a" />{names[0]}</span><span><i className="k-run b" />{names[1]}</span><span className="muted">5 is an ordinary match</span></figcaption>
-    </figure>
   );
 }

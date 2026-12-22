@@ -48,15 +48,21 @@
 .sp-slab .front { background: color-mix(in srgb, var(--sp-back) 88%, var(--sp-ink)); }
 .sp-slab .end { background: color-mix(in srgb, var(--sp-back) 72%, var(--sp-ink)); }
 .sp-slab .front b { position: absolute; inset: 0; background: var(--sp-accent); transform-origin: 0 50%; transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+.sp-slab .front s { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--sp-ink); box-shadow: 0 0 0 1px var(--sp-paper); }
 .sp-slab .front.none { background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--sp-ink) 22%, transparent) 3px 4px), var(--sp-back); }
 .sp-stack-lines { position: absolute; left: 0; top: 0; overflow: visible; }
 .sp-stack-lines path { fill: none; stroke: color-mix(in srgb, var(--sp-ink) 38%, transparent); stroke-width: 1; }
 .sp-stack-words { position: absolute; top: 0; list-style: none; margin: 0; padding: 0; font-size: 0.8125rem; line-height: 1.25; }
-.sp-stack-words li { position: absolute; left: 0; right: 0; display: flex; align-items: baseline; gap: 8px; transform: translateY(-50%); white-space: nowrap; }
+.sp-stack-words li { position: absolute; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; transform: translateY(-50%); white-space: nowrap; }
 .sp-stack-words span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sp-stack-words :is(b, em) { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.75rem; font-style: normal; font-weight: 400; text-align: right; }
 .sp-stack-words b { min-width: 2.6em; }
-.sp-stack-words em { min-width: 2.2em; color: var(--sp-accent); }
+.sp-stack-words small { flex: 0 0 100%; font-size: 0.75rem; color: color-mix(in srgb, var(--sp-ink) 66%, transparent); }
+.sp-stack-words em { min-width: 2.6em; color: var(--sp-accent); }
+.sp-stack-words em.also { color: var(--sp-ink); }
+
+/* ── A list changing order (Glide.tsx) ───────────────────────────────── */
+[data-flip] { position: relative; }
 
 /* ── Less motion ─────────────────────────────────────────────────────── */
 [data-quality] .sp-stack { animation: none; }

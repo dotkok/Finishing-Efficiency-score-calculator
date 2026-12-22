@@ -41,6 +41,8 @@
 .pc-low { display: flex; align-items: center; gap: 14px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); font-size: 0.8125rem; line-height: 1.4; color: var(--ink); }
 .pc-low p { display: grid; gap: 1px; min-width: 0; }
 .pc .bust img { transition-duration: 0.12s; }
+/* what the chart says of them */
+.pc-says { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 0.75rem; line-height: 1.5; color: var(--ink-soft); }
 .pc-gap { color: var(--ink-soft); }
 .pc-seven { position: relative; flex: none; display: flex; align-items: flex-end; gap: 3px; height: 36px; border-bottom: 1px solid var(--ink-faint); }
 .pc-seven::after { content: ''; position: absolute; left: -3px; right: -3px; bottom: 50%; border-top: 1px dashed var(--ink-faint); }

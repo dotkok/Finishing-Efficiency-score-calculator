@@ -1,0 +1,33 @@
+/* A chart's slip of paper, and the mark it is about (tip.tsx). */
+.tip { position: absolute; left: 0; top: 0; width: max-content; max-width: 220px; pointer-events: none; z-index: 3; will-change: transform; }
+.tip-in {
+  position: relative; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper);
+  box-shadow: 0 1px 2px rgba(21, 21, 21, 0.12), 0 10px 18px -8px rgba(21, 21, 21, 0.34);
+}
+/* the sheet behind it */
+.tip-in::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; border: 1px solid var(--line); border-radius: 6px;
+  background: color-mix(in srgb, var(--paper-2) 92%, var(--ink)); transform: translate(2.5px, 3px) rotate(0.4deg);
+}
+.dark .tip-in { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 24%, transparent), 0 10px 18px -6px #000; }
+
+/* somebody is pointed at: the crowd steps back, together */
+.fchart:not(.pchart) .pts { transition: opacity 0.15s var(--ease-ink); }
+.fchart.asked:not(.pchart) .pts { opacity: 0.5; }
+.raised { pointer-events: none; }
+.raised circle { fill: var(--ink); stroke: var(--paper-2); stroke-width: 1; }
+.raised .top { fill: var(--gold); }
+.raised .shade { fill: rgba(21, 21, 21, 0.22); stroke: none; }
+.dark .raised .shade { fill: rgba(0, 0, 0, 0.8); }
+[data-quality] .fchart:not(.pchart) .pts { transition: none; }
+@media (prefers-reduced-motion: reduce) { .fchart:not(.pchart) .pts { transition: none; } }
+
+/* two players' form (FormRace.tsx) */
+.race.form svg { touch-action: pan-y; }
+.race .ahead .a { fill: color-mix(in srgb, var(--gold) 20%, transparent); }
+.race .ahead .b { fill: color-mix(in srgb, var(--ink) 9%, transparent); }
+.race .dot.between { fill-opacity: 1; stroke-width: 2; r: 4.5px; }
+.race.held .cursor { stroke: var(--gold); stroke-width: 2; opacity: 1; }
+.race.form .tip { max-width: 250px; }
+.tip-game { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); font-size: var(--text-floor); }
+.tip-game i { margin-right: 7px; }

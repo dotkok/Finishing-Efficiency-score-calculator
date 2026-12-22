@@ -291,10 +291,6 @@ header.top {
   paint-order: stroke; stroke: var(--paper-2); stroke-width: 3px;
 }
 .fchart .labels text.on { fill: var(--ink); font-weight: 600; }
-.tip {
-  position: absolute; pointer-events: none; max-width: 220px; padding: 8px 10px;
-  background: var(--paper); border: 1px solid var(--line); border-radius: 6px;
-}
 .tip-name { font-weight: 600; }
 .tip-sub, .tip-nums { font-size: var(--text-floor); color: var(--ink-faint); }
 .chart-key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: var(--text-floor); color: var(--ink-faint); }
@@ -685,6 +681,8 @@ select.mins { min-height: 34px; font-size: 0.8125rem; }
 
 .shift .link { fill: none; stroke: var(--ink-faint); stroke-width: 1.25; animation-delay: calc(var(--k, 0) * 40ms + 150ms); }
 .shift .up .link { stroke: var(--gold); }
+/* a place or two is no news: three or more is drawn firmly */
+.shift .srow:not(.far, .on) .link { opacity: 0.4; }
 .shift .on .link { stroke-width: 2.5; }
 
 .shots { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
