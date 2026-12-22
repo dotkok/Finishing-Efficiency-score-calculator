@@ -52,6 +52,14 @@
 .sp-slab .front b { position: absolute; inset: 0; background: var(--sp-accent); transform-origin: 0 50%; transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
 .sp-slab .front s { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--sp-ink); box-shadow: 0 0 0 1px var(--sp-paper); }
 .sp-slab .front.none { background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--sp-ink) 22%, transparent) 3px 4px), var(--sp-back); }
+/* one of them slid out, towards its words: `translate` is its own, and leaves the pile's opening alone */
+.sp-slab { transition: translate 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+.sp-slab.on { translate: 16px 0; }
+.sp-slab .front b { opacity: 1; }
+.sp-stack.picked .sp-slab:not(.on) .front b { opacity: 0.4; }
+.sp-stack-words li { transition: color 0.18s ease-out; }
+.sp-stack.picked .sp-stack-words li:not(.on) { color: color-mix(in srgb, var(--sp-ink) 66%, transparent); }
+.sp-stack-words li.on > span { font-weight: 600; }
 .sp-stack-lines { position: absolute; left: 0; top: 0; overflow: visible; }
 .sp-stack-lines path { fill: none; stroke: color-mix(in srgb, var(--sp-ink) 38%, transparent); stroke-width: 1; }
 .sp-stack-words { position: absolute; top: 0; list-style: none; margin: 0; padding: 0; font-size: 0.8125rem; line-height: 1.25; }
@@ -68,10 +76,10 @@
 
 /* ── Less motion ─────────────────────────────────────────────────────── */
 [data-quality] .sp-stack { animation: none; }
-[data-quality] .sp-slab .front b { transition: none; }
+[data-quality] :is(.sp-slab, .sp-slab .front b, .sp-stack-words li) { transition: none; }
 [data-quality] .sp-pop[data-tilts][data-side] { --rest-x: 0deg; --rest-y: 0deg; }
 @media (prefers-reduced-motion: reduce) {
   .sp-stack { animation: none; }
-  .sp-slab .front b { transition: none; }
+  .sp-slab, .sp-slab .front b, .sp-stack-words li { transition: none; }
   .sp-pop[data-tilts][data-side] { --rest-x: 0deg; --rest-y: 0deg; }
 }

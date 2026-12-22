@@ -69,7 +69,9 @@ export function PlayerCard({ r, board, many, by, skill, against, says, tap }: {
   const l = skill === undefined ? top : SKILLS.find((x) => x.i === skill);
   const at = l && placeOn(board, r, l.i);
   const same = against && against.o!.role === r.o!.role;
-  const gap = against && Number.isFinite(against.fes) && Number.isFinite(r.fes) ? Math.round(r.fes * 10) / 10 - Math.round(against.fes * 10) / 10 : NaN;
+  // on the score pointed at, where one is: it is read straight after their number on it
+  const on = (q: Ranked) => (skill === undefined ? q.fes : q.o!.s[skill] ?? NaN);
+  const gap = against && Number.isFinite(on(against)) && Number.isFinite(on(r)) ? Math.round(on(r) * 10) / 10 - Math.round(on(against) * 10) / 10 : NaN;
   return (
     <DepthCard className="pc" data-who={r.key}>
       <div className="pc-top"><Face r={r} /><Who r={r} many={many} /><Score r={r} by={by} /></div>
@@ -84,7 +86,7 @@ export function PlayerCard({ r, board, many, by, skill, against, says, tap }: {
         </span>
         <p>
           {l && <span>{skill === undefined && 'Best at '}{skill === undefined ? l.name.toLowerCase() : l.name} <b className="num">{known(s[l.i]) ? s[l.i]!.toFixed(1) : '—'}</b>{at && <>, {ord(at.at)} of {at.of}</>}</span>}
-          {against && Number.isFinite(gap) && <span className="pc-gap">{Math.abs(gap) < 0.05 ? 'Level with' : <><b className="num">{Math.abs(gap).toFixed(1)}</b> {gap > 0 ? 'ahead of' : 'behind'}</>} {against.name}{same ? '' : ', each among their own'}</span>}
+          {against && Number.isFinite(gap) && <span className="pc-gap">{Math.abs(gap) < 0.05 ? 'Level with' : <><b className="num">{Math.abs(gap).toFixed(1)}</b> {gap > 0 ? 'ahead of' : 'behind'}</>} {against.name}{skill === undefined && (by === 'all' ? ' overall' : ` on ${lensOf(by).name.toLowerCase()}`)}{same ? '' : ', each among their own'}</span>}
         </p>
       </div>
       {(says || tap) && <div className="pc-says sp-z" style={z(12)}>{says && <div className="num">{says}</div>}{tap && <p>{tap}</p>}</div>}

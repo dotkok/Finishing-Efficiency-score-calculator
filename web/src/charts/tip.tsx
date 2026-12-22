@@ -76,7 +76,7 @@ export function Tip({ x, y, w, off, children }: { x: number; y: number; w: numbe
   return <div ref={box} className="tip" role="status"><div className="tip-in">{children}</div></div>;
 }
 
-export function PlayerTip({ d, x, y, w, says, also, tap, keyed, rows }: {
+export function PlayerTip({ d, x, y, w, says, also, tap, keyed, rows, strip, told }: {
   d: Ranked; x: number; y: number; w: number;
   /** What this chart in particular says of them. */
   says?: ReactNode;
@@ -88,6 +88,10 @@ export function PlayerTip({ d, x, y, w, says, also, tap, keyed, rows }: {
   keyed?: boolean;
   /** In a list: the card goes over or under the row and not beside it. */
   rows?: boolean;
+  /** On a line of everybody (Strip.tsx): the card stands at the end of it. Which of the seven scores it is, or -1. */
+  strip?: number;
+  /** Their figure, where there is no card to say it. */
+  told?: string;
 }) {
   const here = useContext(PeekHere) && !!d.o && !byTouch();
   const spot = useRef<HTMLElement>(null);
@@ -96,8 +100,8 @@ export function PlayerTip({ d, x, y, w, says, also, tap, keyed, rows }: {
   useEffect(() => {
     const el = here && spot.current?.parentElement?.querySelector('svg');
     if (!el) return;
-    return askMark({ kind: 'player', key: d.key, from: 'mark', el, tip: { x, y }, rows, keyed, ...last.current });
-  }, [here, d.key, x, y, rows, keyed]);
+    return askMark({ kind: 'player', key: d.key, from: strip === undefined ? 'mark' : 'strip', skill: strip !== undefined && strip >= 0 ? strip : undefined, el, tip: { x, y }, rows, keyed, ...last.current });
+  }, [here, d.key, x, y, rows, keyed, strip]);
   useEffect(() => (here ? leave : undefined), [here]);
   if (here) return <i ref={spot} hidden />;
   return (
@@ -105,7 +109,7 @@ export function PlayerTip({ d, x, y, w, says, also, tap, keyed, rows }: {
       <p className="tip-name">{d.name}</p>
       <p className="tip-sub">{d.squad} · {d.league}</p>
       <p className="tip-nums num">#{placeOf(d)} · {sayName(d)} {say(d)}{also && ` · ${also}`}</p>
-      {says && <div className="tip-nums num">{says}</div>}
+      {(says ?? told) && <div className="tip-nums num">{says ?? told}</div>}
       {tap && <p className="tip-sub">{tap}</p>}
     </Tip>
   );

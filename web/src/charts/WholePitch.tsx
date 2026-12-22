@@ -381,7 +381,13 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
 
 type Shape = { id: string; label: string; values: number[]; tone: 'gold' | 'ink' | 'median' };
 /** The scores as a shape: FES's radar, a corner for each. */
-export function Hex({ series, size = 280 }: { series: Shape[]; size?: number }) {
+export function Hex({ series, size = 280, guest, asks }: {
+  series: Shape[]; size?: number;
+  /** Somebody passing through, laid over the others: their seven scores, by score. */
+  guest?: readonly number[] | null;
+  /** The page has cards: pointing at a score brings what it is made of. */
+  asks?: boolean;
+}) {
   const S = 46;
   const c = size / 2;
   const Rr = c - 36;
@@ -401,16 +407,26 @@ export function Hex({ series, size = 280 }: { series: Shape[]; size?: number }) 
     return `M ${c} ${c} L ${p[0]} L ${p[1]} Z`;
   };
   const num = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—');
+  const over = useRef<SVGPolygonElement>(null);
+  // it goes from one player's shape to the next. A score they do not have is left on the straight line between its neighbours, as it is for everybody else
+  const corners = guest && SKILLS.map((l, k) => {
+    const [i, j] = [guest[l.i], [guest[SKILLS[(k + n - 1) % n].i], guest[SKILLS[(k + 1) % n].i]]];
+    if (Number.isFinite(i)) return pt(k, i);
+    const [p, q] = [pt((k + n - 1) % n, j[0]), pt((k + 1) % n, j[1])];
+    return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as const;
+  });
+  useFollow(corners ? corners.flat() : null, (at) => over.current?.setAttribute('points', at.map((v) => v.toFixed(1)).join(' ')));
   return (
-    <figure className="radar">
+    <figure className="radar" data-line={asks ? '' : undefined}>
       <svg width={size + 2 * S} viewBox={`${-S} 0 ${size + 2 * S} ${size}`} role="img" onPointerLeave={() => setPart(null)}
         aria-label={series.map((s) => `${s.label}: ${SKILLS.map((l) => `${l.name} ${num(s.values[l.i])}`).join(', ')}`).join('. ')}>
         <g className="rings" aria-hidden="true">
           {[2.5, 5, 7.5, 10].map((f) => <polygon key={f} points={SKILLS.map((_, k) => pt(k, f).join(',')).join(' ')} />)}
-          {SKILLS.map((_, k) => <line key={k} x1={c} y1={c} x2={pt(k, 10)[0]} y2={pt(k, 10)[1]} />)}
+          {SKILLS.map((_, k) => <line key={k} className={part === k ? 'on' : undefined} x1={c} y1={c} x2={pt(k, 10)[0]} y2={pt(k, 10)[1]} />)}
         </g>
         {shown.map((s, i) => <polygon key={s.id} className={`shape ${s.tone}`} points={SKILLS.map((l, k) => (Number.isFinite(s.values[l.i]) ? pt(k, s.values[l.i]).join(',') : '')).filter(Boolean).join(' ')} style={{ animationDelay: `${i * 140}ms` }} />)}
         {shown.filter((s) => s.tone !== 'median').map((s) => SKILLS.map((l, k) => Number.isFinite(s.values[l.i]) && <circle key={`${s.id}${k}`} className={`vtx ${s.tone}`} cx={pt(k, s.values[l.i])[0]} cy={pt(k, s.values[l.i])[1]} r={part === k ? 5 : 2.6} />))}
+        {corners && <polygon ref={over} className="guest" aria-hidden="true" />}
         <g className="axis" aria-hidden="true">
           {SKILLS.map((l, k) => {
             const [x, y] = pt(k, 10);
@@ -418,7 +434,7 @@ export function Hex({ series, size = 280 }: { series: Shape[]; size?: number }) 
             return <text key={l.id} x={x + (side === 'start' ? 8 : side === 'end' ? -8 : 0)} y={k === 0 ? y - 10 : k === n / 2 ? y + 18 : y + 4} textAnchor={side} className={part === k ? 'on' : undefined}>{l.name}</text>;
           })}
         </g>
-        <g aria-hidden="true">{SKILLS.map((l, k) => <path key={l.id} className="wedge" d={wedge(k)} onPointerEnter={() => setPart(k)} onClick={() => setPart(k)} />)}</g>
+        <g aria-hidden="true">{SKILLS.map((l, k) => <path key={l.id} className="wedge" d={wedge(k)} onPointerEnter={() => setPart(k)} onClick={() => setPart(k)} {...(asks && askScore(l.id, 'line'))} />)}</g>
       </svg>
       <p className="radar-read num" aria-live="polite">
         {part === null ? <span className="muted">Point at a score to read it</span>

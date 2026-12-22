@@ -23,11 +23,24 @@ function spotOf(p: Asked): Spot {
     return b.x + b.w + 340 < document.documentElement.clientWidth ? { by: { x: b.x, y: b.y + p.tip.y - 1, w: b.w, h: 2 }, sides: ['right'], gap: 22, tip: { x: b.x + b.w, y: b.y + p.tip.y, off: 3 } }
       : { by: { x: b.x, y: b.y + p.tip.row - 14, w: b.w, h: 28 }, sides: ['above', 'below'], align: 'end', gap: 8 };
   }
+  // beside the list, so the one being read stays clear; over or under it where there is no room
+  if (p.from === 'part') {
+    const side = b.x > 430 ? 'left' as const : b.x + b.w + 450 < document.documentElement.clientWidth ? 'right' as const : null;
+    return { by: b, sides: side ? [side, 'above', 'below'] : ['above', 'below'], align: side ? 'middle' : 'start', gap: 14 };
+  }
+  // on a row with a line of everybody in it, past the end of that: the names, the figures and the lines all stay clear
+  const line = p.from === 'line' && p.el.querySelector('.strip-line')?.getBoundingClientRect();
+  if (line && line.right + 400 < document.documentElement.clientWidth) return { by: { x: line.left, y: b.y, w: line.width, h: b.h }, sides: ['right'], gap: 74 };
   if (p.kind === 'score' && p.from === 'line') return { by: b, sides: ['right', 'below', 'above'], align: 'start', gap: 16 };
   if (p.kind === 'score') return p.from === 'head' ? { by: b, sides: ['below', 'above'], align: 'end' } : { by: b, sides: ['left', 'below', 'above'], gap: 26 };
+  if (p.from === 'list') return { by: b, sides: ['below', 'above'], align: 'end', gap: 10 };
   if (p.from === 'row') return { by: { ...b, w: b.w - 8 }, sides: p.up ? ['below', 'above'] : ['above', 'below'], align: 'end', gap: 9 };
   const t = { x: b.x + p.tip!.x, y: b.y + p.tip!.y };
-  if (p.from === 'mark') {
+  if (p.from === 'strip' && b.x + b.w + 400 < document.documentElement.clientWidth) {
+    // past the end of the line and the figure there: every line above and under it stays clear, and so does the one drawn down through them
+    return { by: { x: b.x, y: t.y - 1, w: b.w, h: 2 }, sides: ['right'], gap: 74 };
+  }
+  if (p.from === 'mark' || p.from === 'strip') {
     // up and to the right of a dot, clear of the guides that run left and down from it; over or under a row
     return p.rows ? { by: { x: b.x, y: t.y - 11, w: b.w - 8, h: 22 }, sides: ['above', 'below'], align: 'end', gap: 8 }
       : { by: { x: t.x - 9, y: t.y - 9, w: 18, h: 18 }, sides: ['above', 'below', 'right', 'left'], align: t.x + 330 < document.documentElement.clientWidth ? 'start' : 'end', gap: 8 };
@@ -51,7 +64,7 @@ export function Peek({ out, board, few, by, a, lead, b, plain, move }: {
 }) {
   const p = usePeek();
   const who = p?.kind === 'player' ? board.find((r) => r.key === p.key) ?? few?.find((r) => r.key === p.key) ?? null : null;
-  const shown = p && (p.kind === 'score' ? !!(a ?? lead) : p.kind === 'move' ? !!move : !!who) ? p : null;
+  const shown = p && (p.kind === 'score' ? !!(p.of ?? a ?? lead) : p.kind === 'move' ? !!move : !!who) ? p : null;
   const [moved, setMoved] = useState(0);
   const spot = useMemo(() => (shown ? spotOf(shown) : null), [shown, moved]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -59,9 +72,13 @@ export function Peek({ out, board, few, by, a, lead, b, plain, move }: {
     // the pointer has moved on when the page scrolls under it; a key brings its row into view, and the card goes along
     const scrolled = () => (peek.open()?.keyed ? setMoved((n) => n + 1) : shut());
     window.addEventListener('scroll', scrolled, { passive: true, capture: true });
+    // a finger put down anywhere else has moved on too
+    const tapped = (e: PointerEvent) => { if (e.pointerType === 'touch' && !(e.target as Element).closest?.('.carded')) shut(); };
+    window.addEventListener('pointerdown', tapped, { passive: true });
     window.addEventListener('resize', shut);
     return () => {
       window.removeEventListener('scroll', scrolled, { capture: true });
+      window.removeEventListener('pointerdown', tapped);
       window.removeEventListener('resize', shut);
       peek.cancel();
     };
@@ -83,7 +100,7 @@ export function Peek({ out, board, few, by, a, lead, b, plain, move }: {
   return (
     <Popup spot={spot} id={ID} view={view}>
       {shown?.kind === 'move' ? move!(shown.key)
-        : shown?.kind === 'score' ? <MeasureCard key={shown.key} id={shown.key} out={out} p={(a ?? lead)!} q={b} plain={plain} board={board} press={shown.from === 'line' ? (b ? 'Press to see its numbers.' : undefined) : shown.from === 'name' || shown.key !== by ? 'Press to rank by it.' : undefined} />
+        : shown?.kind === 'score' ? <MeasureCard key={shown.key} id={shown.key} part={shown.part} out={out} p={(shown.of ?? a ?? lead)!} q={shown.of ? null : b} plain={plain} board={board} press={shown.from === 'part' ? undefined : shown.from === 'line' ? (b ? 'Press to see its numbers.' : undefined) : shown.from === 'name' || shown.key !== by ? 'Press to rank by it.' : undefined} />
         : who && shown ? <PlayerCard r={who} board={board} many={roleOf(out, who.o!.role).many} by={by} skill={shown.kind === 'player' ? shown.skill : undefined} against={who.key === a?.key ? null : a} says={shown.kind === 'player' ? shown.says : undefined} tap={shown.kind === 'player' ? shown.tap : undefined} /> : null}
     </Popup>
   );

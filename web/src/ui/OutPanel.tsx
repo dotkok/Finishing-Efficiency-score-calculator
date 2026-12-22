@@ -9,7 +9,7 @@
  * themselves, and OutFocus.tsx lays the same parts out on a page of their own.
  * `board` is always the player's own position, whatever the page is showing.
  */
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { NEED } from '../find.ts';
 import type { Ranked } from '../model.ts';
 import type { Game, LensId, OutData } from '../out.ts';
@@ -20,10 +20,12 @@ import type { Look } from '../charts/Heat.tsx';
 import { LookSwitch, useLook } from '../charts/Heat.tsx';
 import { SeatSwitch } from '../charts/stand/seat.tsx';
 import { GameTip, MATCH_LENSES, useGames } from '../charts/matches.tsx';
-import { MiniStrip } from '../charts/MiniStrip.tsx';
+import { easeHot, setHot, useHot } from '../charts/link.ts';
+import { Strip } from '../charts/Strip.tsx';
 import { Hex } from '../charts/WholePitch.tsx';
 import { Bust } from './Bust.tsx';
 import { Tag } from './OutBoard.tsx';
+import { askNear, askPart, leave, peek, PeekHere } from './preview/peek.ts';
 import { CloseButton, FesBar, LeagueTag, ord, say } from './primitives.tsx';
 import { NameHead } from './NameHead.tsx';
 
@@ -37,9 +39,9 @@ export function pctOn(board: Board, p: Ranked, i: number) {
   const all = board.map((r) => r.o!.s[i]).filter((x): x is number => x !== null && x !== undefined);
   return all.length > 1 ? (100 * all.filter((x) => x < v).length) / (all.length - 1) : NaN;
 }
-/** Everyone on a score, for a strip. */
-export const ticksOn = (board: Board, i: number) => board.filter((r) => r.o!.s[i] !== null && r.o!.s[i] !== undefined)
-  .map((r) => ({ key: r.key, name: r.name, sub: `${r.squad} · ${r.league}`, v: r.o!.s[i]! }));
+/** Each of the seven scores, read off a player; NaN where they have none. */
+export const scoreOn = [0, 1, 2, 3, 4, 5, 6].map((i) => (r: Ranked) => r.o!.s[i] ?? NaN);
+const TEN = [0, 10] as const;
 
 /** Their place, or how far they are from having one. */
 export function Place({ p, many, by }: { p: Ranked; many: string; by: LensId }) {
@@ -59,14 +61,20 @@ export const FewNote = ({ p }: { p: Ranked }) => <>{Math.round(p.o!.c.min)} minu
 
 export function Facts({ p, board }: { p: Ranked; board: Board }) {
   const o = p.o!;
+  // their best and their weakest: where the page has cards, what each is made of
+  const asks = useContext(PeekHere);
+  const lead = (l: (typeof SKILLS)[number], words: string) => (
+    <span className="lead">{asks ? <button type="button" onBlur={leave}
+      onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) peek.now({ kind: 'score', key: l.id, of: p, from: 'part', el: e.currentTarget.closest('ul')!, keyed: true }); }}>{words}</button> : words}</span>
+  );
   const best = SKILLS.filter((l) => o.s[l.i] !== null && o.s[l.i] !== undefined).sort((a, b) => o.s[b.i]! - o.s[a.i]!);
   const built = o.c.gm + o.c.ga + o.c.gs;
   // the three counts leave penalties out; their list of goals does not, so the two are squared here
   const pens = (o.c.gls ?? 0) - o.c.gs;
   return (
-    <ul className="facts-list">
-      {best[0] && <li><span className="lead">Best at {best[0].name.toLowerCase()}</span><span className="detail num">{one(o.s[best[0].i])}, {ord(Math.round(pctOn(board, p, best[0].i)))} percentile</span></li>}
-      {best.length > 1 && <li><span className="lead">Weakest at {best[best.length - 1].name.toLowerCase()}</span><span className="detail num">{one(o.s[best[best.length - 1].i])}</span></li>}
+    <ul className={`facts-list${asks ? ' carded' : ''}`}>
+      {best[0] && <li {...(asks && askPart(best[0].id, undefined, p))}>{lead(best[0], `Best at ${best[0].name.toLowerCase()}`)}<span className="detail num">{one(o.s[best[0].i])}, {ord(Math.round(pctOn(board, p, best[0].i)))} percentile</span></li>}
+      {best.length > 1 && <li {...(asks && askPart(best[best.length - 1].id, undefined, p))}>{lead(best[best.length - 1], `Weakest at ${best[best.length - 1].name.toLowerCase()}`)}<span className="detail num">{one(o.s[best[best.length - 1].i])}</span></li>}
       {built > 0 && <li><span className="lead">In {built} of their team’s goals</span><span className="detail num">{o.c.gm} built, {o.c.ga} assisted, {o.c.gs} scored{pens > 0 && `, and ${pens === 1 ? 'a penalty' : `${pens} penalties`}`}</span></li>}
       <li><span className="lead">Team’s xG difference with them on</span><span className="detail num">{o.c.xgd > 0 ? '+' : '−'}{Math.abs(o.c.xgd).toFixed(2)} a game</span></li>
       {p.all !== undefined && p.all.toFixed(1) === '5.0' && <li><span className="lead">Exactly average</span><span className="detail">the line the others are measured from</span></li>}
@@ -78,11 +86,25 @@ export function Facts({ p, board }: { p: Ranked; board: Board }) {
 /** What a score is made of: each part as a percentile, and how much it counts. */
 export function Parts({ p, i }: { p: Ranked; i: number }) {
   const { p: parts } = p.o!;
+  // where the page has cards, each part has one: what it counts, their figure, and a typical one
+  const asks = useContext(PeekHere);
+  const id = SKILLS.find((l) => l.i === i)!.id;
+  // Finishing is one part, and that has parts of its own: its card is the whole of it
+  const ask = (j: number) => askPart(id, PART_NAMES[i].length > 1 ? j : undefined, p);
+  // one stop for the Tab key, and the arrows from there
+  const [at, setAt] = useState(0);
+  const walk = (e: React.KeyboardEvent, j: number) => {
+    const to = { ArrowDown: j + 1, ArrowUp: j - 1 }[e.key];
+    if (to === undefined || !PART_NAMES[i][to]) return;
+    e.preventDefault();
+    e.currentTarget.closest('ul')!.querySelectorAll('button')[to].focus();
+  };
   return (
-    <ul className="pbars parts">
+    <ul className={`pbars parts${asks ? ' carded' : ''}`}>
       {PART_NAMES[i].map((n, j) => (
-        <li key={n}>
-          <span className="l">{n}</span>
+        <li key={n} {...(asks && ask(j))}>
+          <span className="l">{asks ? <button type="button" tabIndex={j === at ? 0 : -1} onKeyDown={(e) => walk(e, j)} onBlur={leave}
+            onFocus={(e) => { setAt(j); if (e.currentTarget.matches(':focus-visible')) peek.now({ kind: 'score', key: id, part: PART_NAMES[i].length > 1 ? j : undefined, of: p, from: 'part', el: e.currentTarget, keyed: true }); }}>{n}</button> : n}</span>
           <span className="v num">×{PART_W[i][j]}</span>
           <span className="track" aria-hidden="true"><span style={{ width: `${parts[i]?.[j] ?? 0}%` }} /></span>
           <span className="p num">{parts[i]?.[j] ?? '—'}</span>
@@ -96,7 +118,6 @@ export function Parts({ p, i }: { p: Ranked; i: number }) {
 export function ScoreRows({ p, board, by, setBy, onSelect }: { p: Ranked; board: Board; by: LensId; setBy: (l: LensId) => void; onSelect: (key: string) => void }) {
   const o = p.o!;
   const [open, setOpen] = useState<LensId | null>(null);
-  const ticks = useMemo(() => (open ? ticksOn(board, lensOf(open).i) : []), [open, board]);
   return (
     <>
       <ul className="pbars six">
@@ -105,14 +126,14 @@ export function ScoreRows({ p, board, by, setBy, onSelect }: { p: Ranked; board:
           const on = open === l.id;
           const pct = pctOn(board, p, l.i);
           return (
-            <li key={l.id} className={`opener${on ? ' open' : ''}`} onClick={(e) => { if (!(e.target as Element).closest('.ministrip, button, .parts')) setOpen(on ? null : l.id); }}>
+            <li key={l.id} className={`opener${on ? ' open' : ''}`} onClick={(e) => { if (!(e.target as Element).closest('.strip-line, button, .parts')) setOpen(on ? null : l.id); }}>
               <span className="l"><button type="button" aria-expanded={on} onClick={() => setOpen(on ? null : l.id)}>{l.name}</button></span>
               <span className="v num">{one(v)}</span>
               <span className="track" aria-hidden="true"><span style={{ width: `${(v ?? 0) * 10}%`, animationDelay: `${k * 70}ms` }} /></span>
               <span className="p num">{Number.isFinite(pct) ? Math.round(pct) : '—'}<span className="sr"> out of 100: their percentile</span></span>
               {on && (
                 <div className="opened">
-                  <Measure>{(w) => <MiniStrip w={w} ticks={ticks} f={(x) => x.toFixed(1)} label={l.name} mark={v} markLabel={p.name} dom={[0, 10]} onSelect={(key) => key !== p.key && onSelect(key)} />}</Measure>
+                  <Measure>{(w) => <Strip w={w} board={board} get={scoreOn[l.i]} f={one} label={l.name} p={p} dom={TEN} skill={l.i} onSelect={onSelect} />}</Measure>
                   <Parts p={p} i={l.i} />
                   {by !== l.id && <button type="button" className="link" onClick={() => setBy(l.id)}>Rank everyone by {l.name.toLowerCase()}</button>}
                 </div>
@@ -127,8 +148,12 @@ export function ScoreRows({ p, board, by, setBy, onSelect }: { p: Ranked; board:
 }
 
 export function Shape({ p, board, many, size }: { p: Ranked; board: Board; many: string; size: number }) {
+  // whoever is pointed at anywhere on the page is laid over it
+  const hot = useHot();
+  const them = hot && hot !== p.key ? board.find((r) => r.key === hot) : undefined;
+  const asks = useContext(PeekHere);
   const med = useMemo(() => SKILLS.map((l) => median(board.map((r) => r.o!.s[l.i] ?? NaN))), [board]);
-  return <Hex size={size} series={[{ id: 'm', label: `Median ${many.slice(0, -1)}`, values: med, tone: 'median' }, { id: 'p', label: p.name, values: p.o!.s.map((v) => v ?? NaN), tone: 'gold' }]} />;
+  return <Hex size={size} asks={asks} guest={them ? them.o!.s.map((v) => v ?? NaN) : null} series={[{ id: 'm', label: `Median ${many.slice(0, -1)}`, values: med, tone: 'median' }, { id: 'p', label: p.name, values: p.o!.s.map((v) => v ?? NaN), tone: 'gold' }]} />;
 }
 
 /** The scores a single match can have; finishing needs a season. */
@@ -161,6 +186,7 @@ export function Where({ p, games, look, by, hot, setHot, on }: {
 
 /** The places above them and below: three of each, or `each`. */
 export function Around({ p, board, by, onSelect, h, each = 3 }: { p: Ranked; board: Board; by: LensId; onSelect: (key: string) => void; h: React.ReactNode; each?: number }) {
+  const asks = useContext(PeekHere);
   const at = board.findIndex((r) => r.key === p.key);
   // near an end of the list the window stops there, and stays as long
   const from = Math.max(0, Math.min(at - each, board.length - 2 * each - 1));
@@ -172,7 +198,14 @@ export function Around({ p, board, by, onSelect, h, each = 3 }: { p: Ranked; boa
       <ol className="ladder">
         {around.map((r, k) => (
           <li key={r.key} style={{ '--k': k } as React.CSSProperties}>
-            <button type="button" className={r.key === p.key ? 'me' : undefined} aria-current={r.key === p.key ? 'true' : undefined} onClick={() => r.key !== p.key && onSelect(r.key)}>
+            <button type="button" className={r.key === p.key ? 'me' : undefined} aria-current={r.key === p.key ? 'true' : undefined} onClick={() => r.key !== p.key && onSelect(r.key)}
+              {...(asks && r.key !== p.key && {
+                onPointerEnter: (e: React.PointerEvent) => { setHot(r.key); askNear(r.key, e); },
+                onPointerMove: (e: React.PointerEvent) => askNear(r.key, e),
+                onPointerLeave: () => { easeHot(); leave(); },
+                onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) { setHot(r.key); peek.now({ kind: 'player', key: r.key, from: 'list', el: e.currentTarget.closest('ul, ol')!, keyed: true }); } },
+                onBlur: () => { setHot(null); leave(); },
+              })}>
               <span className="num r">{r.rank}</span><span className="n">{r.name}</span><FesBar v={r.fes} dp={by === 'fin' ? 2 : 1} />
             </button>
           </li>

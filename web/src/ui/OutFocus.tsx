@@ -6,23 +6,27 @@
  * the goals they were in, which lived on other pages, are here as well.
  * On a phone the same things come one after another.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Shot } from '../data.ts';
 import type { Ranked } from '../model.ts';
 import type { LensId, OutData } from '../out.ts';
-import { lensOf, loadShots, outMeasure, SKILLS } from '../out.ts';
+import { lensOf, loadShots, outMeasure } from '../out.ts';
 import { GoalMoves } from '../charts/GoalMoves.tsx';
 import { LookSwitch, useLook } from '../charts/Heat.tsx';
 import { SeatSwitch } from '../charts/stand/seat.tsx';
 import { Measure } from '../charts/kit.tsx';
 import { Season, useGames, useRun, WhichMatches } from '../charts/matches.tsx';
-import { MiniStrip } from '../charts/MiniStrip.tsx';
-import { isHeld, putDown } from '../spatial/core/carry.ts';
+import { Strip } from '../charts/Strip.tsx';
+import { isHeld, pickUp, putDown } from '../spatial/core/carry.ts';
+import { Against } from './Against.tsx';
 import { Bust } from './Bust.tsx';
 import { ChanceMap } from './ChanceMap.tsx';
 import { CopyLink } from './Focus.tsx';
 import { Tag } from './OutBoard.tsx';
-import { Around, Facts, FewNote, matchBy, one, Parts, pctOn, Place, placedIn, ScoreRows, Shape, ticksOn, Where } from './OutPanel.tsx';
+import { Around, Facts, FewNote, matchBy, Place, placedIn, ScoreRows, Shape, Where } from './OutPanel.tsx';
+import { hush, PeekHere } from './preview/peek.ts';
+import { Peek } from './preview/Peek.tsx';
+import { cardOf } from './preview/view.ts';
 import { LeagueTag, ord, say, useNarrow } from './primitives.tsx';
 import { ShotMap } from './ShotMap.tsx';
 import { NameHead } from './NameHead.tsx';
@@ -30,24 +34,6 @@ import { NameHead } from './NameHead.tsx';
 type Board = readonly Ranked[];
 /** The numbers behind their chances: how many, how good, and what came of them. */
 const CHANCES = ['npx90', 'nsh90', 'xps', 'big', 'gls', 'gmx'];
-
-function ScoreLine({ p, board, l, by, setBy, onSelect }: { p: Ranked; board: Board; l: (typeof SKILLS)[number]; by: LensId; setBy: (l: LensId) => void; onSelect: (key: string) => void }) {
-  const ticks = useMemo(() => ticksOn(board, l.i), [board, l.i]);
-  const v = p.o!.s[l.i];
-  const pct = pctOn(board, p, l.i);
-  return (
-    <li className={by === l.id ? 'on' : undefined}>
-      <div className="sl-name">
-        <h4>{l.name}</h4>
-        {by === l.id ? <span className="sl-by">the score chosen above</span> : <button type="button" className="link sl-by" onClick={() => setBy(l.id)} aria-label={`Rank everyone by ${l.name.toLowerCase()}`}>Rank by this</button>}
-      </div>
-      <p className="sl-v num">{one(v)}</p>
-      <div className="sl-strip"><Measure>{(w) => <MiniStrip w={w} ticks={ticks} f={(x) => x.toFixed(1)} label={l.name} mark={v} markLabel={p.name} dom={[0, 10]} onSelect={(key) => key !== p.key && onSelect(key)} />}</Measure></div>
-      <p className="sl-p num">{Number.isFinite(pct) ? ord(Math.round(pct)) : '—'}<span className="sr"> percentile</span></p>
-      <div className="sl-parts"><Parts p={p} i={l.i} /></div>
-    </li>
-  );
-}
 
 function Chances({ p, board, many, onSelect }: { p: Ranked; board: Board; many: string; onSelect: (key: string) => void }) {
   const o = p.o!;
@@ -64,9 +50,9 @@ function Chances({ p, board, many, onSelect }: { p: Ranked; board: Board; many: 
   const list = Array.isArray(got) ? got : null;
   const Shown = look === 'heat' ? ChanceMap : ShotMap;
   const lines = useMemo(() => CHANCES.map(outMeasure).filter((m) => Number.isFinite(m.get(p))).map((m) => {
-    const ticks = board.filter((r) => Number.isFinite(m.get(r))).map((r) => ({ key: r.key, name: r.name, sub: `${r.squad} · ${r.league}`, v: m.get(r) }));
+    const all = board.map(m.get).filter(Number.isFinite);
     const v = m.get(p);
-    return { m, v, ticks, place: 1 + ticks.filter((t) => t.v > v).length };
+    return { m, v, of: all.length, place: 1 + all.filter((x) => x > v).length };
   }), [board, p]);
   return (
     <section className="plate pad reveal pf-chances" aria-labelledby="pf-chances">
@@ -85,12 +71,12 @@ function Chances({ p, board, many, onSelect }: { p: Ranked; board: Board; many: 
           <div>
             <h4 className="kicker">Against other {many}</h4>
             <ul className="numlines">
-              {lines.map(({ m, v, ticks, place }) => (
+              {lines.map(({ m, v, of, place }) => (
                 <li key={m.id}>
                   <span className="l">{m.label}</span>
                   <span className="v num">{m.f(v)}</span>
-                  <span className="pl num">{p.few ? '' : `${ord(place)} of ${ticks.length}`}</span>
-                  <Measure className="nl-strip">{(w) => <MiniStrip w={w} ticks={ticks} f={m.f} label={m.label} mark={v} markLabel={p.name} onSelect={(key) => key !== p.key && onSelect(key)} />}</Measure>
+                  <span className="pl num">{p.few ? '' : `${ord(place)} of ${of}`}</span>
+                  <Measure className="nl-strip">{(w) => <Strip w={w} board={board} get={m.get} f={m.f} label={m.label} p={p} onSelect={onSelect} />}</Measure>
                 </li>
               ))}
             </ul>
@@ -101,8 +87,8 @@ function Chances({ p, board, many, onSelect }: { p: Ranked; board: Board; many: 
   );
 }
 
-/** Opened from a card or a row (views/OutOverview.tsx), the page's heading starts from where they were on it. */
-function useCarried() {
+/** Opened from a card or a row (views/OutOverview.tsx), or from a card on somebody else's page, the heading starts from where they were on it. */
+function useCarried(key: string) {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -114,11 +100,11 @@ function useCarried() {
       if (!putDown('player', { card: find('.pf-who'), face: find('.pf-id .bust'), name: find('#pf-name'), score: find('.pf-id .big .num') }, { words: ['name', 'score'], surface: 'card' })) delete el.dataset.carried;
     });
     return () => cancelAnimationFrame(id);
-  }, []);
+  }, [key]);
   return ref;
 }
 
-export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare, onFinishing, onGoals, onProfile }: {
+export function OutFocus({ p, board, field, out, by, setBy, onSelect: open, onCompare, onFinishing, onGoals, onProfile }: {
   p: Ranked;
   /** Their own position in order of the score chosen; it leaves out whoever has none. */
   board: Board;
@@ -127,7 +113,17 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
   onSelect: (key: string) => void; onCompare: (key: string) => void; onFinishing: (key: string) => void; onGoals: (key: string) => void; onProfile: (pid: number) => void;
 }) {
   const narrow = useNarrow();
-  const carried = useCarried();
+  const carried = useCarried(p.key);
+  /** Somebody else on this page: their card, if it is up, becomes the heading of theirs. */
+  const onSelect = useCallback((key: string) => {
+    const card = cardOf(key);
+    if (card) pickUp('player', card);
+    hush(key);
+    open(key);
+  }, [open]);
+  // the cards speak of the overall score where the board is by Finishing: half a position has no Finishing score to be placed by
+  const cardBy = by === 'fin' ? 'all' : by;
+  const me = by === 'fin' ? field.find((r) => r.key === p.key) ?? null : p;
   const o = p.o!;
   const role = out.roles[o.role];
   const games = useGames(o.pid);
@@ -157,15 +153,14 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
       <h3 id="pf-six" className="ctitle">Against other <em>{role.many}</em></h3>
       {narrow ? <ScoreRows p={p} board={field} by={by} setBy={setBy} onSelect={onSelect} /> : (
         <>
-          <p className="cguide">5 is the position’s average, and the gold dot is {p.name}. Every tick is another of the {role.many}: point at one to name it, press it to open them. On the right is what each score is made of, how much each part counts, and the percentile on it.</p>
-          <ul className="scorelines">
-            {SKILLS.map((l) => <ScoreLine key={l.id} p={p} board={field} l={l} by={by} setBy={setBy} onSelect={onSelect} />)}
-          </ul>
+          <p className="cguide">5 is the position’s average, and the large dot is {p.name}. Point at any tick to follow that player through every score, or press it to open them; press a score’s name to spread its players out. On the right is what each score is made of, how much each part counts, and the percentile on it.</p>
+          <Against key={p.key} p={p} board={field} by={by} setBy={setBy} onSelect={onSelect} />
         </>
       )}
     </section>
   );
   return (
+    <PeekHere.Provider value>
     <article ref={carried} className="focus" aria-label={`${p.name}, player page`}>
       <div className={`pf-top${near ? '' : ' alone'}`}>
         <header className="plate pad pf-who reveal" style={step()}>
@@ -225,5 +220,7 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
 
       {narrow && around}
     </article>
+    <Peek out={out} board={field} few={null} by={cardBy} a={me} lead={p} />
+    </PeekHere.Provider>
   );
 }

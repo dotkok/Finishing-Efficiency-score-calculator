@@ -27,10 +27,12 @@ export interface Layer {
 
 const px = (v: number) => `${v.toFixed(2)}px`;
 
-export function LayerStack({ layers, label, wide = 100, deep = 44, tall = 78, gap = 6, line: least, words = 172, turn = { x: -26, y: -34 } }: {
+export function LayerStack({ layers, label, on, wide = 100, deep = 44, tall = 78, gap = 6, line: least, words = 172, turn = { x: -26, y: -34 } }: {
   layers: readonly Layer[];
   /** All of it in a sentence, for whoever cannot see it. */
   label: string;
+  /** The one being talked about: it slides out of the pile, and the others step back. */
+  on?: number;
   wide?: number; deep?: number; tall?: number; gap?: number;
   /** The least height a line of words needs, and the width of the words. */
   line?: number; words?: number;
@@ -50,13 +52,13 @@ export function LayerStack({ layers, label, wide = 100, deep = 44, tall = 78, ga
   const rows = spaced(ends.map((e) => e[1] + high / 2), line, line / 2, high - line / 2);
   const reach = right + 20;
   return (
-    <div className="sp-stack" role="img" aria-label={label} style={{ width: right + reach + 6 + words, height: high }}>
+    <div className={`sp-stack${on === undefined ? '' : ' picked'}`} role="img" aria-label={label} style={{ width: right + reach + 6 + words, height: high }}>
       <svg className="sp-stack-lines" width={right + reach} height={high} aria-hidden="true">
         {ends.map((e, i) => <path key={i} d={`M${px(right + e[0]).slice(0, -2)} ${(e[1] + high / 2).toFixed(1)} L${(right + right + 6).toFixed(1)} ${rows[i].toFixed(1)} H${(right + reach).toFixed(1)}`} />)}
       </svg>
       <div className="sp-solid" style={{ left: right, top: high / 2, transform: `rotateX(${turn.x}deg) rotateY(${turn.y}deg)` }} aria-hidden="true">
         {at.map((s, i) => (
-          <div key={i} className="sp-slab" style={{ '--shut': px(s.shut), '--open': px(s.open) } as CSSProperties}>
+          <div key={i} className={`sp-slab${on === i ? ' on' : ''}`} style={{ '--shut': px(s.shut), '--open': px(s.open) } as CSSProperties}>
             <i className="top" style={{ width: wide, height: deep, transform: `translate(-50%, -50%) rotateX(90deg) translateZ(${px(s.h / 2)})` }} />
             <i className="end" style={{ width: deep, height: s.h, transform: `translate(-50%, -50%) rotateY(90deg) translateZ(${px(wide / 2)})` }} />
             <i className={`front${layers[i].fill === null ? ' none' : ''}`} style={{ width: wide, height: s.h, transform: `translate(-50%, -50%) translateZ(${px(deep / 2)})` }}>
@@ -68,7 +70,7 @@ export function LayerStack({ layers, label, wide = 100, deep = 44, tall = 78, ga
       </div>
       <ul className="sp-stack-words" style={{ left: right + reach + 6, width: words }} aria-hidden="true">
         {layers.map((l, i) => (
-          <li key={l.name} style={{ top: rows[i] }}>
+          <li key={l.name} className={on === i ? 'on' : undefined} style={{ top: rows[i] }}>
             <span>{l.name}</span><b>{Math.round((100 * l.weight) / total)}%</b>{l.note !== undefined && <em>{l.note}</em>}{l.also !== undefined && <em className="also">{l.also}</em>}{l.sub && <small>{l.sub}</small>}
           </li>
         ))}

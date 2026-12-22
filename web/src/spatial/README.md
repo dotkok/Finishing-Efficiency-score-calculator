@@ -32,7 +32,7 @@ under all of it. It knows nothing about football, and needs no library.
 | `core/solid.ts` | Where the corner of a turned box lands, for flat words beside it |
 | `components/DepthCard.tsx` | A layered card, floating square to the page |
 | `components/Popup.tsx` | The card that comes, travels and goes. Set `spot`. `tilts` stands it at a slight angle; only the goal card does |
-| `components/LayerStack.tsx` | Slabs: thickness is weight, fill is amount, `mark` a second amount |
+| `components/LayerStack.tsx` | Slabs: thickness is weight, fill is amount, `mark` a second amount, and `on` slides one out of the pile |
 | `components/Glide.tsx` | A list that changes order, for React: `core/flip.ts` run for you |
 | `components/useFollow.ts` | Numbers that chase the page's state, drawn without React |
 

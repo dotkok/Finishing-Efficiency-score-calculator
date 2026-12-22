@@ -47,6 +47,9 @@
 .pf-id h2, .focus .panel-title h2 { --name-size: var(--text-2xl); margin-top: 4px; line-height: 1.05; }
 .focus .pf-id .bust, .focus .panel-title .bust { width: 116px; height: 116px; }
 .pf-id .bust-i { font-size: 2.2rem; }
+/* their cut-out stands in front of its ring, as it does on their card (preview.css) */
+.pf-id .bust.in { overflow: visible; }
+.pf-id .bust.in img { inset: auto auto 0 -11%; width: 122%; height: 122%; max-width: none; clip-path: inset(0 9% 0 9% round 0 0 48% 48%); }
 .pf-id .big .num, .focus .panel-title .big .num { font-size: var(--text-3xl); }
 .pf-id .big .kicker { margin-top: 4px; white-space: nowrap; }
 .pf-who .rankline { margin-top: 14px; font-size: var(--text-sm); color: var(--ink); }
@@ -61,6 +64,27 @@
 }
 .scorelines > li.on { background: var(--gold-soft); --ink-faint: var(--ink-soft); }
 .sl-name h4 { font-family: var(--font-display); font-size: var(--text-base); font-weight: 500; line-height: 1.2; }
+.sl-name { justify-self: start; }
+.sl-name h4 button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sl-name h4 button:hover, .scorelines > li.sl-open .sl-name h4 button { color: var(--gold); }
+/* one is spread out: the others wait, and come back to be read when pointed at */
+.scorelines > li { transition: opacity 0.18s var(--ease-ink); }
+.scorelines > li.sl-waits:not(:hover, :focus-within) { opacity: 0.5; }
+.sl-near { position: relative; z-index: 3; width: fit-content; max-width: 100%; background: var(--paper-2); margin-top: 6px; color: var(--ink-soft); font-size: var(--text-floor); line-height: 17px; }
+.sl-near p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* the two players drawn down through the rows, over them and out of the pointer's way */
+.sl-box { position: relative; }
+.sl-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+:is(.pbars.parts, .facts-list).carded :is(.l, .lead) button { max-width: 100%; text-decoration: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.pbars.parts.carded > li:hover .l { color: var(--ink); }
+.facts-list.carded .lead button:hover, .facts-list.carded > li:hover .lead button { color: var(--gold); }
+/* on a phone they are there to be tapped: room for a finger, and nothing between them */
+@media (max-width: 899px) {
+  .pbars.parts.carded { gap: 0; }
+  :is(.pbars.parts, .facts-list).carded :is(.l, .lead) button { min-height: 44px; text-decoration: underline dotted color-mix(in srgb, var(--ink) 40%, transparent); text-underline-offset: 4px; }
+}
+.pbars.parts.carded > li:hover .track span { background: var(--gold); }
+[data-quality] .scorelines > li { transition: none; }
 .sl-by { color: var(--ink-faint); font-size: var(--text-floor); text-align: left; }
 .sl-v { font-family: var(--font-display); font-size: var(--text-xl); line-height: 1; color: var(--gold); text-align: right; }
 .scorelines > li.on .sl-v { color: var(--ink); }

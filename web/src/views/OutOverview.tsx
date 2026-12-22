@@ -27,6 +27,7 @@ import { SpotContext } from '../charts/link.ts';
 import { NEED } from '../find.ts';
 import { FewBoard } from '../ui/FewBoard.tsx';
 import { OutBoard } from '../ui/OutBoard.tsx';
+import { cardOf } from '../ui/preview/view.ts';
 import { hush, peek } from '../ui/preview/peek.ts';
 import { Peek } from '../ui/preview/Peek.tsx';
 import { Shelf } from '../ui/preview/Shelf.tsx';
@@ -46,8 +47,8 @@ const ends = (r: Ranked) => {
 /** The card, the row, or whatever else is showing a player, and the parts of it that travel. */
 function partsOf(key: string) {
   const k = CSS.escape(key);
-  const card = document.querySelector<HTMLElement>(`.shelf [data-who="${k}"]`) ?? document.querySelector<HTMLElement>(`.sp-pop [data-who="${k}"]`);
-  if (card) return { card, face: card.querySelector('.bust'), name: card.querySelector('.pc-name'), score: card.querySelector('.pc-score b') };
+  const card = cardOf(key);
+  if (card) return card;
   const row = [...document.querySelectorAll<HTMLElement>(`.ov-board [data-k="${k}"]`)].find((el) => el.offsetParent);
   return row ? { card: row, name: row.querySelector('.name') } : null;
 }

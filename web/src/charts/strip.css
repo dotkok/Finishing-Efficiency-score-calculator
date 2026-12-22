@@ -1,0 +1,19 @@
+/* Everyone on one line, with cards (Strip.tsx). It looks as the plain strip does (.ministrip in styles.css). */
+.strip-line { position: relative; }
+.strip-line svg { display: block; overflow: visible; touch-action: pan-y; cursor: pointer; }
+.strip-line svg:focus { outline: none; }
+.strip-line svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
+.strip-line .base { stroke: var(--line); }
+.strip-line .crowd path { fill: none; stroke: var(--ink); }
+.strip-line .crowd .ticks { stroke-width: 1; opacity: 0.34; }
+.strip-line .crowd .dots { stroke-linecap: round; opacity: 0.42; }
+.strip-line .crowd path { transition: opacity 0.15s var(--ease-ink); }
+.strip-line.asked .crowd .ticks { opacity: 0.22; }
+.strip-line.asked .crowd .dots { opacity: 0.26; }
+.strip-line .med { stroke: var(--ink); stroke-width: 1.5; opacity: 0.85; }
+.strip-line.open .med { stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.7; }
+.strip-line .hot { fill: none; stroke: var(--ink); stroke-width: 2; }
+.strip-line .near { fill: none; stroke: var(--ink); stroke-width: 1.25; }
+.strip-line .tip { z-index: 5; min-width: 150px; }
+[data-quality] .strip-line .crowd path { transition: none; }
+@media (prefers-reduced-motion: reduce) { .strip-line .crowd path { transition: none; } }
