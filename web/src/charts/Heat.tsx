@@ -14,7 +14,8 @@
  * - Full motion: the points arrive in the order they happened, then the lines
  *   drift. Lighter and Still: the finished picture, unmoving; the lens works.
  *   Nothing runs while the map is off the screen.
- * - The rise under the lens bends the lines only. The glow is the numbers.
+ * - The rise under the lens bends the lines only. The glow is the numbers,
+ *   lit very faintly from the top left so that a hill looks like one.
  * - Colours come from the theme's accent, read from the page: whichever of
  *   its pair stands out more from the paper gives the hue of one strip of
  *   colour that climbs evenly from faint to hottest (ramp.ts), so hotter is
@@ -124,6 +125,9 @@ void main() {
   // the colour is looked up, not mixed: the strip climbs evenly from faint to hottest
   vec3 warm = texture(uRamp, vec2(clamp(v, 0.002, 0.998), 0.5)).rgb;
   vec3 c = mix(warm, mix(warm, uLine, 0.35), line);
+  // the hills are lit from the top left, by six parts in a hundred at the most: their shape shows, and a colour still means its number
+  vec2 slope = vec2(dFdx(v), dFdy(v)) * uBox.z * uReach;
+  c *= 1.0 + 0.06 * there * clamp(dot(slope, vec2(0.7, -0.7)) * 1.6, -1.0, 1.0);
   float a = 1.0 - (1.0 - glow) * (1.0 - line);
   // one line firmer than the rest, still: half of everything lies inside it
   if (uHalf > 0.0) {
