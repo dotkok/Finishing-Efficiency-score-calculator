@@ -8,6 +8,7 @@ import { createContext, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { Ranked } from '../../model.ts';
 import type { LensId } from '../../out.ts';
+import { pointed } from '../../spatial/core/hold.ts';
 import { intent } from '../../spatial/core/intent.ts';
 
 export type Peek = {
@@ -51,7 +52,7 @@ if (typeof window !== 'undefined') {
   const at = (e: PointerEvent) => { pen = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; };
   for (const t of ['pointermove', 'pointerdown'] as const) window.addEventListener(t, at, { passive: true, capture: true });
 }
-export const byTouch = () => pen.touch;
+export const byTouch = () => pen.touch && !pointed();
 /** A player's mark on a chart: asked again as the pointer moves over it, so a card shut by scrolling comes back. */
 export function askMark(p: Extract<Peek, { kind: 'player' }>) {
   if (p.keyed) {

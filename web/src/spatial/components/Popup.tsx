@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { calm } from '../core/calm.ts';
+import { answer, pointed } from '../core/hold.ts';
 import { css, EASE, MS, play } from '../core/motion.ts';
 import type { Box, Side } from '../core/place.ts';
 import { place } from '../core/place.ts';
@@ -62,9 +63,12 @@ export function Popup({ spot, id, view, tilts, children, boxRef }: {
     }
     leaving.current?.cancel();
     leaving.current = null;
+    answer();
     const size = { w: el.offsetWidth, h: el.offsetHeight };
     const was = to.current ? edge.current : null;
-    const all = spot.sides ?? ['above', 'below', 'right', 'left'];
+    const asked = spot.sides ?? ['above', 'below', 'right', 'left'];
+    // the hand is under the finger, and covers whatever is there
+    const all: readonly Side[] = pointed() ? ['above', ...asked.filter((s) => s !== 'above')] : asked;
     const sides = was && all.includes(was.side) ? [was.side, ...all.filter((s) => s !== was.side)] : all;
     const p = place({ ...spot, sides, size, view: view?.() ?? { x: 0, y: 0, w: document.documentElement.clientWidth, h: window.innerHeight } });
     tied.current = spot.tip ? { tip: spot.tip, side: p.side, ...size } : null;
@@ -103,7 +107,7 @@ export function Popup({ spot, id, view, tilts, children, boxRef }: {
   return createPortal(
     <>
       <i ref={tie} className="sp-tether" aria-hidden="true" />
-      <div ref={(el) => { box.current = el; boxRef?.(el); }} id={id} role="tooltip" className="sp-pop" data-tilts={tilts ? '' : undefined}>{last.current.children}</div>
+      <div ref={(el) => { box.current = el; boxRef?.(el); }} id={id} role="tooltip" className="sp-pop" translate="no" data-tilts={tilts ? '' : undefined}>{last.current.children}</div>
     </>, document.body);
 }
 

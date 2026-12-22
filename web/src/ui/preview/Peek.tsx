@@ -72,13 +72,9 @@ export function Peek({ out, board, few, by, a, lead, b, plain, move }: {
     // the pointer has moved on when the page scrolls under it; a key brings its row into view, and the card goes along
     const scrolled = () => (peek.open()?.keyed ? setMoved((n) => n + 1) : shut());
     window.addEventListener('scroll', scrolled, { passive: true, capture: true });
-    // a finger put down anywhere else has moved on too
-    const tapped = (e: PointerEvent) => { if (e.pointerType === 'touch' && !(e.target as Element).closest?.('.carded')) shut(); };
-    window.addEventListener('pointerdown', tapped, { passive: true });
     window.addEventListener('resize', shut);
     return () => {
       window.removeEventListener('scroll', scrolled, { capture: true });
-      window.removeEventListener('pointerdown', tapped);
       window.removeEventListener('resize', shut);
       peek.cancel();
     };

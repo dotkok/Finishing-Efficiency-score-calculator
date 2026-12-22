@@ -1,29 +1,29 @@
 /**
  * Two players' form on one pair of axes: the average of their last five
  * matches, as the season went. Pointing anywhere reads the nearest match day
- * for both at once; pressing holds it there.
+ * for both at once; pressing holds it there. A finger slides along the lines.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { area, curveMonotoneX, line, scaleLinear, scaleUtc } from 'd3';
 import type { Game, LensId } from '../out.ts';
 import { dateOf, dayOf, lensOf } from '../out.ts';
 import { useFollow } from '../spatial/components/useFollow.ts';
 import { Tip } from './kit.tsx';
+import type { Piece } from './along.ts';
+import { heightOn, piecesOf } from './along.ts';
 
 interface Pt { t: number; v: number; g: Game }
 const run = (gs: Game[], by: LensId): Pt[] => gs.map((g, i) => {
   const last = gs.slice(Math.max(0, i - 4), i + 1);
   return { t: dateOf(g), v: last.reduce((s, q) => s + q.s[by], 0) / last.length, g };
 });
-/** Where a drawn line is at `px` across: the curve itself is asked, so a dot between two matches sits on it. */
+/** The pieces of a drawn line, read once from what it is drawn with. */
+const pieces = new WeakMap<SVGPathElement, { d: string; at: Piece[] }>();
 function heightAt(path: SVGPathElement, px: number) {
-  let [lo, hi] = [0, path.getTotalLength()];
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    if (path.getPointAtLength(mid).x < px) lo = mid;
-    else hi = mid;
-  }
-  return path.getPointAtLength(lo).y;
+  const d = path.getAttribute('d') ?? '';
+  let had = pieces.get(path);
+  if (had?.d !== d) pieces.set(path, had = { d, at: piecesOf(d) });
+  return heightOn(had.at, px);
 }
 
 export function FormRace({ w, a, b, names, by, lit = null, onDay }: {
@@ -49,16 +49,19 @@ export function FormRace({ w, a, b, names, by, lit = null, onDay }: {
   const own = cur !== null && cur < days.length ? days[cur] : null;
   const away = lit !== null && days.includes(lit);
   const t = away ? lit : own;
+  // on a phone what it says stands under the lines, where it covers nothing, and starts with the latest match
+  const slim = w <= 560;
+  const read = t ?? (slim && drawn ? days[days.length - 1] : null);
   const tell = useRef(onDay);
   tell.current = onDay;
   useEffect(() => tell.current?.(own), [own]);
   /** Each one's average on the day: their own match's, or the line's between two; nothing before their first or after their last. */
   const on = S.map((s, k) => {
-    if (t === null || !s.length || t < s[0].t || t > s[s.length - 1].t) return null;
-    const hit = s.find((p) => p.t === t);
+    if (read === null || !s.length || read < s[0].t || read > s[s.length - 1].t) return null;
+    const hit = s.find((p) => p.t === read);
     if (hit) return { v: hit.v, g: hit.g };
     const el = lines[k].current;
-    return el ? { v: y.invert(heightAt(el, x(t))), g: null } : null;
+    return el ? { v: y.invert(heightAt(el, x(read))), g: null } : null;
   });
   useFollow(t === null ? null : [x(t), y(on[0]?.v ?? on[1]?.v ?? 5), y(on[1]?.v ?? on[0]?.v ?? 5)], ([px, ...py]) => {
     guide.current?.setAttribute('transform', `translate(${px.toFixed(2)} 0)`);
@@ -88,6 +91,30 @@ export function FormRace({ w, a, b, names, by, lit = null, onDay }: {
   const [p, q] = on;
   const gap = p && q ? p.v - q.v : NaN;
   const about = p && q && (!p.g || !q.g);
+  const when = p?.g ?? q?.g;
+  // each day's words are new ones, so none can be left over from the day before
+  const says = read !== null && when && (
+    <Fragment key={read}>
+      <p className="tip-name">{t === null ? 'Latest, ' : ''}{dayOf(when)}</p>
+      {on.map((r, k) => (
+        <p key={k} className="tip-row"><i className={k ? 'k-b' : 'k-a'} /><span>{names[k]}</span>
+          <b className="num">{r ? `${r.g ? '' : 'about '}${r.v.toFixed(1)}` : read! < (S[k][0]?.t ?? Infinity) ? 'not yet' : 'no more'}</b></p>
+      ))}
+      {Number.isFinite(gap) && <p className="tip-sub">{Math.abs(gap) < 0.05 ? 'Level' : `${names[gap > 0 ? 0 : 1]} ahead by ${about ? 'about ' : ''}${Math.abs(gap).toFixed(1)}`}</p>}
+      {on.map((r, k) => {
+        const g = r?.g;
+        if (!g) return null;
+        const did = [g.g ? `${g.g} ${g.g === 1 ? 'goal' : 'goals'}` : '', g.a ? `${g.a} ${g.a === 1 ? 'assist' : 'assists'}` : ''].filter(Boolean).join(', ');
+        return (
+          <div key={k} className="tip-game">
+            <p><i className={k ? 'k-b' : 'k-a'} />{g.home ? 'Home to' : 'Away at'} {g.opp}, {g.mins} minutes</p>
+            <p className="tip-nums num">{lensOf(by).name} {g.s[by].toFixed(1)}{did && ` · ${did}`}</p>
+          </div>
+        );
+      })}
+      {held && !slim && <p className="tip-sub">Held, here and on the pitch. Press again to let go</p>}
+    </Fragment>
+  );
   const id = `race-${by}`;
   return (
     <figure className={`fchart race form${held ? ' held' : ''}`}>
@@ -119,28 +146,8 @@ export function FormRace({ w, a, b, names, by, lit = null, onDay }: {
         {ends.map((r, k) => r && <text key={k} className={`endlabel ${k ? 'b' : 'a'}`} x={x(r.t) + 9} y={y(r.v) + 4 + (Math.abs(apart) < 16 ? ((k ? -1 : 1) * Math.sign(apart || 1) * (16 - Math.abs(apart))) / 2 : 0)}>{r.v.toFixed(1)}{w > 560 ? ` ${names[k].split(' ').slice(-1)[0]}` : ''}</text>)}
         {t !== null && [1, 0].map((k) => <circle key={k} ref={dots[k]} className={`dot ${k ? 'b' : 'a'}${on[k]?.g ? '' : ' between'}`} r={on[k] ? 6 : 0} aria-hidden="true" />)}
       </svg>
-      {t !== null && !away && (
-        <Tip x={x(t)} y={m.t + 62} w={w}>
-          <p className="tip-name">{dayOf((p?.g ?? q?.g)!)}</p>
-          {on.map((r, k) => (
-            <p key={k} className="tip-row"><i className={k ? 'k-b' : 'k-a'} /><span>{names[k]}</span>
-              <b className="num">{r ? `${r.g ? '' : 'about '}${r.v.toFixed(1)}` : t < (S[k][0]?.t ?? Infinity) ? 'not yet' : 'no more'}</b></p>
-          ))}
-          {Number.isFinite(gap) && <p className="tip-sub">{Math.abs(gap) < 0.05 ? 'Level' : `${names[gap > 0 ? 0 : 1]} ahead by ${about ? 'about ' : ''}${Math.abs(gap).toFixed(1)}`}</p>}
-          {on.map((r, k) => {
-            const g = r?.g;
-            if (!g) return null;
-            const did = [g.g ? `${g.g} ${g.g === 1 ? 'goal' : 'goals'}` : '', g.a ? `${g.a} ${g.a === 1 ? 'assist' : 'assists'}` : ''].filter(Boolean).join(', ');
-            return (
-              <div key={k} className="tip-game">
-                <p><i className={k ? 'k-b' : 'k-a'} />{g.home ? 'Home to' : 'Away at'} {g.opp}, {g.mins} minutes</p>
-                <p className="tip-nums num">{lensOf(by).name} {g.s[by].toFixed(1)}{did && ` · ${did}`}</p>
-              </div>
-            );
-          })}
-          {held && <p className="tip-sub">Held, here and on the pitch. Press again to let go</p>}
-        </Tip>
-      )}
+      {t !== null && !away && !slim && <Tip x={x(t)} y={m.t + 62} w={w}>{says}</Tip>}
+      {slim && <div className="race-read" role="status" translate="no">{says}</div>}
       <figcaption className="chart-key"><span><i className="k-run a" />{names[0]}</span><span><i className="k-run b" />{names[1]}</span><span className="muted">5 is an ordinary match · shaded for whoever is ahead</span></figcaption>
     </figure>
   );

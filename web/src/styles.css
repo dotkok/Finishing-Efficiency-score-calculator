@@ -68,6 +68,12 @@ button, input, select { font: inherit; color: inherit; }
   opacity: var(--grain-opacity); pointer-events: none; z-index: 90;
 }
 .dark .grain::before { mix-blend-mode: overlay; }
+/* On a phone the sheet of grain is the screen's own size and not four times it. Over black it hardly
+   shows, and blending it with the whole page is work for every frame, so there it is left out. */
+@media (max-width: 767px), (pointer: coarse) {
+  .grain::before { inset: 0; width: 100%; height: 100%; }
+  .dark .grain::before { display: none; }
+}
 
 /* ── Controls ────────────────────────────────────────────────────────── */
 .pill, .chip {
@@ -370,6 +376,8 @@ header.top {
   position: fixed; inset: 0; z-index: 100; background: color-mix(in srgb, var(--paper) 60%, transparent);
   backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: fes-fade 0.2s ease both;
 }
+/* the sheet covers a phone from edge to edge: nobody sees the blur, and it is redone for every frame */
+@media (max-width: 480px) { .sheet-scrim { backdrop-filter: none; -webkit-backdrop-filter: none; } }
 .sheet {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100%); overflow-y: auto;
   background: var(--paper-2); border-left: 1px solid var(--line); animation: fes-slide 0.4s var(--ease-ink) both;
@@ -859,6 +867,8 @@ figure svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; 
 @keyframes fes-grow { from { transform: scaleX(0); } to { transform: none; } }
 @keyframes fes-bloom { from { transform: scale(0.2); opacity: 0; } to { transform: none; opacity: 1; } }
 .reveal { animation: fes-rise 0.5s var(--ease-ink) both; animation-delay: calc(var(--i, 0) * 70ms); }
+/* a phone shows one or two of them at a time: no queue to wait in */
+@media (max-width: 767px), (pointer: coarse) { .reveal { animation-duration: 0.24s; animation-delay: 0s; } }
 [data-quality] .reveal, [data-quality] .ladder li, [data-quality] .duel-bars li, [data-quality] .pbars .track span,
 [data-quality] .duel-bars .track span, [data-quality] .shotmap .shots circle, [data-quality] .sheet,
 [data-quality] .sheet-scrim, [data-quality] .scat .pts circle, [data-quality] .swarm .pts circle,
@@ -888,7 +898,10 @@ figure svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; 
   .ladder button { min-height: 44px; }
   .lg-col li button { min-height: 52px; }
   .foot-links a, .foot-links .link { min-height: 44px; }
-  .strip dd .link { min-height: 44px; display: inline-flex; align-items: center; }
+  /* a finger's worth of height that takes no room, on one line or two */
+  .strip dd .link { padding-block: 12px; margin-block: -12px; display: inline-block; }
+  /* a held finger points (spatial/core/hold.ts): it does not pick out text, or bring up the menu for a link */
+  .main :is(button, a, svg, [data-mark]), .lx-team, .sp-pop { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 }
 
 /* ── Narrower screens ────────────────────────────────────────────────── */
@@ -934,7 +947,11 @@ figure svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; 
   .strip > div:nth-child(odd) { padding-left: 0; border-left: 0; }
   .strip > div:nth-child(n+3) { border-top: 1px solid var(--line); }
   .strip .src { grid-column: 1 / -1; }
-  .app { padding-bottom: 64px; }
+  /* an odd one out has the row to itself */
+  .strip > div:nth-child(odd):not(.src):is(:last-child, :nth-last-child(2):has(+ .src)) { grid-column: 1 / -1; }
+  /* nothing may make the page wider than the phone */
+  .app { padding-bottom: 64px; overflow-x: clip; }
+  .lb-list .who :is(.name, .club) { white-space: normal; line-height: 1.35; }
   .tabbar {
     display: flex; position: fixed; inset: auto 0 0 0; z-index: 60; height: 60px; padding-bottom: env(safe-area-inset-bottom);
     background: var(--paper); border-top: 1px solid var(--line);

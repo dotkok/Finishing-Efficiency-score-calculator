@@ -8,6 +8,9 @@ import './outfield.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+import { pointByHolding } from './spatial/core/hold.ts';
+
+pointByHolding();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

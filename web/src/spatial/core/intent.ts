@@ -4,6 +4,8 @@
  * goes along: while one is open the next takes its place at once.
  * What lights up under the pointer should not wait for any of this.
  */
+import { holding } from './hold.ts';
+
 export interface IntentOptions {
   /** How long to rest before the first card (ms). */
   rest?: number;
@@ -61,6 +63,8 @@ export function intent<T>(same: (a: T, b: T) => boolean, show: (t: T | null) => 
       const at = clock.now();
       const fast = !!from && at > from.t && Math.hypot(x - from.x, y - from.y) / (at - from.t) > speed;
       from = { x, y, t: at };
+      // a held finger has done its waiting
+      if (holding() && !(shown && same(shown, t))) return put(t);
       if (shown && same(shown, t)) {
         drop();
         keep();

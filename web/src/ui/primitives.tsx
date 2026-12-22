@@ -50,8 +50,20 @@ export function Segmented<T extends string>({ label, value, options, onChange, d
   onChange: (v: T) => void;
   disabled?: boolean;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  // on a phone the row can be longer than the screen: the one chosen is never left half off it
+  useEffect(() => {
+    const seg = row.current;
+    if (!seg || window.innerWidth > 767) return;
+    const box = [seg, seg.parentElement!].find((e) => e.scrollWidth > e.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(e).overflowX));
+    const on = seg.querySelector('[aria-checked="true"]')?.getBoundingClientRect();
+    if (!box || !on) return;
+    const b = box.getBoundingClientRect();
+    const by = on.left < b.left + 6 ? on.left - b.left - 24 : on.right > b.right - 6 ? on.right - b.right + 24 : 0;
+    if (by) box.scrollLeft += by;
+  }, [value]);
   return (
-    <div className="seg" role="radiogroup" aria-label={label}>
+    <div className="seg" role="radiogroup" aria-label={label} ref={row}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} title={o.title}
           disabled={disabled || o.disabled} onClick={() => onChange(o.value)}>

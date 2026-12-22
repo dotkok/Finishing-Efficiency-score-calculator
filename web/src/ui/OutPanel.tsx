@@ -18,7 +18,7 @@ import { Measure, median } from '../charts/kit.tsx';
 import { MatchHeat, MatchSpots, SeasonSpot } from '../charts/field.tsx';
 import type { Look } from '../charts/Heat.tsx';
 import { LookSwitch, useLook } from '../charts/Heat.tsx';
-import { SeatSwitch } from '../charts/stand/seat.tsx';
+import { HeatSeatSwitch } from '../charts/stand/seat.tsx';
 import { GameTip, MATCH_LENSES, useGames } from '../charts/matches.tsx';
 import { easeHot, setHot, useHot } from '../charts/link.ts';
 import { Strip } from '../charts/Strip.tsx';
@@ -266,7 +266,7 @@ export function OutPanel({ p, board, out, by, setBy, onSelect, onClose, onCompar
       <section className="reveal" style={step()} aria-labelledby="op-where">
         <div className="look-head">
           <h3 id="op-where" className="kicker">Where they play</h3>
-          {placedIn(games) > 1 && <div className="ctools">{look === 'heat' && <SeatSwitch />}<LookSwitch look={look} set={setLook} label="Draw where they play as" /></div>}
+          {placedIn(games) > 1 && <div className="ctools">{look === 'heat' && <HeatSeatSwitch />}<LookSwitch look={look} set={setLook} label="Draw where they play as" /></div>}
         </div>
         <Where p={p} games={games} look={look} by={matchBy(by)} hot={hot} setHot={setHot} />
       </section>
