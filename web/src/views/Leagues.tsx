@@ -15,12 +15,13 @@ import { loadZones } from '../data.ts';
 import type { PlayerRow } from '../engine/fes.ts';
 import type { Ranked, SeasonId, ZoneDoc } from '../model.ts';
 import { leaguesOf, theLeague, unitOf } from '../model.ts';
-import type { Few, LensId, OutData } from '../out.ts';
-import { ALL, lensOf, loadFew, outMeasure, SKILLS } from '../out.ts';
+import type { Few, LensId, Meeting, OutData } from '../out.ts';
+import { ALL, lensOf, loadFew, loadMeetings, outMeasure, SKILLS } from '../out.ts';
 import { fmt, Segmented } from '../ui/primitives.tsx';
 import { ChartPlate, median } from '../charts/kit.tsx';
 import type { Measure as Chart } from '../charts/measures.ts';
 import type { GoalFigures, StyleMeasure } from './leagues/figures.ts';
+import { endsOf, strengthsOf } from './leagues/ends.ts';
 import { at, clubCounts, clubsOf, enoughFor, evenShare, goalFigures, handsOf, knownFor, movedClub, spreadOf, standing, strengths, styleOf, theBest } from './leagues/figures.ts';
 import { Best } from './leagues/Best.tsx';
 import { ClubPage, ClubShort } from './leagues/ClubPage.tsx';
@@ -118,7 +119,15 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   const best = useMemo(() => theBest(board, nBest), [board, nBest]);
   const even = useMemo(() => evenShare(best.length, counts), [best, counts]);
   const clubs = useMemo(() => clubsOf(board, new Set(best.map((r) => r.key)), enoughFor(everyone)), [board, best, everyone]);
-  const strong = useMemo(() => (out ? strengths(out.rows) : null), [out]);
+  // both sides of every match, where this copy of the season has them; until they are here (and in an older copy) a club's strength is told from its players
+  const [met, setMet] = useState<Meeting[] | null>(null);
+  useEffect(() => { let on = true; if (out) loadMeetings().then((m) => on && startTransition(() => setMet(m)), () => undefined); return () => { on = false; }; }, [out]);
+  const ends = useMemo(() => {
+    if (!out || !met) return null;
+    const lgOf = new Map(out.rows.filter((o) => !movedClub(o.squad)).map((o) => [o.squad, o.league]));
+    return endsOf(met, (c) => lgOf.get(c));
+  }, [out, met]);
+  const strong = useMemo(() => (ends ? strengthsOf(ends) : out ? strengths(out.rows) : null), [out, ends]);
   const style = useMemo(() => (scored && clubs.filter((c) => !c.thin).length >= leagues.length * 5 ? styleOf(clubs, rows === 'scores' ? SCORES : NUMBERS[by], leagues) : []), [scored, clubs, rows, by, leagues]);
   const [zones, setZones] = useState<{ season: SeasonId; doc: ZoneDoc | null } | null>(null);
   useEffect(() => {
@@ -196,7 +205,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
       <div className="leagues lx">
         {tabs}
         {out && strong
-          ? <ClubPage key={`${lg}|${club}`} out={out} name={club} league={lg} names={names} by={by} strong={strong} counts={counts} numbers={NUMBERS[by]} scores={SCORES} all={ALIKE} go={go} />
+          ? <ClubPage key={`${lg}|${club}`} out={out} name={club} league={lg} names={names} by={by} strong={strong} ends={ends} counts={counts} numbers={NUMBERS[by]} scores={SCORES} all={ALIKE} go={go} />
           : <ClubShort name={club} league={lg} names={names} clubs={mine} pool={pool} nBest={best.length} population={population} unit={unit} go={go}
             lines={columns(mine, null, false, best.length).filter((c) => c.id !== 'best').map((c) => ({ id: c.id, label: c.id === 'all' ? 'Finishing' : c.id === 'gmx' ? 'Goals − xG' : c.id === 'conv' ? 'Conversion' : c.id === 'xg' ? 'Expected goals' : c.head, get: c.get, f: c.f }))} />}
       </div>

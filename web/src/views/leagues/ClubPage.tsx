@@ -5,36 +5,43 @@
  * pitch, how it plays and who plays like it, who it leans on, and its shots
  * and goals. A season with finishing alone gets the parts that can carry it.
  */
-import { startTransition, useEffect, useMemo, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { PlayerRow } from '../../engine/fes.ts';
 import type { Shot } from '../../data.ts';
 import type { Ranked } from '../../model.ts';
 import { keyOf, placeOf, theLeague } from '../../model.ts';
 import type { Few, Game, LensId, OutData, OutRow } from '../../out.ts';
-import { ALL, dateOf, lensOf, loadFew, loadGames, loadShots, rankOut } from '../../out.ts';
+import { ALL, dateOf, dayOf, lensOf, loadFew, loadGames, loadShots, rankOut } from '../../out.ts';
 import { ord, say, Segmented } from '../../ui/primitives.tsx';
 import { ChanceMap } from '../../ui/ChanceMap.tsx';
 import { byDate, ShotMap } from '../../ui/ShotMap.tsx';
 import { ChartPlate, Measure } from '../../charts/kit.tsx';
-import { useHotShot } from '../../charts/link.ts';
+import { setHot, useHot, useHotShot } from '../../charts/link.ts';
 import { MiniStrip } from '../../charts/MiniStrip.tsx';
 import { Cumulative } from '../../charts/ShotCharts.tsx';
+import { readTier } from '../../theme/quality.ts';
 import type { Match } from './club.ts';
 import { alikeTo, effectOf, inCommon, leanOf, matchesOf, UNSTEADY, vectorsOf } from './club.ts';
 import { ClubGoals } from './ClubGoals.tsx';
 import { signed2 } from './Even.tsx';
 import type { Club, Strength, StyleMeasure } from './figures.ts';
 import { at, byMinutes, clubsOf, enoughFor, evenShare, formOf, movedClub, placeIn, theBest } from './figures.ts';
+import { Corners, EndsTable, Mirror } from './BothEnds.tsx';
+import type { Ends } from './ends.ts';
+import { placeBy } from './ends.ts';
 import type { LeanRow } from './Leans.tsx';
 import { Leans } from './Leans.tsx';
 import { Matches } from './Matches.tsx';
-import { Team } from './Team.tsx';
+import type { Seat, Stood } from './Team.tsx';
+import { goldOf, Team } from './Team.tsx';
 
 const n1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—');
 const num = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? v : 0);
 /** Mid-sentence, but xA stays xA. */
 const low = (s: string) => (/^x[A-Z]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+/** "the most", "6th most", "2nd fewest". */
+const nth = (n: number, word: string) => (n === 1 ? `the ${word}` : `${ord(n)} ${word}`);
 const listed = (v: string[]) => (v.length > 1 ? `${v.slice(0, -1).join(', ')} and ${v[v.length - 1]}` : v[0] ?? '');
 
 export interface Ways { onOpen: (key: string) => void; openClub: (lg: string, club: string) => void; onClub: (c: string) => void; back: () => void }
@@ -61,18 +68,21 @@ function Head({ name, league, names, say: line, strip, go }: { name: string; lea
 }
 
 /** Its players, best first; the one pointed at here is the one lit on the pitch. */
-function Players({ rows, hot, setHot, onOpen }: { rows: readonly Ranked[]; hot?: string | null; setHot?: (k: string | null) => void; onOpen: (k: string) => void }) {
+function Players({ rows, onOpen }: { rows: readonly { key: string; name: string; note: string; v: string; top: boolean }[]; onOpen: (k: string) => void }) {
+  const hot = useHot();
   return (
     <ol className="lx-players">
       {rows.map((r) => (
-        <li key={r.key}><button type="button" onClick={() => onOpen(r.key)} className={`${r.rank <= 10 ? 'top10' : ''}${hot === r.key ? ' hot' : ''}`.trim() || undefined}
-          onPointerEnter={() => setHot?.(r.key)} onPointerLeave={() => setHot?.(null)} onFocus={() => setHot?.(r.key)} onBlur={() => setHot?.(null)}>
-          <span className="name">{r.name}</span><span className="num pl">#{placeOf(r)}</span><b className="num">{say(r)}</b>
+        <li key={r.key}><button type="button" onClick={() => onOpen(r.key)} className={`${r.top ? 'top10' : ''}${hot === r.key ? ' hot' : ''}`.trim() || undefined}
+          onPointerEnter={() => setHot(r.key)} onPointerLeave={() => setHot(null)} onFocus={() => setHot(r.key)} onBlur={() => setHot(null)}>
+          <span className="name">{r.name}</span><span className="num pl">{r.note}</span><b className="num">{r.v}</b>
         </button></li>
       ))}
     </ol>
   );
 }
+
+const ranked = (rows: readonly Ranked[]) => rows.map((r) => ({ key: r.key, name: r.name, note: `#${placeOf(r)}`, v: say(r), top: r.rank <= 10 }));
 
 /** Where the club stands on each measure among its league's: a tick a club. */
 export interface Line { id: string; label: string; get: (c: Club) => number; f: (v: number) => string; /** Why no place is given. */ unplaced?: string }
@@ -129,8 +139,10 @@ function LeanPlate({ had, club, league, onOpen }: { had: readonly Had[]; club: s
 
 // ── this season ─────────────────────────────────────────────────────────
 
-export function ClubPage({ out, name, league, names, by, strong, counts, numbers, scores, all: STYLE, go }: {
+export function ClubPage({ out, name, league, names, by, strong, ends, counts, numbers, scores, all: STYLE, go }: {
   out: OutData; name: string; league: string; names: string[]; by: LensId; strong: readonly Strength[]; counts: ReadonlyMap<string, number>;
+  /** Both sides of every club's matches; null in a copy of the season without them. */
+  ends: readonly Ends[] | null;
   /** The numbers on show, the seven scores, and the numbers clubs are matched on. */
   numbers: StyleMeasure[]; scores: StyleMeasure[]; all: StyleMeasure[]; go: Ways;
 }) {
@@ -141,7 +153,9 @@ export function ClubPage({ out, name, league, names, by, strong, counts, numbers
   const [who, setWho] = useState<'ten' | 'all'>('ten');
   const [rows, setRows] = useState<'numbers' | 'scores'>('numbers');
   const [look, setLook] = useState<'shots' | 'heat'>('shots');
-  const [hot, setHot] = useState<string | null>(null);
+  const [seat, setSeat] = useState<Seat>('stand');
+  /** The match the pitch shows; none is the whole season. */
+  const [day, setMatch] = useState<string | null>(null);
   const [games, setGames] = useState<Map<number, Game[]> | 'bad' | null>(null);
   const [few, setFew] = useState<Few | null>(null);
   useEffect(() => { let on = true; loadGames().then((g) => on && startTransition(() => setGames(g)), () => on && setGames('bad')); return () => { on = false; }; }, []);
@@ -202,6 +216,32 @@ export function ClubPage({ out, name, league, names, by, strong, counts, numbers
     .filter((x) => x.n && x.end === 0).slice(0, 3).map((x) => `${(STYLE.find((m) => m.id === x.l.id)?.ends ?? ['most', 'fewest'])[x.hi ? 0 : 1]} ${low(x.l.label)}`) : [];
   const ten = [...team].sort((a, b) => b.o!.c.min - a.o!.c.min).slice(0, 10);
   const mv = vectors.get(`${league}|${name}`);
+
+  const peers = useMemo(() => ends?.filter((e) => e.league === league) ?? [], [ends, league]);
+  const me = peers.find((e) => e.name === name) ?? null;
+  // where they stood: over the season, or in the one match chosen
+  const met = day ? matches?.find((m) => m.day === day) ?? null : null;
+  const stood = useMemo((): Stood[] => {
+    if (!met || !games || games === 'bad') return (who === 'ten' ? ten : team).map((r) => ({ key: r.key, pid: r.o!.pid, name: r.name, at: [r.o!.c.ax, r.o!.c.ay], mins: r.o!.c.min, gold: goldOf(r.pct), say: `${r.name}, ${placeOf(r)}, ${Math.round(r.o!.c.min)} minutes` }));
+    return team.flatMap((r) => {
+      const g = games.get(r.o!.pid)?.find((x) => x.day === met.day && x.opp === met.opp);
+      return g && g.x !== null && g.y !== null ? [{ key: r.key, pid: r.o!.pid, name: r.name, at: [g.x, g.y] as const, mins: g.mins, gold: goldOf(10 * (g.s[lens] ?? 0)), say: `${r.name}, scored ${(g.s[lens] ?? NaN).toFixed(1)} in ${g.mins} minutes` }] : [];
+    });
+  }, [met, games, who, team, lens]); // eslint-disable-line react-hooks/exhaustive-deps
+  const minutes = stood.reduce((t, s) => t + s.mins, 0);
+  const mean = minutes ? stood.reduce((t, s) => t + s.at[0] * s.mins, 0) / minutes : NaN;
+  const gameOf = (pid: number) => (met && games && games !== 'bad' ? games.get(pid)?.find((x) => x.day === met.day && x.opp === met.opp) ?? null : null);
+  const wereAt = useCallback((pid: number) => (games && games !== 'bad' ? (games.get(pid) ?? []).flatMap((g) => (g.x === null || g.y === null ? [] : [[g.x, g.y] as const])) : []), [games]);
+  const thatDay = met ? team.flatMap((r) => { const g = gameOf(r.o!.pid); return g ? [{ r, g }] : []; }).sort((a, b) => (b.g.s[lens] ?? 0) - (a.g.s[lens] ?? 0)) : [];
+  const toPitch = (d: string) => {
+    setMatch(d);
+    document.getElementById('lx-c-team')?.scrollIntoView({ block: 'start', behavior: readTier() === 'full' ? 'smooth' : 'auto' });
+  };
+  const step = (by: number) => {
+    const i = matches?.findIndex((m) => m.day === day) ?? -1;
+    const to = i < 0 ? (by < 0 ? matches!.length - 1 : 0) : i + by;
+    setMatch(matches![to]?.day ?? null);
+  };
   const both = (key: string) => {
     const c = inCommon(mv!, vectors.get(key)!);
     const say = (high: boolean) => c.filter((x) => x.high === high).map((x) => low(STYLE[x.i].label));
@@ -220,21 +260,71 @@ export function ClubPage({ out, name, league, names, by, strong, counts, numbers
         ]} />
       <div className="lx-stack">
         <ChartPlate id="lx-c-season" wide title={<>Match by <em>match</em></>} minH={420}
-          guide={`Its ${lens === 'all' ? 'match score' : `${what} score`} each time, beside what it usually gets against that opponent, there. 5 is an ordinary match.`}
+          guide={`Its ${lens === 'all' ? 'match score' : `${what} score`} each time, beside what it usually gets against that opponent, there. 5 is an ordinary match. Press one to see the team that day on the pitch below.`}
           tools={<Segmented label="Order" value={order} onChange={setOrder} options={[{ value: 'date', label: 'In order' }, { value: 'opponent', label: 'Strongest opponent first' }]} />}
           note={`The usual is worked out over every club in the five leagues: how much a stronger opponent takes off, and what being at home adds. An opponent’s strength is its chances for, less those against.${season ? ` The two explain ${Math.round(100 * season.r2)}% of clubs’ ups and downs, so most of a match is still its own.` : ''}`}>
           {(w) => (games === 'bad' ? <p className="hint">The matches could not be loaded. Reload the page to try again.</p> : !matches ? <p className="hint">Loading the matches…</p>
-            : matches.length < 2 ? <p className="hint">Too few matches on record yet.</p> : <Matches key={name} w={w} matches={matches} order={order} shots={taken?.list ?? null} of={strength.length} name={name} />)}
+            : matches.length < 2 ? <p className="hint">Too few matches on record yet.</p> : <Matches key={name} w={w} matches={matches} order={order} shots={taken?.list ?? null} of={strength.length} name={name} onDay={toPitch} />)}
         </ChartPlate>
 
+        {me && (
+          <ChartPlate id="lx-c-ends" wide title={<>At both <em>ends</em></>} minH={470}
+            guide="What its attack makes and what its defence gives away, apart. A dot is a club of its league: press one to open it. A bar is a match: press one to see the team that day."
+            note="Counted in expected goals, penalties included. Own goals are in the scores of the matches but not in the chances. What a shot is worth changes too much from match to match to place clubs by.">
+            {() => (
+              <>
+                <p className="lx-read">It makes <b className="num">{me.f.toFixed(2)}</b> expected goals a match, {nth(placeBy(peers, me, (e) => e.f), 'most')} in {theLeague(league)}, and gives up <b className="num">{me.a.toFixed(2)}</b>, {nth(placeBy(peers, me, (e) => e.a, true), 'fewest')}.</p>
+                <div className="lx-side even">
+                  <Measure>{(w) => <Corners w={w} all={peers} me={me} openClub={(c) => go.openClub(league, c)} />}</Measure>
+                  <div><Measure>{(w) => <Mirror key={name} w={w} me={me} onDay={(d) => matches?.some((m) => m.day === d) && toPitch(d)} />}</Measure><EndsTable all={peers} me={me} /></div>
+                </div>
+              </>
+            )}
+          </ChartPlate>
+        )}
+
         <ChartPlate id="lx-c-team" wide title={<>The team on a <em>pitch</em></>} minH={480}
-          guide={`Each player at their average place. The bigger, the more minutes; the more gold, the higher they stand by ${what} score in their position across the five leagues.`}
-          tools={<Segmented label="Players" value={who} onChange={setWho} options={[{ value: 'ten', label: 'Ten most used' }, { value: 'all', label: `All ${team.length} ranked` }]} />}
-          note="These are averages of a season, not a formation: the line-ups are not in this data. Players who would cover each other are moved a little apart. Goalkeepers are not scored here, so none is drawn.">
+          guide={met ? `Where each of them played that day. The bigger the coin, the more minutes; the more gold, the better their ${what === 'overall' ? 'match' : what} score.`
+            : `Each player at their average place. The bigger the coin, the more minutes; the more gold, the higher they stand by ${what} score in their position across the five leagues.`}
+          tools={(
+            <>
+              {matches && matches.length > 1 && (
+                <div className="lx-when" role="group" aria-label="Which match">
+                  <button type="button" className="step" aria-label="The match before" disabled={matches[0].day === day} onClick={() => step(-1)}>‹</button>
+                  <select className="input" aria-label="Season or match" value={day ?? ''} onChange={(e) => setMatch(e.target.value || null)}>
+                    <option value="">The season so far</option>
+                    {[...matches].reverse().map((m) => <option key={m.day} value={m.day}>{dayOf({ day: m.day } as Game)}, {m.home ? 'home to' : 'away to'} {m.opp}</option>)}
+                  </select>
+                  <button type="button" className="step" aria-label="The match after" disabled={!day} onClick={() => step(1)}>›</button>
+                </div>
+              )}
+              {!met && <Segmented label="Players" value={who} onChange={setWho} options={[{ value: 'ten', label: 'Ten most used' }, { value: 'all', label: `All ${team.length} ranked` }]} />}
+              <Segmented label="Seen" value={seat} onChange={setSeat} options={[{ value: 'stand', label: 'From the stand' }, { value: 'above', label: 'From above' }]} />
+            </>
+          )}
+          note={`${met ? 'Only its ranked players are drawn, and only those on for 20 minutes or more.' : 'These are averages of a season, not a formation: the line-ups are not in this data.'} Players who would cover each other are moved a little apart. Goalkeepers are not scored here, so none is drawn.`}>
           {() => (
             <div className="lx-side">
-              <Measure>{(w) => <Team w={w} rows={who === 'ten' ? ten : team} hot={hot} setHot={setHot} onOpen={go.onOpen} name={name} />}</Measure>
-              <div><h4 className="kicker">Its players, by {what} score</h4><Players rows={team} hot={hot} setHot={setHot} onOpen={go.onOpen} /></div>
+              <div>
+                <Measure>{(w) => (
+                  <Team w={w} rows={stood} full={met ? 90 : Math.max(...team.map((r) => r.o!.c.min))} seat={seat} trail={wereAt} mean={mean} onOpen={go.onOpen} name={name} tip={(s) => {
+                    const r = team.find((x) => x.key === s.key)!;
+                    const g = gameOf(s.pid);
+                    return (
+                      <>
+                        <p className="tip-name">{r.name}</p>
+                        <p className="tip-sub">#{placeOf(r)} of {r.of} · {Math.round(r.o!.c.min).toLocaleString('en-GB')} minutes</p>
+                        <p className="tip-nums num">{r.sn ?? 'Score'} {say(r)}</p>
+                        {g && <p className="tip-nums num">{g.mins} minutes that day, {(g.s[lens] ?? NaN).toFixed(1)}{g.g ? ` · ${g.g} ${g.g === 1 ? 'goal' : 'goals'}` : ''}{g.a ? ` · ${g.a} ${g.a === 1 ? 'assist' : 'assists'}` : ''}</p>}
+                      </>
+                    );
+                  }} />
+                )}</Measure>
+                <p className="chart-key"><span><i className="lx-c big" /><i className="lx-c" />{met ? 'Minutes on the pitch' : 'Minutes this season'}</span><span><i className="lx-c big none" /><i className="lx-c big" />Ordinary, to the best</span><span><i className="lx-k bar dash" />How far up the team stood</span><span><i className="lx-k were" />Pointed at: where they were in each match</span></p>
+              </div>
+              {met ? <div><h4 className="kicker">{dayOf({ day: met.day } as Game)}, {met.home ? 'home to' : 'away to'} {met.opp}</h4>
+                <Players rows={thatDay.map(({ r, g }) => ({ key: r.key, name: r.name, note: `${g.mins}′`, v: (g.s[lens] ?? NaN).toFixed(1), top: (g.s[lens] ?? 0) >= 9 }))} onOpen={go.onOpen} /></div>
+                : <div><h4 className="kicker">Its players, by {what} score</h4><Players rows={ranked(team)} onOpen={go.onOpen} /></div>}
             </div>
           )}
         </ChartPlate>
@@ -273,7 +363,7 @@ export function ClubPage({ out, name, league, names, by, strong, counts, numbers
         <ChartPlate id="lx-c-shots" wide title={<>Its <em>shots</em></>} minH={520}
           guide="Every shot its players have had, and how their goals have kept up with their chances."
           tools={<Segmented label="Drawn as" value={look} onChange={setLook} options={[{ value: 'shots', label: 'Shots' }, { value: 'heat', label: 'Heatmap' }]} />}
-          note="Own goals are not in the shots, so they are not here. The shots it gives up are not here either: they need a file the app does not have yet.">
+          note={`Own goals are not in the shots, so they are not here.${me ? ' What it gives up is under “At both ends”, as totals: where those shots came from is not drawn.' : ' The shots it gives up are not here either: this copy of the season does not have them.'}`}>
           {() => (!taken ? <p className="hint">Loading the shots…</p> : !taken.list.length ? <p className="hint">No shots on record.</p> : (
             <>
               {taken.lost && <p className="hint">Some players’ shots did not load. <button type="button" className="link" onClick={() => setTurn((t) => t + 1)}>Try again</button></p>}
@@ -299,7 +389,7 @@ export function ClubPage({ out, name, league, names, by, strong, counts, numbers
         <section className="lx-limits" aria-labelledby="lx-limits-h">
           <h3 id="lx-limits-h" className="kicker">What this cannot tell you</h3>
           <ul>
-            <li>Results, points or formations: neither the scores of matches nor the line-ups are in this data.</li>
+            <li>{me ? 'Formations: the line-ups are not in this data, only where each player was on average.' : 'Results, points or formations: neither the scores of matches nor the line-ups are in this data.'}</li>
             <li>Whether it is better with or without a player. It was tried, and the differences were hardly more than chance makes.</li>
             <li>Who passes to whom: only the moves that ended in a goal are kept, too few to draw a club’s passing from.</li>
           </ul>
@@ -339,7 +429,7 @@ export function ClubShort({ name, league, names, clubs, lines, pool, nBest, popu
             {() => (
               <div className="lx-side">
                 <Lines club={club} clubs={clubs} lines={lines} openClub={go.openClub} />
-                <div><h4 className="kicker">Its players here</h4><Players rows={club.rows} onOpen={go.onOpen} /></div>
+                <div><h4 className="kicker">Its players here</h4><Players rows={ranked(club.rows)} onOpen={go.onOpen} /></div>
               </div>
             )}
           </ChartPlate>

@@ -1,61 +1,167 @@
-/** A club's players where they play: a disc a player at their average place, its size their minutes, its gold how high they stand in their position. */
-import type { Ranked } from '../../model.ts';
-import { placeOf } from '../../model.ts';
-import { say } from '../../ui/primitives.tsx';
-import { Field, fieldH } from '../../charts/field.tsx';
-import type { Disc } from './club.ts';
-import { apart } from './club.ts';
+/**
+ * A club's players where they play, on a pitch that lies on the page
+ * (ground.ts): each stands on a coin, as wide as their minutes and as gold as
+ * their score. A season is their average places; one match is where each of
+ * them played that day. Pointing at a player lays out every match of theirs,
+ * so an average place says how much it hides.
+ */
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
+import { setHot, useHot } from '../../charts/link.ts';
+import { Bust } from '../../ui/Bust.tsx';
+import type { Glide } from './glide.ts';
+import { glide } from './glide.ts';
+import type { Boxed, Place } from './ground.ts';
+import { edge, face, goal, ground, lines, part, strips } from './ground.ts';
 import { usePoint, walk } from './point.tsx';
 
 /** What a pitch has room to say: the family name, with what belongs to it. */
 export const last = (name: string) => { const p = name.split(' '); return p.length > 1 ? p.slice(1).join(' ') : name; };
 const cut = (s: string) => (s.length > 13 ? `${s.split(' ').pop()!.slice(0, 13)}` : s);
-interface On extends Disc { r0: Ranked }
 /** How gold: nothing below the middle of their position, all of it at the top. */
 export const goldOf = (pct: number) => Math.round(Math.max(0, Math.min(1, (pct - 40) / 58)) * 100);
 
-/** Half the height a name takes under its disc. */
-const NAME = 7;
-export function Team({ w, rows, hot, setHot, onOpen, name }: {
-  w: number; rows: readonly Ranked[]; hot: string | null; setHot: (k: string | null) => void; onOpen: (key: string) => void; name: string;
+export interface Stood { key: string; pid: number; name: string; at: Place; mins: number; /** 0 to 100, from goldOf. */ gold: number; /** For whoever cannot see it. */ say: string }
+export type Seat = 'stand' | 'above';
+const oval = (x: number, y: number, r: number, ry: number) => `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r} ${ry.toFixed(1)} 0 1 0 ${2 * r} 0a${r} ${ry.toFixed(1)} 0 1 0 ${-2 * r} 0Z`;
+
+export function Team({ w, rows, full, seat, trail, mean, onOpen, name, tip }: {
+  w: number; rows: readonly Stood[];
+  /** The minutes that fill a coin. */
+  full: number;
+  seat: Seat;
+  /** Where a player was in each of their matches. */
+  trail: (pid: number) => readonly Place[];
+  /** How far up the pitch the team stood, on average: 0 to 100. */
+  mean: number;
+  onOpen: (key: string) => void; name: string; tip: (r: Stood) => ReactNode;
 }) {
-  const p = usePoint<Ranked>();
+  const p = usePoint<Stood>();
+  const hot = useHot();
   // on a phone the pitch stands up, so eleven names have somewhere to go
   const tall = w < 520;
-  const L = tall ? Math.round((w * 105) / 68) : w;
-  const [W, H] = tall ? [w, L] : [w, fieldH(w)];
-  const big = Math.max(...rows.map((r) => r.o!.c.min));
-  const R = tall ? 17 : Math.min(26, w / 32);
-  const at = apart<On>(rows.map((r) => {
-    const [x, y] = [r.o!.c.ax / 100, r.o!.c.ay / 100];
-    // a name is part of its disc here, so two are parted far enough to read both
-    return { r0: r, r: Math.max(8, R * Math.sqrt(r.o!.c.min / big)) + NAME, x: tall ? (1 - y) * W : x * W, y: (tall ? (1 - x) * H : (1 - y) * H) + NAME };
-  }), W, H, 1).map((d) => ({ ...d, r: d.r - NAME, y: d.y - NAME })).sort((a, b) => b.r - a.r);
+  const R = tall ? 20 : Math.min(29, w / 25);
+  const thick = tall ? 5 : 7;
+  const rest = seat === 'above' ? 0 : tall ? 32 : 39;
+  const room = useMemo(() => (seat === 'above' ? { top: 8, foot: thick + 8, side: tall ? 6 : 18 } : { top: tall ? 26 : 34, foot: thick + 22, side: tall ? 6 : 18 }), [seat, tall, thick]);
+
+  const spots = useMemo(() => {
+    const g = ground(w, tall, { lie: rest, turn: 0 }, room);
+    const put = part(rows.map((r) => {
+      const [x, y] = g.at(...r.at);
+      const size = Math.max(R * 0.55, R * Math.sqrt(Math.min(1, r.mins / full)));
+      const half = Math.max(size, (cut(last(r.name)).length * 6.5) / 2) + 1;
+      return { r, size, x, y, l: half, r_: half, t: rest ? size * 2.1 : size, b: size * g.flat + (rest ? 5 : 0) + 15 };
+    }).map((q): Boxed & { row: Stood; size: number } => ({ row: q.r, size: q.size, x: q.x, y: q.y, l: q.l, r: q.r_, t: q.t, b: q.b })), w, g.H);
+    return { H: g.H, put: put.map((q) => ({ row: q.row, size: q.size, at: g.back(q.x, q.y) })) };
+  }, [w, tall, rest, room, rows, full, R]);
+  const all = useMemo(() => new Map(spots.put.map((q) => [q.row.key, q])), [spots]);
+  const lit = hot !== null && all.has(hot) ? hot : null;
+
+  // the drawing is one thing, moved by hand: React says what is on it, this says where
+  const now = useRef({ look: [rest, 0] as readonly number[], at: new Map<string, Glide>() });
+  const look = useRef<Glide | null>(null);
+  const svg = useRef<SVGSVGElement>(null);
+  const paint = useRef(() => {});
+  paint.current = () => {
+    const [lie, turn] = now.current.look;
+    const g = ground(w, tall, { lie, turn }, room);
+    const stands = rest ? Math.min(1, lie / rest) : lie / 39;
+    const set = (sel: string, d: string) => svg.current?.querySelector(sel)?.setAttribute('d', d);
+    set('.face', face(g.at));
+    set('.mown', strips(g.at));
+    set('.edge', edge(g.at, tall, thick * stands));
+    set('.lines', lines(g.at));
+    set('.mean', `M${g.at(mean, 0).join(' ')}L${g.at(mean, 100).join(' ')}`);
+    for (const far of [false, true]) {
+      const f = goal(g.at, far);
+      set(far ? '.frame.far' : '.frame.near', f.frame);
+      set(far ? '.net.far' : '.net.near', f.net);
+    }
+    for (const [key, q] of all) {
+      const place = now.current.at.get(key)?.now() ?? q.at;
+      const [x, y] = g.at(place[0], place[1]);
+      const ry = q.size * g.flat;
+      const high = 5 * stands;
+      const coin = svg.current?.querySelector(`[data-b="${CSS.escape(key)}"]`);
+      if (coin) {
+        coin.children[0].setAttribute('d', oval(x + 3 * stands, y + high + 2 * stands, q.size + 2, ry + 1));
+        coin.children[1].setAttribute('d', `M${x - q.size} ${y}a${q.size} ${ry} 0 0 0 ${2 * q.size} 0v${high}a${q.size} ${ry} 0 0 1 ${-2 * q.size} 0Z`);
+        coin.children[2].setAttribute('d', oval(x, y, q.size, ry));
+      }
+      const el = p.box.current?.querySelector<HTMLElement>(`[data-t="${CSS.escape(key)}"]`);
+      if (el) {
+        el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        el.style.zIndex = String(10 + Math.round(y));
+        el.style.setProperty('--foot', `${(ry + high + 1).toFixed(1)}px`);
+        el.style.setProperty('--stand', stands.toFixed(3));
+        el.style.setProperty('--ry', `${ry.toFixed(1)}px`);
+      }
+    }
+    const h = lit ? all.get(lit)! : null;
+    const from = h ? g.at(...(now.current.at.get(lit!)?.now() ?? h.at) as unknown as Place) : null;
+    const pts = h ? trail(h.row.pid).map((q) => g.at(...q)) : [];
+    set('.trail', from ? pts.map((q) => `M${from[0].toFixed(1)} ${from[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join('') : '');
+    set('.were', pts.map((q) => oval(q[0], q[1], 3.2, 3.2 * g.flat)).join(''));
+  };
+  useLayoutEffect(() => {
+    const n = now.current;
+    look.current ??= glide(n.look, (x) => { n.look = x; paint.current(); });
+    look.current.to([rest, 0]);
+    // whoever is still on the pitch walks to their new place; whoever has just come on is there already
+    for (const [key, f] of n.at) if (!all.has(key)) { f.stop(); n.at.delete(key); }
+    for (const [key, q] of all) {
+      const f = n.at.get(key);
+      if (f) f.to(q.at);
+      else n.at.set(key, glide(q.at, () => paint.current()));
+    }
+    paint.current();
+  }, [all, rest, w]);
+  useLayoutEffect(() => { paint.current(); });
+  useEffect(() => () => { look.current?.stop(); look.current = null; now.current.at.forEach((f) => f.stop()); now.current.at.clear(); }, []);
+
+  // taken by an empty part it turns with the hand, and settles back when it is let go
+  const held = useRef<[number, number] | null>(null);
+  const grab = {
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      if (e.button || (e.target as Element).closest('button')) return;
+      held.current = [e.clientX, e.clientY];
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.currentTarget.classList.add('held');
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      if (!held.current) return;
+      const [dx, dy] = [e.clientX - held.current[0], e.pointerType === 'touch' ? 0 : e.clientY - held.current[1]];
+      look.current?.to([Math.max(0, Math.min(62, rest - dy * 0.12)), Math.max(-26, Math.min(26, -dx * 0.09))]);
+    },
+    onPointerUp: (e: PointerEvent<HTMLDivElement>) => { held.current = null; e.currentTarget.classList.remove('held'); look.current?.to([rest, 0]); },
+    onPointerCancel: (e: PointerEvent<HTMLDivElement>) => { held.current = null; e.currentTarget.classList.remove('held'); look.current?.to([rest, 0]); },
+  };
+  const near = [...spots.put].sort((a, b) => b.row.mins - a.row.mins);
   return (
-    <div className="lx-team" ref={p.box}>
-      <svg width={W} height={H} role="group" aria-label={`${name}’s players at their average places, attacking ${tall ? 'up the page' : 'to the right'}`} onKeyDown={walk}>
-        <g transform={tall ? `translate(0 ${H}) rotate(-90)` : undefined}><Field w={L} /></g>
-        {at.map((d, i) => {
-          const g = goldOf(d.r0.pct);
-          const m = p.on(d.r0.key, d.r0, () => onOpen(d.r0.key));
+    <div className={`lx-team ${seat}${lit ? ' lit' : ''}`} ref={p.box} style={{ height: spots.H }} {...grab}>
+      <svg ref={svg} width={w} height={spots.H} aria-hidden="true">
+        <path className="edge" /><path className="face" /><path className="mown" /><path className="lines" /><path className="mean" />
+        <path className="net far" /><path className="frame far" />
+        <path className="trail" /><path className="were" />
+        {spots.put.map(({ row }) => (
+          <g key={row.key} data-b={row.key} className={`coin${lit === row.key ? ' hot' : ''}`} style={{ '--gold-part': `${row.gold}%` } as React.CSSProperties}><path className="shade" /><path className="rim" /><path className="top" /></g>
+        ))}
+        <path className="net near" /><path className="frame near" />
+      </svg>
+      <div className="who" role="group" aria-label={`${name}’s players where they play, attacking ${tall ? 'up the page' : 'to the right'}. The arrow keys go through them.`} onKeyDown={walk}>
+        {near.map(({ row, size }, i) => {
+          const m = p.on(row.key, row, () => onOpen(row.key));
           return (
-            <g key={d.r0.key} data-mark role="button" tabIndex={i ? -1 : 0} className={`pl${hot === d.r0.key ? ' hot' : ''}`} transform={`translate(${d.x.toFixed(1)} ${d.y.toFixed(1)})`} {...m}
-              onPointerEnter={(e) => { m.onPointerEnter(e); setHot(d.r0.key); }} onPointerLeave={(e) => { m.onPointerLeave(e); setHot(null); }}
-              aria-label={`${d.r0.name}, ${placeOf(d.r0)}, ${Math.round(d.r0.o!.c.min)} minutes`}>
-              <circle r={d.r} style={{ fill: `color-mix(in srgb, var(--gold) ${g}%, var(--paper-2))` }} />
-            </g>
+            <button key={row.key} type="button" data-mark data-t={row.key} tabIndex={i ? -1 : 0} className={lit === row.key ? 'hot' : undefined} style={{ '--r': `${size.toFixed(1)}px` } as React.CSSProperties} {...m}
+              onPointerEnter={(e) => { m.onPointerEnter(e); setHot(row.key); }} onPointerLeave={(e) => { m.onPointerLeave(e); setHot(null); }}
+              onFocus={(e) => { m.onFocus(e); setHot(row.key); }} onBlur={() => { m.onBlur(); setHot(null); }} aria-label={row.say}>
+              <Bust pid={row.pid} name={row.name} /><span className="nm">{cut(last(row.name))}</span>
+            </button>
           );
         })}
-        {/* the names over every disc, so none is covered */}
-        {at.map((d) => <text key={d.r0.key} className={hot === d.r0.key ? 'hot' : undefined} x={d.x} y={d.y + d.r + 12} textAnchor="middle" aria-hidden="true">{cut(last(d.r0.name))}</text>)}
-      </svg>
-      {p.tip((r) => (
-        <>
-          <p className="tip-name">{r.name}</p>
-          <p className="tip-sub">#{placeOf(r)} of {r.of} · {Math.round(r.o!.c.min).toLocaleString('en-GB')} minutes</p>
-          <p className="tip-nums num">{r.sn ?? 'Score'} {say(r)}</p>
-        </>
-      ))}
+      </div>
+      {p.tip(tip)}
     </div>
   );
 }

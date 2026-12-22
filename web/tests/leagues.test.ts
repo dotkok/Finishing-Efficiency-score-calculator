@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Ranked, ZoneDoc } from '../src/model.ts';
-import type { Game, OutRow } from '../src/out.ts';
+import type { Game, Meeting, OutRow } from '../src/out.ts';
 import { at, byMinutes, clubCounts, clubsOf, evenShare, formOf, goalFigures, handsOf, knownFor, moveOf, placeIn, realGap, standing, strengths, styleOf, theBest } from '../src/views/leagues/figures.ts';
 import type { ClubGame } from '../src/views/leagues/figures.ts';
 import { alikeTo, apart, effectOf, inCommon, leanOf, matchesOf, vectorsOf } from '../src/views/leagues/club.ts';
+import { endsOf, placeBy, strengthsOf } from '../src/views/leagues/ends.ts';
+import { ground, part } from '../src/views/leagues/ground.ts';
 
 const o = (name: string, squad: string, league: string, min: number, s0: number | null, c: Record<string, number> = {}): OutRow =>
   ({ key: `${name}|${squad}|${league}`, pid: 0, name, squad, league, role: 0, tag: '', also: [], guess: false, s: [s0, 5, 5, 5, 5, 5, null], p: [], c: { min, ...c } });
@@ -165,4 +167,47 @@ test('discs end up apart and on the pitch, and those with room stay put', () => 
   for (let i = 0; i < d.length; i++) for (let j = i + 1; j < d.length; j++) assert.ok(Math.hypot(d[i].x - d[j].x, d[i].y - d[j].y) > 21.9);
   assert.deepEqual(d[3], { x: 150, y: 50, r: 10 });
   assert.ok(d.every((q) => q.x >= 10 && q.x <= 190 && q.y >= 10 && q.y <= 90));
+});
+
+test('a match has two ends, and a club both of them', () => {
+  const g = (day: string, home: string, away: string, h: [number, number, number], a: [number, number, number]): Meeting =>
+    ({ day, date: Date.parse(`2026-${day}`), home, away, h: { xg: h[0], n: h[1], g: h[2] }, a: { xg: a[0], n: a[1], g: a[2] } });
+  const all = endsOf([g('11-01', 'A', 'B', [2, 10, 3], [1, 5, 0]), g('10-01', 'B', 'A', [0.5, 4, 1], [1, 8, 1]), g('12-01', 'A', 'B', [NaN, NaN, 4], [NaN, NaN, 4]), g('12-02', 'Z', 'A', [1, 1, 1], [3, 9, 0])], (c) => (c === 'Z' ? undefined : 'X'));
+  assert.deepEqual(all.map((e) => e.name).sort(), ['A', 'B'], 'a club of no known league is left out');
+  const a = all.find((e) => e.name === 'A')!;
+  assert.deepEqual(a.games.map((e) => [e.day, e.home, e.gf]), [['10-01', false, 1], ['11-01', true, 3], ['12-01', true, 4], ['12-02', false, 0]]);
+  // the match without shots is on the list and in none of the figures
+  assert.deepEqual([a.f, a.a, a.nf, a.gf, a.xf], [2, 2.5 / 3, 9, 4, 6]);
+  assert.equal(strengthsOf(all).find((s) => s.name === 'A')!.v, 2 - 2.5 / 3);
+  const b = all.find((e) => e.name === 'B')!;
+  assert.deepEqual([placeBy(all, a, (e) => e.f), placeBy(all, b, (e) => e.f), placeBy(all, a, (e) => e.a, true)], [1, 2, 1]);
+});
+
+test('a point of the pitch can be found again in the drawing, however it lies', () => {
+  const room = { top: 30, foot: 20, side: 10 };
+  for (const tall of [false, true]) for (const lie of [0, 32, 39]) {
+    const g = ground(700, tall, { lie, turn: 0 }, room);
+    for (const [al, ac] of [[0, 0], [100, 100], [50, 50], [12, 88], [73, 20]] as const) {
+      const [x, y] = g.at(al, ac);
+      const [p, q] = g.back(x, y);
+      assert.ok(Math.abs(p - al) < 1e-6 && Math.abs(q - ac) < 1e-6, `${tall} ${lie}: ${al},${ac} came back as ${p},${q}`);
+      assert.ok(x >= 9.99 && x <= 690.01 && y >= 29.99 && y <= g.H - 19.4, 'inside the drawing');
+    }
+  }
+  // to the right and with the left wing on top; standing up, up the page and with the left wing on the left
+  const [flat, tall] = [ground(700, false, { lie: 39, turn: 0 }, room), ground(350, true, { lie: 32, turn: 0 }, room)];
+  assert.ok(flat.at(90, 50)[0] > flat.at(10, 50)[0] && flat.at(50, 90)[1] < flat.at(50, 10)[1]);
+  assert.ok(tall.at(90, 50)[1] < tall.at(10, 50)[1] && tall.at(50, 90)[0] < tall.at(50, 10)[0]);
+  // what stands on it goes up, and from above it does not
+  assert.ok(flat.at(50, 50, 2)[1] < flat.at(50, 50)[1] - 5);
+  assert.ok(Math.abs(ground(700, false, { lie: 0, turn: 0 }, room).at(50, 50, 2)[1] - ground(700, false, { lie: 0, turn: 0 }, room).at(50, 50)[1]) < 1e-9);
+});
+
+test('names that would cover each other are parted, and nobody else is moved', () => {
+  const b = (x: number, y: number) => ({ x, y, l: 20, r: 20, t: 30, b: 15 });
+  const put = part([b(100, 100), b(110, 104), b(300, 100), b(-5, 5)], 400, 300);
+  assert.deepEqual([put[2].x, put[2].y], [300, 100]);
+  assert.deepEqual([put[3].x, put[3].y], [20, 30], 'inside the drawing');
+  const [p, q] = put;
+  assert.ok(Math.abs(p.x - q.x) >= 39.9 || p.y + 15 <= q.y - 29.9 || q.y + 15 <= p.y - 29.9);
 });

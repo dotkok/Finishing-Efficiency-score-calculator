@@ -10,18 +10,23 @@ import { dayOf } from '../../out.ts';
 import { ord } from './words.ts';
 import type { Match } from './club.ts';
 import { avg, RUN } from './figures.ts';
+import { both } from './BothEnds.tsx';
+import { useDay } from './day.ts';
 import { usePoint, walk } from './point.tsx';
 
 const signed1 = (v: number) => `${v < -0.04 ? '−' : v > 0.04 ? '+' : ''}${Math.abs(v).toFixed(1)}`;
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const when = (m: Match) => dayOf({ day: m.day } as Game);
 
-export function Matches({ w, matches, order, shots, of, name }: {
+export function Matches({ w, matches, order, shots, of, name, onDay }: {
   w: number; matches: readonly Match[]; order: 'date' | 'opponent';
   /** The club's shots, once they are here: a match's chances come from them. */
   shots: readonly Shot[] | null; of: number; name: string;
+  /** Pressing a match. */
+  onDay: (day: string) => void;
 }) {
   const p = usePoint<Match>();
+  const day = useDay();
   const list = order === 'date' ? matches : [...matches].sort((a, b) => (Number.isFinite(b.s) ? b.s : -99) - (Number.isFinite(a.s) ? a.s : -99));
   const named = w / list.length >= 24;
   const [top, foot] = [14, named ? 118 : 30];
@@ -50,7 +55,7 @@ export function Matches({ w, matches, order, shots, of, name }: {
           {list.map((m, i) => {
             const up = m.v >= m.usual;
             return (
-              <g key={`${m.day}${m.opp}`} data-mark role="img" tabIndex={i ? -1 : 0} className={`m${up ? ' up' : ''}${p.id === m.day ? ' at' : ''}`} {...p.on(m.day, m)}
+              <g key={`${m.day}${m.opp}`} data-mark role="button" tabIndex={i ? -1 : 0} className={`m${up ? ' up' : ''}${day === m.day ? ' at' : ''}`} {...both(p.on(m.day, m, () => onDay(m.day)), m.day)}
                 aria-label={`${said(m)}: ${m.v.toFixed(1)}, usually ${m.usual.toFixed(1)}`}>
                 <rect className="hit" x={x(i) - band / 2} y={0} width={band} height={H} />
                 <line className="stem" x1={x(i)} x2={x(i)} y1={y(m.usual)} y2={y(m.v)} />

@@ -120,9 +120,22 @@ export interface Game { day: string; opp: string; home: boolean; mins: number; x
 /** A match keeps its month and day; a season runs from July. */
 export const dateOf = (g: Game) => Date.parse(`${Number(g.day.slice(0, 2)) < 7 ? 2027 : 2026}-${g.day}T00:00:00Z`);
 export const dayOf = (g: Game) => new Date(dateOf(g)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** One league match, both sides of it: expected goals, shots and goals. The first two are NaN when the feed has lost the shots. */
+export interface Meeting { day: string; date: number; home: string; away: string; h: { xg: number; n: number; g: number }; a: { xg: number; n: number; g: number } }
+let matchesP: Promise<any[]> | null = null;
+const matches = () => {
+  matchesP ??= get<any[]>('matches.json');
+  matchesP.catch(() => { matchesP = null; });
+  return matchesP;
+};
+/** Every league match once, oldest first; null in a copy from before 2026-12-22, which holds players' matches alone. */
+export const loadMeetings = (): Promise<Meeting[] | null> => matches().then(([head]) => (head.games ? (head.games as any[]).map((g) => ({
+  day: g[0], date: dateOf({ day: g[0] } as Game), home: head.opps[g[1]], away: head.opps[g[2]],
+  h: { xg: g[3] ?? NaN, n: g[4] ?? NaN, g: g[5] ?? NaN }, a: { xg: g[6] ?? NaN, n: g[7] ?? NaN, g: g[8] ?? NaN },
+})) : null));
 let gamesP: Promise<Map<number, Game[]>> | null = null;
 export function loadGames(): Promise<Map<number, Game[]>> {
-  gamesP ??= get<any[]>('matches.json').then(([head, ...recs]) => new Map(recs.map((r) => [r.i as number, (r.m as any[]).map((m) => ({
+  gamesP ??= matches().then(([head, ...recs]) => new Map(recs.map((r) => [r.i as number, (r.m as any[]).map((m) => ({
     day: m[0], opp: head.opps[m[1]], home: !!m[2], mins: m[3], x: m[4], y: m[5],
     s: { all: m[6] / 10, ball: m[7] / 10, duel: m[8] / 10, pass: m[9] / 10, crea: m[10] / 10, drib: m[11] / 10, chan: m[12] / 10 }, g: m[13], a: m[14],
   }))])));

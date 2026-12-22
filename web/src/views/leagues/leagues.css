@@ -180,13 +180,90 @@
 .lx-k.up { border-color: var(--gold); background: var(--gold); }
 .lx-k.bar { width: 16px; height: 0; border: 0; border-top: 2px solid var(--ink); border-radius: 0; }
 
-.lx-team { position: relative; }
-.lx-team svg { display: block; overflow: visible; }
-.lx-team .pl { outline: none; }
-.lx-team .pl circle { stroke: var(--ink); stroke-width: 1.2; }
-.lx-team text { pointer-events: none; font-family: var(--font-body); font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: var(--paper-2); stroke-width: 3px; stroke-linejoin: round; }
-.lx-team .pl.hot circle, .lx-team .pl:hover circle, .lx-team .pl:focus-visible circle { stroke-width: 3; }
-.lx-team text.hot { font-weight: 700; }
+/* the pitch lies on the page; a player stands on a coin */
+.lx-team { position: relative; user-select: none; touch-action: pan-y; cursor: grab; }
+.lx-team.held { cursor: grabbing; }
+.lx-team svg { position: absolute; inset: 0; display: block; overflow: visible; }
+.lx-team svg path { fill: none; }
+.lx-team svg .face { fill: color-mix(in srgb, var(--paper) 82%, var(--gold) 5%); stroke: none; }
+.lx-team svg .mown { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
+.lx-team svg .edge { fill: color-mix(in srgb, var(--paper-2) 62%, var(--ink)); filter: drop-shadow(0 9px 9px color-mix(in srgb, #151515 26%, transparent)); }
+.lx-team svg .lines { stroke: color-mix(in srgb, var(--ink) 34%, transparent); stroke-width: 1.1; }
+.lx-team svg .mean { stroke: var(--ink); stroke-width: 1.4; stroke-dasharray: 5 5; opacity: 0.55; }
+.lx-team svg .frame { stroke: var(--ink-soft); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.lx-team svg .net { stroke: color-mix(in srgb, var(--ink) 26%, transparent); stroke-width: 1; }
+.lx-team.above svg .frame, .lx-team.above svg .net { stroke-width: 1.5; }
+.lx-team svg .trail { stroke: color-mix(in srgb, var(--ink) 34%, transparent); stroke-width: 1; }
+.lx-team svg .were { fill: var(--ink); stroke: var(--paper); stroke-width: 1; }
+.lx-team .coin .shade { fill: color-mix(in srgb, #151515 20%, transparent); }
+.lx-team .coin .rim { --c: color-mix(in srgb, var(--gold) var(--gold-part), var(--paper-2)); fill: color-mix(in srgb, var(--c) 58%, #1a1612); }
+.lx-team .coin .top { fill: color-mix(in srgb, var(--gold) var(--gold-part), var(--paper-2)); stroke: color-mix(in srgb, var(--ink) 62%, transparent); stroke-width: 1; }
+.lx-team .coin.hot .top { stroke: var(--ink); stroke-width: 2.5; }
+.lx-team .coin { transition: opacity 0.2s var(--ease-ink); }
+.lx-team.lit .coin:not(.hot) { opacity: 0.5; }
+.lx-team .who { position: absolute; inset: 0; }
+.lx-team .who, .lx-team .who button { pointer-events: none; }
+.lx-team .who button { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: 0; background: none; outline: none; transition: opacity 0.2s var(--ease-ink); }
+.lx-team .who .bust, .lx-team .who .nm { position: absolute; pointer-events: auto; cursor: pointer; }
+.lx-team.lit .who button:not(.hot) { opacity: 0.55; }
+/* from the stand they are on their feet, held inside the near lip of the coin; from above, a face on it */
+.lx-team .who .bust { --p: calc(var(--r) * 2.1); left: calc(var(--p) / -2); bottom: calc(var(--ry) * -0.62); width: var(--p); height: var(--p); border: 0; border-radius: 0; background: none; overflow: visible; transition: transform 0.22s var(--ease-ink); transform-origin: 50% 100%; }
+.lx-team .who .bust img { border-radius: 0 0 50% 50% / 0 0 30% 30%; }
+.lx-team .who .bust-i { display: grid; place-items: center; width: 74%; height: 74%; align-self: end; border: 1px solid var(--ctl); border-radius: 50% 50% 46% 46%; background: var(--paper); font-size: calc(var(--r) * 0.72); color: var(--ink); }
+.lx-team .who button.hot .bust, .lx-team .who button:hover .bust { transform: translateY(-3px) scale(1.12); }
+.lx-team.above .who .bust { --p: calc(var(--r) * 1.8); bottom: calc(var(--p) / -2); overflow: hidden; border-radius: 50%; transform-origin: 50% 50%; }
+.lx-team.above .who .bust-i { width: 100%; height: 100%; align-self: center; border: 0; background: none; }
+.lx-team.above .who button.hot .bust, .lx-team.above .who button:hover .bust { transform: scale(1.08); }
+.lx-team .who .nm { top: var(--foot); left: 0; transform: translateX(-50%); padding: 0 3px; white-space: nowrap; font-size: 12px; line-height: 15px; color: var(--ink); text-shadow: 0 0 2px var(--paper), 0 0 2px var(--paper), 0 0 3px var(--paper), 0 0 4px var(--paper); }
+.lx-team .who .hot .nm { font-weight: 700; }
+.lx-team .who button:focus-visible .nm { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 2px; }
+.lx-team .tip { z-index: 2000; }
+.lx-c { display: inline-block; width: 8px !important; height: 8px; border: 1px solid var(--ink-soft); border-radius: 50%; background: var(--gold); }
+.lx-c.big { width: 14px !important; height: 14px !important; }
+.lx-c.none { background: var(--paper-2); }
+.lx-k.dash { border-top-style: dashed; }
+.lx-k.were { width: 6px; height: 6px; border: 0; background: var(--ink); }
+.lx-when { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.lx-when select { max-width: 250px; min-width: 0; }
+.lx-when .step { width: 34px; height: 34px; border: 1px solid var(--ctl); border-radius: 50%; background: none; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.lx-when .step:disabled { opacity: 0.35; cursor: default; }
+.lx-when .step:not(:disabled):hover { border-color: var(--ink); }
+
+/* at both ends */
+.lx-corners, .lx-mirror { position: relative; }
+.lx-corners svg, .lx-mirror svg { display: block; overflow: visible; touch-action: pan-y; }
+.lx-corners text, .lx-mirror text { font-family: var(--font-mono); font-size: 11px; fill: var(--ink-faint); }
+.lx-corners .good { fill: var(--gold-soft); }
+.lx-good { width: 14px !important; height: 10px !important; border-radius: 0 !important; background: var(--gold-soft); }
+.lx-corners .mid { stroke: var(--ink-faint); stroke-dasharray: 3 4; }
+.lx-corners .drop { fill: none; stroke: var(--gold); stroke-width: 1.4; }
+.lx-corners .say, .lx-corners .ax { font-family: var(--font-body); font-size: 12px; }
+.lx-corners .say { font-style: italic; }
+.lx-corners .ax { fill: var(--ink-soft); }
+.lx-corners circle { fill: var(--ink-faint); stroke: var(--paper-2); stroke-width: 1.5; outline: none; transition: r 0.18s var(--ease-ink); }
+.lx-corners circle.at { fill: var(--ink); r: 7.5px; }
+.lx-corners circle.me { fill: var(--gold); stroke: var(--ink); cursor: default; }
+.lx-corners circle:focus-visible { stroke: var(--ink); stroke-width: 2.5; }
+.lx-corners .nm { font-family: var(--font-body); font-size: 11.5px; fill: var(--ink-soft); pointer-events: none; }
+.lx-corners .nm.me { font-size: 13px; font-weight: 700; fill: var(--ink); }
+.lx-mirror .grid line { stroke: var(--line); }
+.lx-mirror .hit { fill: transparent; }
+.lx-mirror .up { fill: var(--gold); }
+.lx-mirror .down { fill: color-mix(in srgb, var(--ink) 48%, var(--paper-2)); }
+.lx-mirror .zero { stroke: var(--ink); stroke-width: 1.4; }
+.lx-mirror .usual { stroke: var(--ink); stroke-dasharray: 2 4; opacity: 0.6; }
+.lx-mirror .end { font-family: var(--font-body); font-size: 12px; fill: var(--ink-soft); }
+.lx-mirror .won { fill: var(--ink); font-weight: 700; }
+.lx-mirror .m { outline: none; }
+.lx-mirror .m.at .hit { fill: var(--press); }
+.lx-mirror .m:focus-visible .hit { stroke: var(--ink); }
+.lx-mirror .grid, .lx-mirror .zero, .lx-mirror .usual { pointer-events: none; }
+.lx-ends { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: var(--text-sm); }
+.lx-ends th, .lx-ends td { padding: 7px 8px 7px 0; border-top: 1px solid var(--line); text-align: left; font-weight: 400; }
+.lx-ends thead th { border-top: 0; font-size: var(--text-floor); color: var(--ink-faint); }
+.lx-ends tbody th { color: var(--ink-soft); }
+.lx-ends b { font-weight: 600; }
+.lx-ends small { font-size: var(--text-floor); color: var(--ink-faint); }
 
 .lx-lines > div { display: grid; grid-template-columns: 172px minmax(0, 1fr) 3.4em 2.8em; align-items: center; gap: 0 10px; border-top: 1px solid var(--line); min-height: 40px; }
 .lx-lines > div:first-child { border-top: 0; }
@@ -204,10 +281,13 @@
 .lx-leans h4 small { display: block; font-weight: 400; font-size: var(--text-floor); color: var(--ink-faint); }
 .lx-leans .most { margin: 4px 0 8px; }
 .lx-leans .most b { margin-right: 4px; font-family: var(--font-display); font-weight: 500; font-size: var(--text-xl); }
-.lx-leans .cut { display: flex; gap: 1px; height: 24px; }
-.lx-leans .cut button { flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: color-mix(in srgb, var(--ink) 30%, var(--paper-2)); cursor: pointer; }
+.lx-leans .cut { display: flex; gap: 1px; height: 34px; }
+.lx-leans .cut button { flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: color-mix(in srgb, var(--ink) 22%, var(--paper-2)); cursor: pointer; overflow: hidden; transition: opacity 0.18s var(--ease-ink), transform 0.18s var(--ease-ink); }
+.lx-leans .cut span { display: block; padding: 0 6px; overflow: hidden; text-align: left; white-space: nowrap; font-size: 12px; color: var(--ink); }
+.lx-leans .cut .top span { color: var(--paper); font-weight: 600; }
 .lx-leans .cut .top { background: var(--gold); }
-.lx-leans .cut button:hover, .lx-leans .cut button:focus-visible { background: var(--ink); }
+.lx-leans.lit .cut button:not(.hot) { opacity: 0.4; }
+.lx-leans .cut button.hot { transform: scaleY(1.16); outline: 1.5px solid var(--ink); outline-offset: 0; z-index: 1; }
 .lx-leans .hint { margin-top: 8px; }
 
 .lx-limits ul { margin: 8px 0 0; padding-left: 1.1em; color: var(--ink-soft); font-size: var(--text-sm); max-width: 80ch; }
@@ -244,4 +324,4 @@
   .lx-clubs tbody .club button, .lx-clubs thead button, .lx-players button, .lx-near button, .lg-col h3 button { min-height: 44px; }
 }
 
-[data-quality] .lx .bar i, [data-quality] .lx-best .dots i { transition: none; }
+[data-quality] :is(.lx .bar i, .lx-best .dots i, .lx-team .coin, .lx-team .who button, .lx-team .who .bust, .lx-corners circle, .lx-leans .cut button) { transition: none; }
