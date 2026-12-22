@@ -5,12 +5,15 @@
  * Those with too few minutes to rank have a list of their own under it
  * (FewBoard.tsx), in the same rows.
  */
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { LensId } from '../out.ts';
 import { LENSES, SHORT, SKILLS } from '../out.ts';
-import { setHot, useIsHot } from '../charts/link.ts';
+import { easeHot, setHot, useHot, useIsHot } from '../charts/link.ts';
+import type { Follower } from '../spatial/core/spring.ts';
+import { ALONG, follow } from '../spatial/core/spring.ts';
 import { FindNote } from './Missing.tsx';
+import { askRow, askScore, leave, peek } from './preview/peek.ts';
 import { FesBar, LeagueTag, Segmented } from './primitives.tsx';
 
 /** The feed's own position; where it only says "midfielder", the one worked out from where they play. */
@@ -27,7 +30,7 @@ const val = (r: Ranked, l: (typeof LENSES)[number]) => (l.id === 'all' ? r.all :
 const First = ({ r }: { r: Ranked }) => (r.few ? <>{Math.round(r.o!.c.min)}<span className="sr"> minutes</span></> : <>{r.rank}{r.mix && <span className="mixp">{r.mix}</span>}</>);
 const top = (r: Ranked) => !r.few && r.rank <= 10;
 
-export const Row = memo(function Row({ r, on, by, onSelect }: { r: Ranked; on: boolean; by: LensId; onSelect: (key: string) => void }) {
+export const Row = memo(function Row({ r, on, second, by, onSelect }: { r: Ranked; on: boolean; /** Pinned beside the one chosen. */ second?: boolean; by: LensId; onSelect: (key: string) => void }) {
   const hot = useIsHot(r.key);
   const move = (e: React.KeyboardEvent<HTMLTableRowElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -40,9 +43,10 @@ export const Row = memo(function Row({ r, on, by, onSelect }: { r: Ranked; on: b
     }
   };
   return (
-    <tr tabIndex={0} aria-selected={on} className={`${top(r) ? 'top' : ''}${hot ? ' hot' : ''}`.trim() || undefined}
-      onClick={() => onSelect(r.key)} onKeyDown={move} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); }}
-      onPointerLeave={() => setHot(null)} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setHot(r.key); }} onBlur={() => setHot(null)}>
+    <tr tabIndex={0} data-k={r.key} aria-selected={on} className={`${top(r) ? 'top' : ''}${hot ? ' hot' : ''}${second ? ' second' : ''}`.trim() || undefined}
+      onClick={() => onSelect(r.key)} onKeyDown={move} onPointerEnter={(e) => { if (e.pointerType !== 'touch') setHot(r.key); askRow.enter(r.key, e); }} onPointerMove={(e) => askRow.move(r.key, e)}
+      onPointerLeave={() => { if (peek.open()?.keyed) return; easeHot(); leave(); }} onBlur={() => { setHot(null); peek.out(); }}
+      onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) { setHot(r.key); peek.now({ kind: 'player', key: r.key, from: 'row', el: e.currentTarget, keyed: true }); } }}>
       <td className="n rank"><First r={r} /></td>
       <td className="l">
         <div className="who">
@@ -77,15 +81,53 @@ export function Item({ r, on, by, onSelect }: { r: Ranked; on: boolean; by: Lens
   );
 }
 
-export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by, setBy }: {
+/**
+ * The slip of paper under the row being pointed at. There is one for the whole
+ * list: it slides from row to row, and the rows themselves never move, so the
+ * columns stay in line. Pointed at from the chart, it goes to that player's
+ * row if the list is showing it.
+ */
+function Lift({ list }: { list: React.RefObject<HTMLDivElement | null> }) {
+  const hot = useHot();
+  const slip = useRef<HTMLElement>(null);
+  const to = useRef<Follower | null>(null);
+  const tall = useRef(0);
+  useLayoutEffect(() => {
+    const row = hot ? list.current?.querySelector<HTMLElement>(`tr[data-k="${CSS.escape(hot)}"]`) : null;
+    const up = row && row.offsetParent ? row : null;
+    to.current ??= follow([0, 0, 0], ([y, h, on]) => {
+      const el = slip.current;
+      if (!el) return;
+      el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) scale(${(0.985 + 0.015 * on).toFixed(4)})`;
+      // rows are nearly all as tall as each other, and a new height is a new layout
+      if (Math.abs(h - tall.current) > 0.5) el.style.height = `${(tall.current = h)}px`;
+      el.style.opacity = on.toFixed(3);
+    }, { pace: ALONG, near: 0.01 });
+    const [y, h, on] = to.current.now();
+    if (!up) return to.current.to([y, h, 0]);
+    // it comes up where it is asked for, and only slides once it is up
+    if (on < 0.05) to.current.to([up.offsetTop, up.offsetHeight, on], true);
+    to.current.to([up.offsetTop, up.offsetHeight, 1]);
+  }, [hot, list]);
+  useEffect(() => () => to.current?.stop(), []);
+  return <i ref={slip} className="lift" aria-hidden="true" />;
+}
+
+export function OutBoard({ rows, query, elsewhere, word, selected, second, reach = true, onSelect, onPress, by, setBy }: {
   rows: readonly Ranked[]; query?: string;
   /** Whom the search finds that this list leaves out. */
   elsewhere?: { key: string; name: string; where: string; go: () => void }[];
   /** What the search itself has to say. */
   word?: string;
   selected: string | null;
+  /** Pinned beside the one chosen. */
+  second?: string | null;
+  /** Grow the list until it shows whoever is chosen. */
+  reach?: boolean;
   /** The player pressed, and everyone on the list as it stands, in order. */
   onSelect: (key: string, order: string[]) => void;
+  /** What pressing a row of the table does, where that is not the same: the page beside it can answer. */
+  onPress?: (key: string, order: string[]) => void;
   by: LensId; setBy: (l: LensId) => void;
 }) {
   const [flip, setFlip] = useState(false);
@@ -104,13 +146,17 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
   }, [rows, flip, byName]);
   // the selected row stays visible: grow the list to reach it
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || !reach) return;
     const at = sorted.findIndex((r) => r.key === selected);
     if (at >= shown) setShown(Number.isFinite(STEP) ? Math.ceil((at + 1) / STEP) * STEP : Infinity);
-  }, [selected, sorted]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected, sorted, reach]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useRef<(key: string) => void>(() => undefined);
   pick.current = (key) => onSelect(key, sorted.map((r) => r.key));
   const [select] = useState(() => (key: string) => pick.current(key));
+  const press = useRef(pick.current);
+  press.current = (key) => (onPress ?? onSelect)(key, sorted.map((r) => r.key));
+  const [pressed] = useState(() => (key: string) => press.current(key));
+  const box = useRef<HTMLDivElement>(null);
   const visible = sorted.slice(0, shown);
   const other = elsewhere?.length ? (
     <p className="elsewhere hint">Not on this list: {elsewhere.map((e) => <button key={e.key} type="button" className="chip" onClick={e.go}>{e.name} <span className="why">{e.where}</span></button>)}</p>
@@ -131,13 +177,15 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
     const on = l.id === by && !byName;
     return (
       <th key={l.id} scope="col" className={l.id === by ? 'fes' : 'n'} aria-sort={on ? (flip ? 'ascending' : 'descending') : 'none'}>
-        <button type="button" title={`${l.name}: ${l.what}. Press to rank by it.`} aria-label={l.name}
+        <button type="button" title={onPress ? undefined : `${l.name}: ${l.what}. Press to rank by it.`} aria-label={l.name}
+          {...(onPress && { ...askScore(l.id, 'head'), onBlur: () => peek.out(), onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) peek.now({ kind: 'score', key: l.id, from: 'head', el: e.currentTarget, keyed: true }); } })}
           onClick={() => { if (l.id !== by) setBy(l.id); else if (byName) setByName(false); else setFlip((f) => !f); }}>{l.col}{on ? arrow : ''}</button>
       </th>
     );
   };
   return (
-    <div className="board outboard">
+    <div ref={box} className="board outboard lifts">
+      <Lift list={box} />
       <table className="lb">
         <thead>
           <tr>
@@ -149,7 +197,7 @@ export function OutBoard({ rows, query, elsewhere, word, selected, onSelect, by,
           </tr>
         </thead>
         <tbody>
-          {visible.map((r) => <Row key={r.key} r={r} on={r.key === selected} by={by} onSelect={select} />)}
+          {visible.map((r) => <Row key={r.key} r={r} on={r.key === selected} second={r.key === second} by={by} onSelect={pressed} />)}
         </tbody>
       </table>
       <ol className="lb-list" aria-label="Players">

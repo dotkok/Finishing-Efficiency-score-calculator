@@ -1,0 +1,31 @@
+/* The whole pitch (WholePitch.tsx) is three sheets, one over the other wherever
+ * it is shown: the pitch, the crowd, and whoever is asked about. */
+.pchart .sheets { position: relative; }
+.pchart .sheets > svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+.pchart .sheets > svg:last-child { position: relative; pointer-events: auto; }
+.pchart.deep .sheets > svg:focus { outline: none; }
+.pchart.deep .sheets > svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; border-radius: 4px; }
+/* seven thousand dots, painted once: on a layer of their own, neither fading them nor moving a line over them paints them again */
+.pchart.deep .crowd { will-change: opacity; }
+.pchart.deep .sheets > svg:last-child { will-change: transform; }
+.pchart.deep .crowd { transition: opacity 0.18s var(--ease-ink); }
+.pchart.deep.asked .crowd { opacity: 0.42; }
+.pchart .rowname.asked { fill: var(--gold); }
+.thread { pointer-events: none; transition: opacity 0.18s var(--ease-ink); }
+.thread.back { opacity: 0.34; }
+.thread.hid { opacity: 0; }
+.thread path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.thread .line { stroke: var(--gold); }
+.thread .mk { fill: var(--gold); stroke: var(--paper-2); stroke-width: 2; transition: r 0.12s var(--ease-ink); }
+.thread circle { transform-box: fill-box; transform-origin: center; }
+.thread.b .line { stroke: var(--ink); }
+.thread.b .mk { fill: var(--ink); }
+.thread.hot .line { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.thread.hot .mk { fill: var(--paper-2); stroke: var(--ink); stroke-width: 1.5; }
+.thread mask path { stroke: #fff; stroke-width: 12; }
+.thread .under path { stroke: rgba(21, 21, 21, 0.16); stroke-width: 3; }
+.thread .under circle { fill: rgba(21, 21, 21, 0.16); }
+.dark .thread .under path { stroke: rgba(0, 0, 0, 0.75); stroke-width: 5; }
+.dark .thread .under circle { fill: rgba(0, 0, 0, 0.75); }
+.pchart .thread:is(.b, .hot) .v { fill: var(--ink); }
+[data-quality] :is(.pchart.deep .crowd, .thread, .thread .mk) { transition: none; }

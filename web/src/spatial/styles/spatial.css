@@ -1,0 +1,67 @@
+/* Depth, in paper and ink (src/spatial/README.md). Colours are the page's own
+ * tokens, with the portfolio's paper mode as the fallback. */
+@property --sp-open { syntax: '<number>'; inherits: true; initial-value: 1; }
+
+.sp-stage, .sp-pop {
+  --sp-ink: var(--ink, #151515); --sp-paper: var(--paper, #f7f2e8); --sp-back: var(--paper-2, #efe8d8);
+  --sp-line: var(--line, rgba(21, 21, 21, 0.18)); --sp-accent: var(--gold, #7d6330);
+  /* on a black page a dark shadow says nothing: the edge catches the light instead */
+  --sp-shade: rgba(21, 21, 21, 0.2); --sp-edge: transparent;
+}
+.dark :is(.sp-stage, .sp-pop) { --sp-shade: rgba(0, 0, 0, 0.9); --sp-edge: color-mix(in srgb, var(--sp-ink) 26%, transparent); }
+
+/* ── The card ────────────────────────────────────────────────────────── */
+/* opacity belongs here: on the card itself it would press the layers flat */
+.sp-stage { position: relative; perspective: 900px; }
+.sp-card {
+  position: relative; transform-style: preserve-3d; padding: 14px 16px; color: var(--sp-ink);
+  transform: rotateX(calc(var(--rest-x, 0deg) + var(--rx, 0deg))) rotateY(calc(var(--rest-y, 0deg) + var(--ry, 0deg)));
+}
+.sp-face, .sp-sheet { position: absolute; inset: 0; border: 1px solid var(--sp-line); border-radius: 0.5rem; }
+.sp-face { background: var(--sp-paper); box-shadow: inset 0 1px 0 var(--sp-edge); }
+.sp-sheet {
+  background: color-mix(in srgb, var(--sp-back) 86%, var(--sp-ink) calc(var(--n) * 3%));
+  transform: translate3d(calc(var(--n) * 2.5px), calc(var(--n) * 3px), calc(var(--n) * -13px)) rotate(calc((var(--n) - 0.5) * 0.45deg));
+}
+/* only the sheet at the back throws a shadow on the page */
+.sp-card > .sp-sheet:first-child { box-shadow: 0 2px 3px var(--sp-shade), 0 16px 30px -8px var(--sp-shade); }
+.sp-z { transform: translateZ(calc(var(--z, 0) * (1px + var(--near, 0) * 0.45px))); }
+
+/* ── The card that comes and goes ────────────────────────────────────── */
+.sp-pop { position: fixed; z-index: 88; left: 0; top: 0; width: max-content; max-width: calc(100vw - 20px); pointer-events: none; will-change: transform; }
+.sp-pop[data-side="left"] { --rest-y: 4deg; }
+.sp-pop[data-side="right"] { --rest-y: -4deg; }
+.sp-pop[data-side="above"] { --rest-x: 4deg; }
+.sp-pop[data-side="below"] { --rest-x: -4deg; }
+.sp-tether { position: fixed; z-index: 87; left: 0; top: 0; width: 1px; height: 1px; margin-top: -0.5px; background: color-mix(in srgb, var(--ink, #151515) 55%, transparent); transform-origin: 0 50%; transform: scaleX(0); pointer-events: none; }
+
+/* a sheet of paper on its way from one surface to the next (core/carry.ts) */
+.sp-sheet-grow { position: absolute; inset: -1px; z-index: -1; border: 1px solid var(--line, rgba(21, 21, 21, 0.18)); border-radius: 0.5rem; background: var(--paper-2, #efe8d8); transform-origin: 0 0; pointer-events: none; }
+
+/* ── What it is made of ──────────────────────────────────────────────── */
+.sp-stack { position: relative; animation: sp-open 0.52s cubic-bezier(0.22, 1, 0.36, 1) 0.06s backwards; }
+@keyframes sp-open { from { --sp-open: 0; } }
+.sp-solid { position: absolute; transform-style: preserve-3d; }
+.sp-slab { position: absolute; transform-style: preserve-3d; transform: translateY(calc(var(--shut) + (var(--open) - var(--shut)) * var(--sp-open))); }
+.sp-slab i { position: absolute; display: block; outline: 1px solid color-mix(in srgb, var(--sp-ink) 26%, transparent); outline-offset: -0.5px; }
+.sp-slab .top { background: color-mix(in srgb, var(--sp-paper) 94%, var(--sp-ink)); }
+.sp-slab .front { background: color-mix(in srgb, var(--sp-back) 88%, var(--sp-ink)); }
+.sp-slab .end { background: color-mix(in srgb, var(--sp-back) 72%, var(--sp-ink)); }
+.sp-slab .front b { position: absolute; inset: 0; background: var(--sp-accent); transform-origin: 0 50%; }
+.sp-slab .front.none { background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--sp-ink) 22%, transparent) 3px 4px), var(--sp-back); }
+.sp-stack-lines { position: absolute; left: 0; top: 0; overflow: visible; }
+.sp-stack-lines path { fill: none; stroke: color-mix(in srgb, var(--sp-ink) 38%, transparent); stroke-width: 1; }
+.sp-stack-words { position: absolute; top: 0; list-style: none; margin: 0; padding: 0; font-size: 0.8125rem; line-height: 1.25; }
+.sp-stack-words li { position: absolute; left: 0; right: 0; display: flex; align-items: baseline; gap: 8px; transform: translateY(-50%); white-space: nowrap; }
+.sp-stack-words span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sp-stack-words :is(b, em) { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.75rem; font-style: normal; font-weight: 400; text-align: right; }
+.sp-stack-words b { min-width: 2.6em; }
+.sp-stack-words em { min-width: 2.2em; color: var(--sp-accent); }
+
+/* ── Less motion ─────────────────────────────────────────────────────── */
+[data-quality] .sp-stack { animation: none; }
+[data-quality] .sp-pop[data-side] { --rest-x: 0deg; --rest-y: 0deg; }
+@media (prefers-reduced-motion: reduce) {
+  .sp-stack { animation: none; }
+  .sp-pop[data-side] { --rest-x: 0deg; --rest-y: 0deg; }
+}

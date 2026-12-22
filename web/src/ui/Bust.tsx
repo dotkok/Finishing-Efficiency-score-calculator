@@ -17,10 +17,22 @@ const initials = (n: string) => {
   return (w.length > 1 ? w[0][0] + w[w.length - 1][0] : n.slice(0, 2)).toUpperCase();
 };
 
+/** Pictures that have already come, so somebody seen a moment ago is not shown as initials first. */
+const seen = new Set<number>();
+const urlOf = (pid: number) => `https://sports.bzzoiro.com/img/player/${pid}/?sor=true&bg=transparent`;
+/** Fetch the picture of whoever is likely to be pointed at next. */
+export function expect(pid: number | null | undefined) {
+  if (!pid || seen.has(pid)) return;
+  const im = new Image();
+  im.referrerPolicy = 'no-referrer';
+  im.onload = () => { if (im.naturalWidth > 1) seen.add(pid); };
+  im.src = urlOf(pid);
+}
+
 export function Bust({ pid, name, tone }: { pid: number | null; name: string; tone?: 'a' | 'b' | 'small' }) {
-  const [s, setS] = useState<'wait' | 'in' | 'none'>('wait');
+  const [s, setS] = useState<'wait' | 'in' | 'none'>(pid && seen.has(pid) ? 'in' : 'wait');
   const [tries, setTries] = useState(0);
-  useEffect(() => { setS('wait'); setTries(0); }, [pid]);
+  useEffect(() => { setS(pid && seen.has(pid) ? 'in' : 'wait'); setTries(0); }, [pid]);
   // the initials stay while it waits; a failure is tried again, twice, and only
   // then given up (a picture the service does not have comes back 1 px wide)
   const failed = () => {
@@ -32,8 +44,8 @@ export function Bust({ pid, name, tone }: { pid: number | null; name: string; to
     <span className={`bust ${tone ?? ''} ${s}`} aria-hidden="true">
       <span className="bust-i">{initials(name)}</span>
       {pid && s !== 'none' && (
-        <img key={`${pid}-${tries}`} src={`https://sports.bzzoiro.com/img/player/${pid}/?sor=true&bg=transparent${tries ? `&try=${tries}` : ''}`} alt="" width={128} height={128}
-          referrerPolicy="no-referrer" onLoad={(e) => setS(e.currentTarget.naturalWidth > 1 ? 'in' : 'none')} onError={failed} />
+        <img key={`${pid}-${tries}`} src={`${urlOf(pid)}${tries ? `&try=${tries}` : ''}`} alt="" width={128} height={128}
+          referrerPolicy="no-referrer" onLoad={(e) => { const ok = e.currentTarget.naturalWidth > 1; if (ok) seen.add(pid); setS(ok ? 'in' : 'none'); }} onError={failed} />
       )}
     </span>
   );

@@ -1,0 +1,78 @@
+/** The one card that answers the pointer, wherever on the board page it asks. */
+import { useEffect, useMemo, useState } from 'react';
+import type { Ranked } from '../../model.ts';
+import type { LensId, OutData } from '../../out.ts';
+import { roleOf } from '../../out.ts';
+import type { Spot } from '../../spatial/components/Popup.tsx';
+import { Popup } from '../../spatial/components/Popup.tsx';
+import type { Box } from '../../spatial/core/place.ts';
+import { boxOf } from '../../spatial/core/place.ts';
+import { expect } from '../Bust.tsx';
+import { MeasureCard } from './MeasureCard.tsx';
+import type { Peek as Asked } from './peek.ts';
+import { peek, usePeek } from './peek.ts';
+import { PlayerCard } from './PlayerCard.tsx';
+import './preview.css';
+
+const ID = 'peek-card';
+/** The window under whatever is stuck to its top, and over the tabs at its foot. */
+function view(): Box {
+  const top = Math.max(0, document.querySelector('.filters')?.getBoundingClientRect().bottom ?? 0);
+  const h = window.innerHeight - (document.querySelector<HTMLElement>('.tabbar')?.offsetHeight ?? 0);
+  return { x: 0, y: top < h / 2 ? top : 0, w: document.documentElement.clientWidth, h: h - (top < h / 2 ? top : 0) };
+}
+function spotOf(p: Asked): Spot {
+  const b = boxOf(p.el.getBoundingClientRect());
+  if (p.kind === 'score') return p.from === 'head' ? { by: b, sides: ['below', 'above'], align: 'end' } : { by: b, sides: ['left', 'below', 'above'], gap: 26 };
+  if (p.from === 'row') return { by: { ...b, w: b.w - 8 }, sides: p.up ? ['below', 'above'] : ['above', 'below'], align: 'end', gap: 9 };
+  const t = { x: b.x + p.tip!.x, y: b.y + p.tip!.y };
+  // beside the chart where there is room, so the line being read stays clear; over or under the row where there is not
+  // there, it is tied to the score's name, which is lit: a line on to the dot would run through the word and the crowd
+  const name = p.el.querySelector(`[data-i="${p.skill}"]`)?.getBoundingClientRect();
+  return b.x > 330 ? { by: { x: b.x, y: t.y - 1, w: b.w, h: 2 }, sides: ['left'], gap: 12, tip: name && { x: name.left, y: name.top + name.height / 2, off: 5 } }
+    : { by: { x: t.x - 1, y: t.y - 30, w: 2, h: 60 }, sides: ['above', 'below'], gap: 4, tip: { ...t, off: 8 } };
+}
+
+export function Peek({ out, board, few, by, a, lead }: {
+  out: OutData; board: readonly Ranked[]; few: readonly Ranked[] | null; by: LensId;
+  /** Pinned. */
+  a: Ranked | null; lead: Ranked | null;
+}) {
+  const p = usePeek();
+  const who = p?.kind === 'player' ? board.find((r) => r.key === p.key) ?? few?.find((r) => r.key === p.key) ?? null : null;
+  const shown = p && (p.kind === 'score' ? !!(a ?? lead) : !!who) ? p : null;
+  const [moved, setMoved] = useState(0);
+  const spot = useMemo(() => (shown ? spotOf(shown) : null), [shown, moved]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const shut = () => peek.cancel();
+    // the pointer has moved on when the page scrolls under it; a key brings its row into view, and the card goes along
+    const scrolled = () => (peek.open()?.keyed ? setMoved((n) => n + 1) : shut());
+    window.addEventListener('scroll', scrolled, { passive: true, capture: true });
+    window.addEventListener('resize', shut);
+    return () => {
+      window.removeEventListener('scroll', scrolled, { capture: true });
+      window.removeEventListener('resize', shut);
+      peek.cancel();
+    };
+  }, []);
+  // the rows either side are who comes next
+  useEffect(() => {
+    if (shown?.from !== 'row') return;
+    for (const el of [shown.el.previousElementSibling, shown.el.nextElementSibling]) {
+      const k = (el as HTMLElement | null)?.dataset.k;
+      if (k) expect((board.find((r) => r.key === k) ?? few?.find((r) => r.key === k))?.o?.pid);
+    }
+  }, [shown, board, few]);
+  useEffect(() => {
+    if (!shown?.keyed) return;
+    const el = shown.el;
+    el.setAttribute('aria-describedby', ID);
+    return () => el.removeAttribute('aria-describedby');
+  }, [shown]);
+  return (
+    <Popup spot={spot} id={ID} view={view}>
+      {shown?.kind === 'score' ? <MeasureCard key={shown.key} id={shown.key} out={out} p={(a ?? lead)!} board={board} ranks={shown.from === 'name' || shown.key !== by} />
+        : who && shown ? <PlayerCard r={who} board={board} many={roleOf(out, who.o!.role).many} by={by} skill={shown.kind === 'player' ? shown.skill : undefined} against={who.key === a?.key ? null : a} /> : null}
+    </Popup>
+  );
+}

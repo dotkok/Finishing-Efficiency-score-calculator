@@ -14,11 +14,13 @@ import { Item, Row } from './OutBoard.tsx';
 
 const STEP = 25;
 
-export function FewBoard({ rows, role, searching, selected, onSelect, by }: {
+export function FewBoard({ rows, role, searching, selected, second, onSelect, onPress, by }: {
   rows: readonly Ranked[]; role: Role;
   /** The list is only those a search has found. */
   searching: boolean;
-  selected: string | null; onSelect: (key: string) => void; by: LensId;
+  selected: string | null; second?: string | null; onSelect: (key: string) => void;
+  /** Pressing a row of the table (OutBoard.tsx). */
+  onPress?: (key: string) => void; by: LensId;
 }) {
   const [shown, setShown] = useState(STEP);
   useEffect(() => setShown(STEP), [rows]);
@@ -28,7 +30,7 @@ export function FewBoard({ rows, role, searching, selected, onSelect, by }: {
     if (at >= 0) setShown((s) => (at >= s ? Math.ceil((at + 1) / STEP) * STEP : s));
   }, [selected, rows]);
   const pick = useRef(onSelect);
-  pick.current = onSelect;
+  pick.current = onPress ?? onSelect;
   const [select] = useState(() => (key: string) => pick.current(key));
   if (!rows.length) return null;
   const list = rows.slice(0, shown);
@@ -46,7 +48,7 @@ export function FewBoard({ rows, role, searching, selected, onSelect, by }: {
             {LENSES.map((l) => <th key={l.id} scope="col" className={l.id === by ? 'fes' : 'n'}><span className="th" title={`${l.name}: ${l.what}`}>{l.col}</span></th>)}
           </tr>
         </thead>
-        <tbody>{list.map((r) => <Row key={r.key} r={r} on={r.key === selected} by={by} onSelect={select} />)}</tbody>
+        <tbody>{list.map((r) => <Row key={r.key} r={r} on={r.key === selected} second={r.key === second} by={by} onSelect={select} />)}</tbody>
       </table>
       <ol className="lb-list" aria-label={`Players under ${NEED} minutes`}>
         {list.map((r) => <Item key={r.key} r={r} on={r.key === selected} by={by} onSelect={onSelect} />)}

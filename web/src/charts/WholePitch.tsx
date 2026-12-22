@@ -3,15 +3,24 @@
  * finishing at the top, and a dot for every player in the position. Point at
  * anyone to follow them through every row; press a score's name to rank by
  * it; drag along a row to keep only the players in that stretch.
+ *
+ * With `pins` (the board page, 2026-12-22) it has depth: the crowd is a sheet of
+ * its own that steps back while someone is pointed at, their line is drawn over
+ * it (Thread.tsx), their card opens beside the chart (ui/preview/Peek.tsx), and
+ * pressing pins them. The arrow keys do all of it too.
  */
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Delaunay, scaleLinear } from 'd3';
 import type { Ranked } from '../model.ts';
 import type { LensId } from '../out.ts';
 import { SKILLS } from '../out.ts';
 import { Tip } from './kit.tsx';
+import { askPlayer, askScore, leave, peek } from '../ui/preview/peek.ts';
 import type { Spot } from './link.ts';
-import { setHot, useHot, useSpot } from './link.ts';
+import { easeHot, setHot, useHot, useSpot } from './link.ts';
+import type { Stop } from './Thread.tsx';
+import { Thread } from './Thread.tsx';
+import './whole.css';
 
 export type Keep = Partial<Record<number, [number, number]>>;
 export const kept = (r: Ranked, k: Keep) => Object.entries(k).every(([i, q]) => {
@@ -70,9 +79,16 @@ const Dots = memo(function Dots({ dots, rad, out }: { dots: Dot[]; rad: number; 
   );
 });
 
-export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep, tall }: {
+export interface Pins {
+  /** A player is pressed: pinned, or opened if they already are. */
+  press: (key: string) => void;
+  /** `a` has been pinned, and is not only the leader. */
+  held: boolean;
+}
+
+export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep, tall, pins }: {
   w: number; board: readonly Ranked[]; a: Ranked | null; b?: Ranked | null; by: LensId; setBy?: (l: LensId) => void;
-  onSelect: (k: string) => void; keep?: Keep; setKeep?: (k: Keep) => void; tall?: boolean;
+  onSelect: (k: string) => void; keep?: Keep; setKeep?: (k: Keep) => void; tall?: boolean; pins?: Pins;
 }) {
   const narrow = w < 420;
   const H = narrow ? 500 : tall ? 520 : 440;
@@ -105,7 +121,10 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   }, [board, X, rad, rh]); // eslint-disable-line react-hooks/exhaustive-deps
   const del = useMemo(() => Delaunay.from(dots, (d: Dot) => d.x, (d: Dot) => d.y), [dots]);
   const dim = useMemo(() => (r: Ranked) => (!!spot && !spot.has(r.key)) || (!!keep && !kept(r, keep)), [spot, keep]);
-  const [mine, setMine] = useState<Dot | null>(null);
+  const [asks, setMine] = useState<Dot | null>(null);
+  // a dot is pointed at for as long as its player is lit, so the gap to the next one is not a gap
+  const mine = asks && hot === asks.r.key ? asks : null;
+  useEffect(() => setMine((m) => (m && m.r.key !== hot ? null : m)), [hot]);
   const [brush, setBrush] = useState<{ i: number; a: number; b: number } | null>(null);
   const from = useRef<{ x: number; i: number } | null>(null);
   const dragged = useRef(false);
@@ -118,22 +137,90 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
     if (!dots.length) return null;
     const [x, y] = at(e);
     const d = dots[del.find(x, y)];
-    return d && Math.hypot(d.x - x, d.y - y) < 18 ? d : null;
+    return d && Math.hypot(d.x - x, d.y - y) < (pins && mine ? 26 : 18) ? d : null;
   };
   const point = (d: Dot | null) => {
-    setMine(d);
+    if (!d && pins) return easeHot();
+    setMine((m) => (m?.r === d?.r && m?.i === d?.i ? m : d));
     setHot(d?.r.key ?? null);
+  };
+  /** What the keys have come to, read out. */
+  const [said, setSaid] = useState('');
+  /** Ask for a dot's card: when the pointer has rested, or at once for a key. */
+  const ask = (d: Dot, e: React.PointerEvent | null) => {
+    const el = svg.current!;
+    const about = { kind: 'player', key: d.r.key, skill: d.i, from: 'dot', el, tip: { x: d.x, y: d.y } } as const;
+    if (e) askPlayer(about, e.clientX, e.clientY);
+    else peek.now({ ...about, keyed: true });
+  };
+  // left and right walk a row from score to score; up and down follow the same player to the next row
+  const walk = (e: React.KeyboardEvent) => {
+    if (!pins || !dots.length) return;
+    const go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+    if ((e.key === 'Enter' || e.key === ' ') && mine) {
+      e.preventDefault();
+      return pins.press(mine.r.key);
+    }
+    if (!go) return;
+    e.preventDefault();
+    const home = SKILLS.find((l) => l.id === by)?.i ?? SKILLS[SKILLS.length - 1].i;
+    let d = mine ?? null;
+    if (!d) d = dots.find((p) => p.i === home && p.r.key === a?.key) ?? dots.find((p) => p.i === home) ?? dots[0];
+    else if (go[0]) {
+      const row = dots.filter((p) => p.i === d!.i).sort((p, q) => p.r.o!.s[p.i]! - q.r.o!.s[q.i]! || (p.r.key < q.r.key ? -1 : 1));
+      d = row[Math.max(0, Math.min(row.length - 1, row.indexOf(d) + go[0]))];
+    } else {
+      for (let i = d.i + go[1]; i >= 0 && i < SKILLS.length; i += go[1]) {
+        const p = dots.find((q) => q.i === i && q.r === d!.r);
+        if (p) { d = p; break; }
+      }
+    }
+    point(d);
+    ask(d, null);
+    setSaid(`${d.r.name}, ${SKILLS.find((l) => l.i === d!.i)!.name} ${d.r.o!.s[d.i]!.toFixed(1)}`);
   };
   const line = (r: Ranked) => SKILLS.filter((l) => r.o!.s[l.i] !== null && r.o!.s[l.i] !== undefined)
     .map((l, k) => `${k ? 'L' : 'M'} ${X(r.o!.s[l.i]!).toFixed(1)} ${Y(l.i).toFixed(1)}`).join(' ');
-  const follow = hot && hot !== a?.key && hot !== b?.key ? board.find((r) => r.key === hot) : null;
+  const held = !!pins?.held;
+  const own = hot && (hot === a?.key ? a : hot === b?.key ? b : null);
+  // with depth, whoever is pointed at has the one line, whoever they are: it is never taken away between two players
+  const follow = own ? (pins ? own : null) : hot ? board.find((r) => r.key === hot) : null;
+  // over somebody pinned it lies on the line they have, unseen, and goes on from there
+  const under = held && !!own;
   const marks: [Ranked, string][] = [...(b ? [[b, 'b'] as [Ranked, string]] : []), ...(a ? [[a, 'a'] as [Ranked, string]] : [])];
+  const stopsOf = (r: Ranked): Stop[] => SKILLS.filter((l) => r.o!.s[l.i] !== null && r.o!.s[l.i] !== undefined).map((l) => ({ i: l.i, x: X(r.o!.s[l.i]!), y: Y(l.i), v: r.o!.s[l.i]! }));
+  const lines = useMemo(() => (pins ? { a: a && stopsOf(a), b: b && stopsOf(b), hot: follow && stopsOf(follow) } : null), [!pins, a, b, follow, X, rh]); // eslint-disable-line react-hooks/exhaustive-deps
+  // whoever was being followed when they were pinned has their line there already: it is not drawn twice
+  const asked = useRef<string | null>(null);
+  useEffect(() => { if (follow) asked.current = follow.key; }, [follow]);
   const pw = w - L - R;
   const cx = L + pw / 2;
   const ph = y1 - y0;
   return (
-    <div className="fchart pchart">
-      <svg ref={svg} width={w} height={H} role="img" aria-label={`Every score for ${board.length} players, from ball-winning at the bottom to finishing at the top.${a ? ` ${a.name}: ${SKILLS.map((l) => `${l.name} ${a.o!.s[l.i]?.toFixed(1) ?? 'none'}`).join(', ')}.` : ''}`}
+    <div className={`fchart pchart${pins ? ' deep' : ''}${pins && follow ? ' asked' : ''}`}>
+      <div className="sheets">
+      <svg width={w} height={H} aria-hidden="true">
+        <g className="pbg">
+          <rect x={L} y={y0} width={pw} height={ph} />
+          <path d={`M${L} ${y0 + ph / 2}H${L + pw}`} />
+          <circle cx={cx} cy={y0 + ph / 2} r={ph * 0.1} />
+          {[0, 1].map((e) => (
+            <g key={e}>
+              <rect x={cx - pw * 0.296} y={e ? y1 - ph * 0.157 : y0} width={pw * 0.592} height={ph * 0.157} />
+              <rect x={cx - pw * 0.135} y={e ? y1 - ph * 0.052 : y0} width={pw * 0.27} height={ph * 0.052} />
+              <path className="goal" d={`M${cx - pw * 0.055} ${e ? y1 : y0}h${pw * 0.11}`} />
+            </g>
+          ))}
+        </g>
+        <line className="parity" x1={X(5)} x2={X(5)} y1={y0} y2={y1} />
+        {SKILLS.map((l) => {
+          const q = brush?.i === l.i ? [brush.a, brush.b] : keep?.[l.i] ? keep[l.i]!.map((v) => X(v)) : null;
+          return q && <rect key={l.id} className="zoombox" x={q[0]} y={Y(l.i) - rh / 2 + 3} width={Math.max(1, q[1] - q[0])} height={rh - 6} />;
+        })}
+      </svg>
+      <svg className="crowd" width={w} height={H} aria-hidden="true"><Dots dots={dots} rad={rad} out={dim} /></svg>
+      <svg ref={svg} width={w} height={H} role={pins ? 'application' : 'img'} tabIndex={pins ? 0 : undefined} onKeyDown={pins && walk} onBlur={pins && (() => { point(null); peek.out(); })}
+        aria-label={`Every score for ${board.length} players, from ball-winning at the bottom to finishing at the top.${a ? ` ${a.name}: ${SKILLS.map((l) => `${l.name} ${a.o!.s[l.i]?.toFixed(1) ?? 'none'}`).join(', ')}.` : ''}${pins ? ' The left and right arrows walk a row from player to player, up and down follow one to the next score, and Enter pins them.' : ''}`}
         onPointerDown={(e) => {
           dragged.current = false;
           const [x, y] = at(e);
@@ -147,49 +234,44 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
             dragged.current = true;
             point(null);
             setBrush({ i: from.current.i, a: Math.min(x, from.current.x), b: Math.max(x, from.current.x) });
-          } else point(near(e));
+          } else {
+            const d = pins && x < L ? null : near(e);
+            point(d);
+            if (!pins || e.pointerType === 'touch') return;
+            if (d) ask(d, e);
+            else if (x >= L || !(e.target as Element).classList.contains('rowname')) leave();
+          }
         }}
         onPointerUp={() => {
           if (brush && setKeep) setKeep({ ...keep, [brush.i]: [Math.max(0, X.invert(brush.a)), Math.min(10, X.invert(brush.b))] });
           from.current = null;
           setBrush(null);
         }}
-        onPointerLeave={() => { if (!from.current) point(null); }}
+        onPointerLeave={() => { if (!from.current) { point(null); leave(); } }}
         onClick={(e) => {
           if (dragged.current) {
             dragged.current = false;
             return;
           }
           const d = near(e);
-          if (d) onSelect(d.r.key);
+          if (d) (pins?.press ?? onSelect)(d.r.key);
         }}>
-        <g className="pbg" aria-hidden="true">
-          <rect x={L} y={y0} width={pw} height={ph} />
-          <path d={`M${L} ${y0 + ph / 2}H${L + pw}`} />
-          <circle cx={cx} cy={y0 + ph / 2} r={ph * 0.1} />
-          {[0, 1].map((e) => (
-            <g key={e}>
-              <rect x={cx - pw * 0.296} y={e ? y1 - ph * 0.157 : y0} width={pw * 0.592} height={ph * 0.157} />
-              <rect x={cx - pw * 0.135} y={e ? y1 - ph * 0.052 : y0} width={pw * 0.27} height={ph * 0.052} />
-              <path className="goal" d={`M${cx - pw * 0.055} ${e ? y1 : y0}h${pw * 0.11}`} />
-            </g>
-          ))}
-        </g>
-        <line className="parity" x1={X(5)} x2={X(5)} y1={y0} y2={y1} aria-hidden="true" />
-        {SKILLS.map((l) => {
-          const q = brush?.i === l.i ? [brush.a, brush.b] : keep?.[l.i] ? keep[l.i]!.map((v) => X(v)) : null;
-          return (
-            <g key={l.id}>
-              {q && <rect className="zoombox" x={q[0]} y={Y(l.i) - rh / 2 + 3} width={Math.max(1, q[1] - q[0])} height={rh - 6} />}
-              <text className={`rowname${by === l.id ? ' on' : ''}${setBy ? ' press' : ''}`} x={L - 10} y={Y(l.i) + 4} textAnchor="end" aria-hidden="true"
-                onClick={setBy ? (e) => { e.stopPropagation(); setBy(l.id); } : undefined}>{l.name}</text>
-            </g>
-          );
-        })}
-        <Dots dots={dots} rad={rad} out={dim} />
-        {follow && <path className="run hot" d={line(follow)} />}
-        {marks.map(([r, t]) => <path key={t} className={`run ${t}`} d={line(r)} />)}
-        {marks.map(([r, t], k) => SKILLS.map((l) => {
+        {SKILLS.map((l) => (
+          <text key={l.id} data-i={l.i} className={`rowname${by === l.id ? ' on' : ''}${setBy ? ' press' : ''}${pins && mine?.i === l.i ? ' asked' : ''}`} x={L - 10} y={Y(l.i) + 4} textAnchor="end" aria-hidden="true" {...(pins && askScore(l.id, 'name'))}
+            onClick={setBy ? (e) => { e.stopPropagation(); setBy(l.id); } : undefined}>{l.name}</text>
+        ))}
+        {pins && lines && (
+          <>
+            {a && lines.a && <Thread key={held ? 'a' : 'lead'} who={a.key} stops={lines.a} tone="a" draws={held && asked.current !== a.key} back={!held && !!follow} on={mine?.r.key === a.key ? mine.i : null}
+              words={!held && follow ? undefined : { x: w - R + 6, dy: b || follow ? -3 : 4 }} />}
+            {b && lines.b && <Thread key="b" who={b.key} stops={lines.b} tone="b" draws={asked.current !== b.key} on={mine?.r.key === b.key ? mine.i : null} words={{ x: w - R + 6, dy: 13 }} />}
+            {follow && lines.hot && <Thread key={held ? 'passing' : 'asked'} who={follow.key} stops={lines.hot} tone={held ? 'hot' : 'a'} under={under} on={mine?.r.key === follow.key ? mine.i : null}
+              words={b || under ? undefined : { x: w - R + 6, dy: held ? 13 : 4 }} />}
+          </>
+        )}
+        {!pins && follow && <path className="run hot" d={line(follow)} />}
+        {!pins && marks.map(([r, t]) => <path key={t} className={`run ${t}`} d={line(r)} />)}
+        {!pins && marks.map(([r, t], k) => SKILLS.map((l) => {
           const v = r.o!.s[l.i];
           if (v === null || v === undefined) return null;
           const two = marks.length > 1;
@@ -207,7 +289,9 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
           <text x={X(10)} y={H - 8} textAnchor="end">highest</text>
         </g>
       </svg>
-      {mine && (
+      </div>
+      {pins && <p className="sr" role="status">{said}</p>}
+      {mine && !pins && (
         <Tip x={mine.x} y={mine.y} w={w}>
           <p className="tip-name">{mine.r.name}</p>
           <p className="tip-sub">{mine.r.squad} · {mine.r.league}</p>
@@ -226,7 +310,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
           ))}
           <button type="button" className="chip" onClick={() => setKeep({})}>Clear</button>
         </div>
-      ) : <p className="hint">Drag along a row to keep only the players in that stretch. Press a score’s name to rank by it.</p>)}
+      ) : <p className="hint">Drag along a row to keep only the players in that stretch. Press a score’s name to rank by it{pins && !narrow ? ', or point at it to see what it is made of' : ''}.</p>)}
     </div>
   );
 }
