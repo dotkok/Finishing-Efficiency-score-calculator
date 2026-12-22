@@ -31,8 +31,8 @@ test('every switch in the list is one the app asks about', () => {
 });
 test('a section with more than one way to be shown is one of them, whatever is said', () => {
   for (const id of Object.keys(CHOICES) as ChoiceId[]) assert.ok(CHOICES[id].one in CHOICES[id].of, id);
-  assert.equal(picked('near-look', null, ''), 'glitch');
+  assert.equal(picked('near-look', null, ''), 'list');
   assert.equal(picked('near-look', 'pitch:on near-look:star', ''), 'star');
   assert.equal(picked('near-look', 'near-look:star', '?cards=near-look:hill'), 'hill');
-  assert.equal(picked('near-look', 'near-look:nonsense', '?cards=all'), 'glitch');
+  assert.equal(picked('near-look', 'near-look:nonsense', '?cards=all'), 'list');
 });

@@ -64,14 +64,15 @@ export type CardId = keyof typeof LIST;
 /** Where there is more than on and off: one of several ways to show a section, `one` unless Studio says otherwise. */
 export interface Choice { page: string; name: string; one: string; /** Where in the app it can be seen, from the # on. */ see: string; of: Record<string, { label: string; says: string }> }
 export const CHOICES = {
-  'near-look': { page: 'A player’s page', name: 'Around them: how the ten most alike are shown', one: 'glitch', see: '#/?s=2026&role=3&p=Lamine%20Yamal%7CFC%20Barcelona%7CLa%20Liga', of: {
-    glitch: { label: 'Glitch between three', says: 'Star, then Orbit, then Branches, with the site’s glitch at every change. It waits while anybody is using the section, and stops for good once a visitor picks one.' },
-    star: { label: 'Star', says: 'The player is a star, and each point reaches for somebody like them: the more alike, the shorter.' },
-    orbit: { label: 'Orbit', says: 'They go round the player, whose weight bends the sheet, and trail ink behind them.' },
-    branches: { label: 'Branches', says: 'Seven scores grow out of the player, and each of the ten hangs on the one where the two are closest.' },
+  // Every drawing is shelved (Grace, 2026-12-22: "they all look odd to me"), and kept for when there is something to compare them with.
+  'near-look': { page: 'A player’s page', name: 'Around them: how the ten most alike are shown', one: 'list', see: '#/?s=2026&role=3&p=Lamine%20Yamal%7CFC%20Barcelona%7CLa%20Liga', of: {
+    glitch: { label: 'Glitch between three (shelved)', says: 'Star, then Orbit, then Branches, with the site’s glitch at every change. It waits while anybody is using the section, and stops for good once a visitor picks one.' },
+    star: { label: 'Star (shelved)', says: 'The player is a star, and each point reaches for somebody like them: the more alike, the shorter.' },
+    orbit: { label: 'Orbit (shelved)', says: 'They go round the player, whose weight bends the sheet, and trail ink behind them.' },
+    branches: { label: 'Branches (shelved)', says: 'Seven scores grow out of the player, and each of the ten hangs on the one where the two are closest.' },
     hill: { label: 'Hill (shelved)', says: 'The player is the top, and each of the ten is a layer.' },
     hillorbit: { label: 'Hill and orbit (shelved)', says: 'The same hill, with the ten standing on it.' },
-    list: { label: 'The old list', says: 'Whoever is just above and just below them by score, and nothing else.' },
+    list: { label: 'The list by score', says: 'Whoever is just above and just below them by score, and nothing else.' },
   } },
 } as const satisfies Record<string, Choice>;
 export type ChoiceId = keyof typeof CHOICES;
