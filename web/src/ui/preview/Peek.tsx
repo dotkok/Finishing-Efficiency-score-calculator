@@ -1,5 +1,6 @@
 /** The one card that answers the pointer, wherever on the board page it asks. */
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Ranked } from '../../model.ts';
 import type { LensId, OutData } from '../../out.ts';
 import { roleOf } from '../../out.ts';
@@ -17,6 +18,11 @@ import './preview.css';
 const ID = 'peek-card';
 function spotOf(p: Asked): Spot {
   const b = boxOf(p.el.getBoundingClientRect());
+  if (p.kind === 'move') {
+    // past the end of the line where the page has room; over or under the name where it has not
+    return b.x + b.w + 340 < document.documentElement.clientWidth ? { by: { x: b.x, y: b.y + p.tip.y - 1, w: b.w, h: 2 }, sides: ['right'], gap: 22, tip: { x: b.x + b.w, y: b.y + p.tip.y, off: 3 } }
+      : { by: { x: b.x, y: b.y + p.tip.row - 14, w: b.w, h: 28 }, sides: ['above', 'below'], align: 'end', gap: 8 };
+  }
   if (p.kind === 'score' && p.from === 'line') return { by: b, sides: ['right', 'below', 'above'], align: 'start', gap: 16 };
   if (p.kind === 'score') return p.from === 'head' ? { by: b, sides: ['below', 'above'], align: 'end' } : { by: b, sides: ['left', 'below', 'above'], gap: 26 };
   if (p.from === 'row') return { by: { ...b, w: b.w - 8 }, sides: p.up ? ['below', 'above'] : ['above', 'below'], align: 'end', gap: 9 };
@@ -33,17 +39,19 @@ function spotOf(p: Asked): Spot {
     : { by: { x: t.x - 1, y: t.y - 30, w: 2, h: 60 }, sides: ['above', 'below'], gap: 4, tip: { ...t, off: 8 } };
 }
 
-export function Peek({ out, board, few, by, a, lead, b, plain }: {
+export function Peek({ out, board, few, by, a, lead, b, plain, move }: {
   out: OutData; board: readonly Ranked[]; few: readonly Ranked[] | null; by: LensId;
   /** Pinned. */
   a: Ranked | null; lead: Ranked | null;
   /** Compared with them: on a score's card too. */
   b?: Ranked | null;
   plain?: boolean;
+  /** Why somebody moved, where there is a mix to move them. */
+  move?: (key: string) => ReactNode;
 }) {
   const p = usePeek();
   const who = p?.kind === 'player' ? board.find((r) => r.key === p.key) ?? few?.find((r) => r.key === p.key) ?? null : null;
-  const shown = p && (p.kind === 'score' ? !!(a ?? lead) : !!who) ? p : null;
+  const shown = p && (p.kind === 'score' ? !!(a ?? lead) : p.kind === 'move' ? !!move : !!who) ? p : null;
   const [moved, setMoved] = useState(0);
   const spot = useMemo(() => (shown ? spotOf(shown) : null), [shown, moved]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -74,7 +82,8 @@ export function Peek({ out, board, few, by, a, lead, b, plain }: {
   }, [shown]);
   return (
     <Popup spot={spot} id={ID} view={view}>
-      {shown?.kind === 'score' ? <MeasureCard key={shown.key} id={shown.key} out={out} p={(a ?? lead)!} q={b} plain={plain} board={board} press={shown.from === 'line' ? (b ? 'Press to see its numbers.' : undefined) : shown.from === 'name' || shown.key !== by ? 'Press to rank by it.' : undefined} />
+      {shown?.kind === 'move' ? move!(shown.key)
+        : shown?.kind === 'score' ? <MeasureCard key={shown.key} id={shown.key} out={out} p={(a ?? lead)!} q={b} plain={plain} board={board} press={shown.from === 'line' ? (b ? 'Press to see its numbers.' : undefined) : shown.from === 'name' || shown.key !== by ? 'Press to rank by it.' : undefined} />
         : who && shown ? <PlayerCard r={who} board={board} many={roleOf(out, who.o!.role).many} by={by} skill={shown.kind === 'player' ? shown.skill : undefined} against={who.key === a?.key ? null : a} says={shown.kind === 'player' ? shown.says : undefined} tap={shown.kind === 'player' ? shown.tap : undefined} /> : null}
     </Popup>
   );

@@ -1,0 +1,21 @@
+/* Why they moved (MoveCard.tsx). */
+.vc { width: 304px; max-width: 100%; }
+.vc :is(p, ul) { margin: 0; padding: 0; }
+.vc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; transform-style: preserve-3d; }
+.vc-name { font-family: var(--font-display); font-size: 1.125rem; line-height: 1.15; color: var(--ink); overflow-wrap: anywhere; }
+.vc-club { margin-top: 3px !important; font-size: 0.75rem; line-height: 1.4; color: var(--ink-soft); }
+.vc-gain { flex: none; text-align: right; color: var(--ink-soft); }
+.vc-gain b { display: block; font-family: var(--font-mono); font-size: 1.625rem; font-weight: 500; line-height: 1; letter-spacing: -0.03em; }
+.vc-gain.up b { color: var(--gold); }
+.vc-gain span { font-size: 0.6875rem; }
+.vc-from { margin-top: 9px !important; font-size: 0.8125rem; line-height: 1.45; color: var(--ink); }
+.vc-why { display: grid; gap: 9px; margin-top: 9px !important; list-style: none; }
+.vc-why li p { display: flex; justify-content: space-between; font-size: 0.8125rem; color: var(--ink); }
+.vc-why li b { font-weight: 500; }
+.vc-why li.up b { color: var(--gold); }
+.vc-why i { display: block; height: 4px; margin: 4px 0; border-radius: 2px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.vc-why u { display: block; height: 100%; border-radius: 2px; background: var(--ink-faint); }
+.vc-why li.up u { background: var(--gold); }
+.vc-why small { display: block; font-size: 0.75rem; line-height: 1.4; color: var(--ink-soft); }
+.vc-sum { margin-top: 10px !important; padding-top: 9px !important; border-top: 1px solid var(--line); font-size: 0.75rem; line-height: 1.45; color: var(--ink-soft); }
+.vc-sum b { font-weight: 500; color: var(--ink); }

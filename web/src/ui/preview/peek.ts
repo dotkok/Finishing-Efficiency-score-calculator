@@ -18,7 +18,9 @@ export type Peek = {
   keyed?: boolean;
 } & ({ kind: 'player'; key: string; /** The score pointed at, for a dot. */ skill?: number; /** The dot, from the corner of `el`. */ tip?: { x: number; y: number }; /** The pointer was on its way up. */ up?: boolean;
   /** For a mark: what its chart says of them, what pressing does, and whether it is one of a list. */ says?: ReactNode; tap?: ReactNode; rows?: boolean }
-  | { kind: 'score'; key: LensId });
+  | { kind: 'score'; key: LensId }
+  /** Why they moved, on the reader's own mix: the end of their line, and how far down their row is at the other. */
+  | { kind: 'move'; key: string; tip: { x: number; y: number; row: number } });
 
 let now: Peek | null = null;
 const subs = new Set<() => void>();

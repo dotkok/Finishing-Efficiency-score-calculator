@@ -10,14 +10,19 @@ import { ALL, LENSES, overall, overalls, placed, rankOut, roleOf } from '../out.
 import { ChartPlate, Measure } from '../charts/kit.tsx';
 import { setHot } from '../charts/link.ts';
 import { MiniStrip } from '../charts/MiniStrip.tsx';
-import { RankShift } from '../charts/Shapes.tsx';
+import { MixShift } from '../charts/MixShift.tsx';
 import { Glide } from '../spatial/components/Glide.tsx';
 import { Picker } from '../ui/Picker.tsx';
 import { Peek } from '../ui/preview/Peek.tsx';
-import { askRow, askScore, leave } from '../ui/preview/peek.ts';
+import { MoveCard } from '../ui/preview/MoveCard.tsx';
+import { askRow, askScore, byTouch, leave } from '../ui/preview/peek.ts';
 import { FesBar, ord } from '../ui/primitives.tsx';
+import { whyMoved } from '../why.ts';
 
 const PARTS = [...LENSES.filter((l) => l.i >= 0).map((l) => ({ id: l.id, name: l.name })), { id: null, name: 'Team effect' }];
+
+/** Untouched, or nothing counts at all: everyone is on their position's own weights. */
+const asOwn = (w: readonly number[], base: readonly number[]) => !w.some((x) => x > 0) || w.every((x, i) => x === base[i]);
 
 export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
   out: OutData; role: number; leagues: string[]; mins: number; onOpen: (k: string) => void; renderSwitch: React.ReactNode;
@@ -32,13 +37,23 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
     setWho(null);
   }, [base]);
   const dw = useDeferredValue(w);
+  /** A weight is in the hand. */
+  const [drags, setDrags] = useState(false);
+  useEffect(() => {
+    if (!drags) return;
+    const end = () => setDrags(false);
+    for (const t of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(t, end);
+    return () => { for (const t of ['pointerup', 'pointercancel', 'blur'] as const) window.removeEventListener(t, end); };
+  }, [drags]);
+  /** Chosen with a finger, which has no card to rest on: it is laid under the chart. */
+  const [tapped, setTapped] = useState(false);
   const list = useRef<HTMLOListElement>(null);
   /** A preset moves everyone at once, and takes a little longer than a drag. */
   const [ms, setMs] = useState(300);
   const board = useMemo(() => rankOut(out, { role, by: 'all', leagues, mins }), [out, role, leagues, mins]);
   const mixed = useMemo<Ranked[]>(() => {
     // untouched, every position is on its own weights; a moved weight counts for them all, each still against its own average
-    const own = !dw.some((x) => x > 0) || dw.every((x, i) => x === base[i]);
+    const own = asOwn(dw, base);
     const s = new Map((every ? out.roles.map((_, i) => i) : [role]).flatMap((k) => (own && every ? [...overalls(out, k)] : [...overall(out.rows.filter((r) => r.role === k), own ? base : dw)])));
     return placed(board.map((r) => ({ ...r, fes: s.get(r.key) ?? 5, all: s.get(r.key) ?? 5, sn: 'Overall' })).sort((a, b) => b.fes - a.fes));
   }, [out, role, every, board, dw, base]);
@@ -56,6 +71,14 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
     { name: every ? 'Each position’s own' : `${R.name}’ own`, w: base }, { name: 'All seven the same', w: [10, 10, 10, 10, 10, 10, 10, 0] },
     { name: 'Defending only', w: [50, 50, 0, 0, 0, 0, 0, 0] }, { name: 'On the ball only', w: [0, 0, 35, 35, 30, 0, 0, 0] }, { name: 'End product', w: [0, 0, 0, 30, 10, 30, 30, 0] },
   ];
+  /** Why somebody is where they are on this mix, against the weights they are scored on. */
+  const tell = (key: string) => {
+    const r = mixed.find((x) => x.key === key);
+    const s = shift.find((x) => x.key === key);
+    if (!r || !s) return null;
+    const theirs = every ? out.roles[r.o!.role].w : base;
+    return <MoveCard r={r} from={s.b} to={s.a} why={whyMoved(out.rows.filter((x) => x.role === r.o!.role), r.o!, theirs, asOwn(dw, base) ? theirs : dw)} names={PARTS.map((x) => x.name)} />;
+  };
   if (!p) return <p className="empty">No players match these filters.</p>;
   const d = (was.get(p.key) ?? p.rank) - p.rank;
   return (
@@ -73,7 +96,7 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
           {PARTS.map(({ id, name }, i) => (
             <label key={name} className="mix-row" data-line>
               <span className={id ? 'asks-card' : undefined} {...(id && askScore(id, 'line'))}>{name}</span>
-              <input type="range" className="scrub" min={0} max={80} value={w[i]} onChange={(e) => { setMs(300); setW((o) => o.map((x, j) => (j === i ? Number(e.target.value) : x))); }} />
+              <input type="range" className="scrub" min={0} max={80} value={w[i]} onPointerDown={() => setDrags(true)} onChange={(e) => { setMs(300); setW((o) => o.map((x, j) => (j === i ? Number(e.target.value) : x))); }} />
               <span className="num">{Math.round((100 * w[i]) / total)}%</span>
             </label>
           ))}
@@ -107,11 +130,15 @@ export function Mix({ out, role, leagues, mins, onOpen, renderSwitch }: {
     </div>
 
       <div className="mix-shift">
-        <ChartPlate id="c-mixshift" wide title={<>Change the mix, change the <em>order</em></>} guide={same ? 'Drag a weight: the lines show who it moves.' : every ? 'Your top 15, and where each position’s own weights put them on the same list.' : 'Your top 15, and where the position’s own weights put them.'} minH={380}>
-          {(cw) => <RankShift w={Math.min(cw, 820)} items={shift} aLabel="On your mix" bLabel="On its own" selected={p.key} onSelect={setWho} />}
+        <ChartPlate id="c-mixshift" wide title={<>Change the mix, change the <em>order</em></>} guide={same ? 'Drag a weight: the lines show who it moves.' : `Your top 15, and where ${every ? 'each position’s own weights put them on the same list' : 'the position’s own weights put them'}. Point at anyone to see why they moved; press to keep them there and compare.`} minH={420}>
+          {(cw) => (
+            <MixShift w={Math.min(cw, 820)} items={shift} selected={p.key} held={who === p.key} leans={drags} onSelect={(k) => { setTapped(byTouch()); setWho(k); }}>
+              {tapped && who && <div className="ms-tapped">{tell(who)}</div>}
+            </MixShift>
+          )}
         </ChartPlate>
       </div>
-      <Peek out={out} board={mixed} few={null} by="all" a={null} lead={p} plain />
+      <Peek out={out} board={mixed} few={null} by="all" a={null} lead={p} plain move={tell} />
     </>
   );
 }
