@@ -334,20 +334,12 @@ def meetings(s: Season, at: dict) -> list:
 
     [month-day, home club, away club, then home and away each: xG, shots, goals],
     a club by its place in `at`. Penalties count, as they do in a player's xG.
-    Own goals do not: the feed lists them among the shots of the side they
-    counted for, under the name of whoever put them in, with an xG of about a
-    half (all 63 of them, 2026-12-22). They stay in the goals, which are the
+    Own goals do not (see `shots_of`), and stay in the goals, which are the
     score. A match without a shot map has the score alone.
     """
     out = []
     for i, (_, e) in s.events.items():
-        shots = [x for x in ((s.stats.get(i) or {}).get("shotmap") or []) if x.get("sit") != "shootout"]
-        for q in s.inc.get(i, ()):
-            if q["type"] == "goal" and q.get("goal_type") == "ownGoal":
-                its = [x for x in shots if x.get("type") == "goal" and x.get("player_id") == q.get("player_id")
-                       and bool(x.get("home")) == bool(q["is_home"])]
-                if its:
-                    shots.remove(min(its, key=lambda x: abs((x.get("min") or 0) - q["minute"])))
+        shots = shots_of(s, i)
         side = lambda h: [x.get("xg") or 0 for x in shots if bool(x.get("home")) == h]   # noqa: E731
         made = [[round(sum(v), 2), len(v)] if shots else [None, None] for v in (side(True), side(False))]
         out.append((e["event_date"], [e["event_date"][5:10], at[e["home_team"]], at[e["away_team"]],
