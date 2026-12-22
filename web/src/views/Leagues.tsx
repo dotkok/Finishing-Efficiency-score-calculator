@@ -123,10 +123,20 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   const even = useMemo(() => evenShare(best.length, counts), [best, counts]);
   const clubs = useMemo(() => clubsOf(board, new Set(best.map((r) => r.key)), enoughFor(everyone)), [board, best, everyone]);
   // both sides of every match, where this copy of the season has them; until they are here (and in an older copy) a club's strength is told from its players
-  const [met, setMet] = useState<Meeting[] | null>(null);
-  useEffect(() => { let on = true; if (out) loadMeetings().then((m) => on && startTransition(() => setMet(m)), () => undefined); return () => { on = false; }; }, [out]);
+  // 'old' is a copy without them. One that did not come is asked for again on the button, on another league or club, and when the connection is back
+  const [met, setMet] = useState<Meeting[] | 'old' | 'failed' | null>(null);
+  const [asked, setAsked] = useState(0);
+  const again = () => { setMet(null); setAsked((k) => k + 1); };
+  const tabled = season === '2026' && met !== 'old';
+  useEffect(() => {
+    if (season !== '2026' || (met && met !== 'failed')) return;
+    let on = true;
+    loadMeetings().then((m) => on && startTransition(() => setMet(m ?? 'old')), () => on && setMet('failed'));
+    return () => { on = false; };
+  }, [season, asked, league, club]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (met !== 'failed') return; window.addEventListener('online', again); return () => window.removeEventListener('online', again); }, [met]);
   const ends = useMemo(() => {
-    if (!out || !met) return null;
+    if (!out || !met || met === 'old' || met === 'failed') return null;
     const lgOf = new Map(out.rows.filter((o) => !movedClub(o.squad)).map((o) => [o.squad, o.league]));
     return endsOf(met, (c) => lgOf.get(c));
   }, [out, met]);
@@ -154,6 +164,17 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     const on = seg?.querySelector<HTMLElement>('[aria-checked="true"]');
     if (seg && on) seg.scrollLeft = on.offsetLeft - seg.offsetLeft - (seg.clientWidth - on.offsetWidth) / 2;
   }, [lg]);
+  /** Whoever leads a league: its table's first club, or where there are no results the one whose players score highest. */
+  const leader = (l: string): string | null => (ends && tableOf(ends.filter((e) => e.league === l))[0]?.name)
+    ?? [...(strong ?? [])].filter((c) => c.league === l).sort((a, b) => b.v - a.v)[0]?.name
+    ?? clubs.filter((c) => c.league === l).sort((a, b) => Number(a.thin) - Number(b.thin) || b.all - a.all)[0]?.name ?? null;
+  // from a club to its league's table, clear of the bar at the top
+  const toTable = useRef(false);
+  useEffect(() => {
+    if (!toTable.current || club) return;
+    toTable.current = false;
+    document.getElementById('lx-table')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [club]);
   const open = (l: string) => { set({ in: l, club: null, vs: null }, true); window.scrollTo(0, 0); };
   const openClub = (l: string, c: string) => { set({ in: l, club: c, ...(l === lg ? {} : { vs: null }) }, true); window.scrollTo(0, 0); };
 
@@ -181,28 +202,41 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   );
   const styleTools = (
     <>
+      {besides('The average club')}
       {!lg && <Segmented label="Follow" value={gold} options={leagues.map((l) => ({ value: l, label: l }))} onChange={setFollow} />}
       <Segmented label="Rows" value={rows} options={[{ value: 'numbers', label: 'The numbers' }, { value: 'scores', label: 'The seven scores' }]} onChange={setRows} />
     </>
   );
+  /** The league set beside this one, on the charts that draw it. */
+  function besides(none: string) {
+    return lg && (
+    <label className="lx-vs"><span className="f-label">Compare with</span>
+      <select className="input" value={beside ?? ''} onChange={(e) => set({ vs: e.target.value || null })}>
+        <option value="">{none}</option>
+        {leagues.filter((l) => l !== lg).map((l) => <option key={l} value={l}>{l}</option>)}
+      </select></label>
+    );
+  }
   const goalPlate = (goals.size > 0 && (
     <ChartPlate id="lx-goals" wide title={<>How {lg ? 'its' : 'the'} goals <em>come</em></>} minH={420}
       guide="Every shot in the data, whoever took it: the filters above do not change these."
-      tools={<button type="button" className="pill" onClick={() => onShots(lg)}>Where on the pitch</button>}
+      tools={<>{besides(`All ${count}`)}<button type="button" className="pill" onClick={() => onShots(lg)}>Where on the pitch</button></>}
       note={`${leagues.filter((l) => goals.has(l)).map((l) => `${l} ${goals.get(l)!.matches} matches, ${goals.get(l)!.goals} goals`).join(' · ')}. Own goals are not in the shots, so they are not here.${season === '2026' ? ' Penalties and long shots are few, and a handful of them moves a share.' : ''}`}>
       {() => <GoalsPart goals={goals} out={out} leagues={leagues} a={lg} b={beside} />}
     </ChartPlate>
   ));
+  // on a club's page another league opens on a club too: the one that leads it
+  const names = useMemo(() => (lg ? [...new Set((out ? out.rows : pool ? pool.map((r) => ({ league: r.League, squad: r.Squad })) : board).filter((r) => r.league === lg && !movedClub(r.squad)).map((r) => r.squad))].sort((a, b) => a.localeCompare(b)) : []), [lg, out, pool, board]);
+  const here = !!lg && !!club && names.includes(club);
   const tabs = (
     <div className="lx-tabs" ref={tabRow}>
-      <Segmented label={unit === 'league' ? 'League' : 'Competition'} value={lg ?? ''} onChange={(l) => { if (l) open(l); else { set({ in: null, vs: null, club: null }, true); window.scrollTo(0, 0); } }}
+      <Segmented label={unit === 'league' ? 'League' : 'Competition'} value={lg ?? ''} onChange={(l) => { const top = l && here ? leader(l) : null; if (top) openClub(l, top); else if (l) open(l); else { set({ in: null, vs: null, club: null }, true); window.scrollTo(0, 0); } }}
         options={[{ value: '', label: `All ${count}` }, ...leagues.map((l) => ({ value: l, label: l }))]} />
     </div>
   );
   const known = (l: string) => knownFor(style, l, 2);
-  const names = useMemo(() => (lg ? [...new Set((out ? out.rows : pool ? pool.map((r) => ({ league: r.League, squad: r.Squad })) : board).filter((r) => r.league === lg && !movedClub(r.squad)).map((r) => r.squad))].sort((a, b) => a.localeCompare(b)) : []), [lg, out, pool, board]);
-  if (lg && club && names.includes(club)) {
-    const go = { onOpen, openClub, onClub: (c: string) => onClub(lg, c), back: () => { set({ club: null }, true); window.scrollTo(0, 0); } };
+  if (here) {
+    const go = { onOpen, openClub, onClub: (c: string) => onClub(lg, c), back: () => { set({ club: null }, true); window.scrollTo(0, 0); }, table: () => { toTable.current = true; set({ club: null }, true); } };
     const mine = clubs.filter((c) => c.league === lg);
     return (
       <div className="leagues lx">
@@ -241,17 +275,14 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
             <p>{counts.get(lg)} clubs, {mid.n} players on this list.{k.length > 0 && <> {everyone || !out ? 'It stands' : `Its ${out.roles[role].many} stand`} out for the {k.length > 1 ? `${k.slice(0, -1).join(', the ')} and the ${k[k.length - 1]}` : k[0]} of the {count}.</>}</p>
           </div>
           <div className="lx-acts">
-            <label className="lx-vs"><span className="f-label">Beside</span>
-              <select className="input" value={beside ?? ''} onChange={(e) => set({ vs: e.target.value || null })}>
-                <option value="">{style.length ? 'The average club' : `All ${count}`}</option>
-                {leagues.filter((l) => l !== lg).map((l) => <option key={l} value={l}>{l}</option>)}
-              </select></label>
+            <span className="lx-vs"><span className="f-label" aria-hidden="true">Club</span>
+              <ClubPick league={lg} names={names} table={ends ? tableOf(ends.filter((e) => e.league === lg)) : null} value={null} onPick={(c) => openClub(lg, c)} /></span>
             <button type="button" className="pill" onClick={() => onLeague(lg)}>Open its board</button>
           </div>
         </section>
         <dl className="strip lx-strip">{strip.map((s) => <div key={s.l}><dt className="kicker">{s.l}</dt><dd className="num">{s.v}<span className="dsub">{s.sub}</span></dd></div>)}</dl>
         <div className="lx-stack">
-          {scored && ends && <TablePlate key={lg} league={lg} ends={ends} openClub={(c) => openClub(lg, c)} />}
+          {tabled && <TablePlate key={lg} league={lg} clubs={counts.get(lg) ?? 20} ends={ends} failed={met === 'failed'} again={again} openClub={(c) => openClub(lg, c)} />}
           {style.length > 0 && (
             <ChartPlate id="lx-style" wide title={<>How it <em>plays</em></>} minH={620} tools={styleTools}
               guide={`${lg} in gold${beside ? `, ${beside} in ink` : ''}. Press a mark to put that league beside it.`}>
@@ -280,7 +311,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
             {colNote}
           </section>
           {goalPlate}
-          <Limits scored={scored} tables={!!ends} unit={unit} season={season} />
+          <Limits scored={scored} tables={tabled} unit={unit} season={season} />
         </div>
       </div>
     );
@@ -348,7 +379,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
           </ChartPlate>
         )}
         {goalPlate}
-        <Limits scored={scored} tables={!!ends} unit={unit} season={season} />
+        <Limits scored={scored} tables={tabled} unit={unit} season={season} />
       </div>
     </div>
   );

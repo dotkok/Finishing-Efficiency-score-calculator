@@ -11,7 +11,8 @@ import type { Standing } from './table.ts';
 import { markOf } from './table.ts';
 import { ord } from './words.ts';
 
-export function ClubPick({ league, names, table, value, onPick }: { league: string; names: readonly string[]; table: readonly Standing[] | null; value: string; onPick: (club: string) => void }) {
+export function ClubPick({ league, names, table, value, onPick }: { league: string; names: readonly string[]; table: readonly Standing[] | null; /** None on a league's own page. */
+  value: string | null; onPick: (club: string) => void }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const root = useRef<HTMLSpanElement>(null);
@@ -37,7 +38,7 @@ export function ClubPick({ league, names, table, value, onPick }: { league: stri
   }, [open, at]);
   // a club that has no matches on record would be missing from the table: the plain list has everybody
   if (!table || rows.length < names.length) {
-    return <select className="input" aria-label="Club" value={value} onChange={(e) => onPick(e.target.value)}>{names.map((c) => <option key={c} value={c}>{c}</option>)}</select>;
+    return <select className="input" aria-label="Club" value={value ?? ''} onChange={(e) => onPick(e.target.value)}>{!value && <option value="" disabled>Choose a club</option>}{names.map((c) => <option key={c} value={c}>{c}</option>)}</select>;
   }
   const show = () => { setAt(Math.max(0, mine)); setOpen(true); };
   const shut = () => { setOpen(false); root.current?.querySelector('button')?.focus({ preventScroll: true }); };
@@ -59,9 +60,9 @@ export function ClubPick({ league, names, table, value, onPick }: { league: stri
   };
   return (
     <span className={`lx-pick${open ? ' open' : ''}`} ref={root}>
-      <button type="button" className="input" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={`Club: ${value}, ${ord(rows[mine]?.n ?? 0)} in ${league}. Choose another`}
+      <button type="button" className="input" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={value ? `Club: ${value}, ${ord(rows[mine]?.n ?? 0)} in ${league}. Choose another` : `Choose a club of ${league}`}
         onClick={() => (open ? shut() : show())} onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); show(); } }}>
-        <span className="num n">{rows[mine]?.n}</span><span className="c">{value}</span><span className="v" aria-hidden="true" />
+        {value && <span className="num n">{rows[mine]?.n}</span>}<span className="c">{value ?? 'Choose a club'}</span><span className="v" aria-hidden="true" />
       </button>
       {open && (
         <span className="lx-list">

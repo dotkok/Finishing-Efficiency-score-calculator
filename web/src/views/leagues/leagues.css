@@ -381,6 +381,9 @@ button.pip:hover, button.pip:focus-visible { transform: translateY(-2px); }
 .lx-table .both i.under { left: auto; right: 50%; border-radius: 4px 0 0 4px; background: color-mix(in srgb, var(--ink) 48%, transparent); }
 [data-quality] :is(.lx-table i, button.pip) { transition: none; }
 
+.lx-wait { display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--ink-soft); font-size: var(--text-sm); text-align: center; }
+.lx-strip .link { display: inline-block; min-height: 24px; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+
 .lx-pick { position: relative; display: inline-block; }
 .lx-pick > button { display: flex; align-items: center; gap: 8px; min-width: 210px; max-width: 260px; cursor: pointer; text-align: left; }
 .lx-pick > button .c { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

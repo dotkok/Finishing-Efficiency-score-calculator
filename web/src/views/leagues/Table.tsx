@@ -27,9 +27,10 @@ export function Pips({ form }: { form: readonly End[] }) {
   );
 }
 
-export function TablePlate({ league, ends, openClub }: { league: string; ends: readonly Ends[]; openClub: (club: string) => void }) {
+/** `ends` is null until the results are here: the table keeps its place meanwhile, `clubs` rows high. */
+export function TablePlate({ league, clubs, ends, failed, again, openClub }: { league: string; clubs: number; ends: readonly Ends[] | null; failed: boolean; again: () => void; openClub: (club: string) => void }) {
   const [cut, setCut] = useState<Cut>('all');
-  const mine = useMemo(() => ends.filter((e) => e.league === league), [ends, league]);
+  const mine = useMemo(() => ends?.filter((e) => e.league === league) ?? [], [ends, league]);
   const rows = useMemo(() => tableOf(mine, cut), [mine, cut]);
   const last = useMemo(() => mine.flatMap((c) => c.games).sort((a, b) => b.date - a.date)[0], [mine]);
   const p = usePoint<{ of: string; e: End }>();
@@ -41,13 +42,19 @@ export function TablePlate({ league, ends, openClub }: { league: string; ends: r
   const wide = Math.max(1, ...rows.map((r) => Math.abs(r.gd)));
   const whole = cut === 'all';
   const marks = rows.map((_, i) => (whole ? markOf(league, i, rows.length) : ''));
-  if (!last) return null;
+  if (ends && !last) return null;
+  // a row and its line, the headings above them and the key below
+  const tall = window.matchMedia('(max-width: 560px)').matches ? 31 + 46 * clubs + 60 : 31 + 38 * clubs + 32;
   return (
-    <ChartPlate id="lx-table" wide title={<>The <em>table</em></>} minH={760}
-      guide={`After the matches of ${dayOf({ day: last.day } as Game)}. Press a club to open its page; point at a form mark to see the match.`}
-      tools={<Segmented label="Counted over" value={cut} onChange={count} options={[{ value: 'all', label: 'Every match' }, { value: 'home', label: 'Home' }, { value: 'away', label: 'Away' }, { value: 'five', label: 'Last five' }]} />}
-      note={`Worked out from the scores of the matches. Level on points, clubs go by goal difference, then goals scored.${league === 'La Liga' || league === 'Serie A' ? ' This league settles a tie by the matches between the two once both are played, which is not done here.' : ''} Points taken away as a punishment are not in this data. xG diff is expected goals less the other side’s, a match.`}>
-      {() => (
+    <ChartPlate id="lx-table" wide title={<>The <em>table</em></>} minH={tall}
+      guide={failed && !last ? undefined : `${last ? `After the matches of ${dayOf({ day: last.day } as Game)}.` : 'Adding up the results.'} Press a club to open its page; point at a form mark to see the match.`}
+      tools={!(failed && !last) && <Segmented label="Counted over" value={cut} onChange={count} options={[{ value: 'all', label: 'Every match' }, { value: 'home', label: 'Home' }, { value: 'away', label: 'Away' }, { value: 'five', label: 'Last five' }]} />}
+      note={failed && !last ? undefined : `Worked out from the scores of the matches. Level on points, clubs go by goal difference, then goals scored.${league === 'La Liga' || league === 'Serie A' ? ' This league settles a tie by the matches between the two once both are played, which is not done here.' : ''} Points taken away as a punishment are not in this data. xG diff is expected goals less the other side’s, a match.`}>
+      {() => (!last ? (
+        <div className="lx-wait" style={{ minHeight: tall }} role="status">
+          {failed ? <><p>The results could not be loaded, so the table is not here yet.</p><button type="button" className="pill" onClick={again}>Try again</button></> : <p>Loading the results…</p>}
+        </div>
+      ) : (
         <div className="lx-table" ref={p.box}>
           <table>
             <thead><tr>
@@ -88,7 +95,7 @@ export function TablePlate({ league, ends, openClub }: { league: string; ends: r
           ))}
           {whole && <p className="chart-key">{(['cup', 'off', 'down'] as const).filter((m) => marks.includes(m)).map((m) => <span key={m}><i className={`lx-zone ${m}`} />{m === 'off' ? MEANS[m] : `${MEANS[m]}s`}</span>)}<span><i className="pip W" aria-hidden="true">W</i>Form: the last five, the latest on the right</span></p>}
         </div>
-      )}
+      ))}
     </ChartPlate>
   );
 }
