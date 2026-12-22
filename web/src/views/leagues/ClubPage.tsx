@@ -266,7 +266,7 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
       <Head name={name} league={league} names={names} table={table} go={go}
         say={<>{club ? club.rows.length : 0} ranked players.{known.length > 0 && <> In {theLeague(league)} it has {listed(known.map((k) => `the ${k}`))}.</>} This page counts every position, whatever is chosen above.</>}
         strip={[
-          ...(stands ? [{ l: 'In the table', v: <>{ord(stands.n)}<Pips form={stands.form} /></>, sub: <>{stands.pts} points from {stands.p} matches <button type="button" className="link" onClick={go.table}>See the table</button></> }] : []),
+          ...(stands ? [{ l: 'In the table', v: <span className="lx-place">{ord(stands.n)}<Pips form={stands.form} /></span>, sub: <>{stands.pts} points from {stands.p} matches <button type="button" className="link" onClick={go.table}>See the table</button></> }] : []),
           { l: 'Overall', v: n1(club?.all ?? NaN), sub: place ? `${ord(place)} of ${placed} in the league` : 'too few players to place' },
           { l: 'Chances for, less against', v: signed2(v), sub: Number.isFinite(v) ? `xG a game, ${ord(strength.filter((s) => s.v > v).length + 1)} of ${strength.length}` : 'not known' },
           { l: `Of the best ${best.length}`, v: String(club?.best ?? 0), sub: `an even share is ${(evenShare(best.length, counts).get(league)! / counts.get(league)!).toFixed(1)}` },

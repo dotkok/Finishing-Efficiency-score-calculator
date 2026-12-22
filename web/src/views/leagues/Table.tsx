@@ -59,19 +59,19 @@ export function TablePlate({ league, clubs, ends, failed, again, openClub }: { l
           <table>
             <thead><tr>
               <th scope="col" className="pl"><abbr title="Place">#</abbr></th><th scope="col" className="club">Club</th>
-              <th scope="col"><abbr title="Played">P</abbr></th>
+              <th scope="col" className="played"><abbr title="Played">P</abbr></th>
               <th scope="col" className="more"><abbr title="Won">W</abbr></th><th scope="col" className="more"><abbr title="Drawn">D</abbr></th><th scope="col" className="more"><abbr title="Lost">L</abbr></th>
               <th scope="col" className="more"><abbr title="Goals scored">GF</abbr></th><th scope="col" className="more"><abbr title="Goals let in">GA</abbr></th>
               <th scope="col" className="gd"><abbr title="Goal difference">GD</abbr></th>
               <th scope="col" className="more">xG diff</th>
-              <th scope="col" className="pts">Points</th><th scope="col" className="form">Form</th>
+              <th scope="col" className="pts"><span className="pt-l">Points</span><abbr className="pt-s" title="Points">Pts</abbr></th><th scope="col" className="form">Form</th>
             </tr></thead>
             <tbody ref={body} onKeyDown={walk}>
               {rows.map((r, i) => (
                 <tr key={r.name} data-flip={r.name} className={`${marks[i]}${marks[i] !== (marks[i + 1] ?? marks[i]) ? ' ends' : ''}`.trim() || undefined} onClick={() => openClub(r.name)}>
                   <td className="pl num">{r.n}{marks[i] && <span className="lx-said">, {MEANS[marks[i]]}</span>}</td>
                   <th scope="row" className="club"><button type="button" onClick={(e) => { e.stopPropagation(); openClub(r.name); }}>{r.name}</button></th>
-                  <td className="num">{r.p}</td>
+                  <td className="num played">{r.p}</td>
                   <td className="num more">{r.w}</td><td className="num more">{r.d}</td><td className="num more">{r.l}</td>
                   <td className="num more">{r.gf}</td><td className="num more">{r.ga}</td>
                   <td className="num gd"><span className="both" aria-hidden="true"><i className={r.gd < 0 ? 'under' : undefined} style={{ width: `${(50 * Math.abs(r.gd)) / wide}%` }} /></span><span className="v">{signed(r.gd)}</span></td>

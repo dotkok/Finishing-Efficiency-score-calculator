@@ -291,7 +291,7 @@
 .lx-near small { color: var(--ink-faint); }
 .lx-near .how { display: block; margin-top: 2px; font-size: var(--text-sm); color: var(--ink-soft); }
 
-.lx-leans { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 22px 32px; }
+.lx-leans { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 22px 32px; }
 .lx-leans h4 { font-weight: 600; }
 .lx-leans h4 small { display: block; font-weight: 400; font-size: var(--text-floor); color: var(--ink-faint); }
 .lx-leans .most { margin: 4px 0 8px; }
@@ -382,7 +382,7 @@ button.pip:hover, button.pip:focus-visible { transform: translateY(-2px); }
 [data-quality] :is(.lx-table i, button.pip) { transition: none; }
 
 .lx-wait { display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--ink-soft); font-size: var(--text-sm); text-align: center; }
-.lx-strip .link { display: inline-block; min-height: 24px; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.lx-strip .dsub .link { display: inline-block; min-height: 24px; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 
 .lx-pick { position: relative; display: inline-block; }
 .lx-pick > button { display: flex; align-items: center; gap: 8px; min-width: 210px; max-width: 260px; cursor: pointer; text-align: left; }
@@ -404,7 +404,7 @@ button.pip:hover, button.pip:focus-visible { transform: translateY(-2px); }
 .lx-list .off::before { background: repeating-linear-gradient(var(--ink-soft) 0 4px, transparent 4px 7px); }
 .lx-list .down::before { background: var(--ink-soft); }
 .lx-list .pip { width: 14px; height: 14px; border-radius: 3px; font-size: 9px; }
-.lx-strip .lx-pips { margin-left: 8px; vertical-align: 3px; }
+.lx-place { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 @media (max-width: 860px) {
   .lx-table .more { display: none; }
 }
@@ -420,4 +420,39 @@ button.pip:hover, button.pip:focus-visible { transform: translateY(-2px); }
   .lx-pick, .lx-pick > button { flex: 1; width: 100%; max-width: none; }
   .lx-list { left: auto; right: 0; width: min(416px, calc(100vw - 32px)); }
   .lx-list li { min-height: 44px; }
+}
+
+/* narrow phones, and a browser pane beside something else: nothing runs off the side */
+.lx-table .pt-s { display: none; }
+.lx .ctools { min-width: 0; max-width: 100%; }
+.lx .ctools .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.lx .ctools .seg button { flex: none; }
+@media (max-width: 560px) {
+  .lx-pick, .lx-pick > button, .lx-vs, .lx-vs select { min-width: 0; }
+  .lx-head .lx-acts { width: 100%; }
+  .lx-head .lx-vs { flex: 1 1 100%; }
+}
+@media (max-width: 389px) {
+  .lx-table th, .lx-table td { padding: 0 2px; }
+  .lx-table .played { display: none; }
+  .lx-table .form { width: 80px; padding-left: 6px; }
+  .lx-table .pip { width: 14px; font-size: 10px; }
+  .lx-table .lx-pips { gap: 1px; }
+  .lx-goals { grid-template-columns: minmax(0, 1fr); }
+  .lx-list .heads, .lx-list li { grid-template-columns: 20px minmax(0, 1fr) 80px 26px; gap: 6px; padding: 0 8px; }
+  .lx-list .heads span:nth-child(4), .lx-list li > .num:not(.n):not(b) { display: none; }
+}
+@media (max-width: 339px) {
+  .lx-table .gd, .lx-table .pt-l { display: none; }
+  .lx-table .pt-s { display: inline; }
+  .lx-table .pl { width: 24px; padding-left: 5px; }
+  .lx-table .club button { font-size: 0.875rem; }
+  .lx-table .form { width: 70px; }
+  .lx-table .pip { width: 12px; font-size: 9px; }
+}
+@media (max-width: 299px) {
+  .lx .plate.pad { padding-inline: 10px; }
+  .lx-table th, .lx-table td { padding: 0 1px; }
+  .lx-table .club button { font-size: 0.8125rem; }
+  .lx-table .form { width: 67px; padding-left: 3px; }
 }
