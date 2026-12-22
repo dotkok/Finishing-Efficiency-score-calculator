@@ -47,7 +47,7 @@
 .sp-slab .top { background: color-mix(in srgb, var(--sp-paper) 94%, var(--sp-ink)); }
 .sp-slab .front { background: color-mix(in srgb, var(--sp-back) 88%, var(--sp-ink)); }
 .sp-slab .end { background: color-mix(in srgb, var(--sp-back) 72%, var(--sp-ink)); }
-.sp-slab .front b { position: absolute; inset: 0; background: var(--sp-accent); transform-origin: 0 50%; }
+.sp-slab .front b { position: absolute; inset: 0; background: var(--sp-accent); transform-origin: 0 50%; transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
 .sp-slab .front.none { background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--sp-ink) 22%, transparent) 3px 4px), var(--sp-back); }
 .sp-stack-lines { position: absolute; left: 0; top: 0; overflow: visible; }
 .sp-stack-lines path { fill: none; stroke: color-mix(in srgb, var(--sp-ink) 38%, transparent); stroke-width: 1; }
@@ -60,8 +60,10 @@
 
 /* ── Less motion ─────────────────────────────────────────────────────── */
 [data-quality] .sp-stack { animation: none; }
+[data-quality] .sp-slab .front b { transition: none; }
 [data-quality] .sp-pop[data-side] { --rest-x: 0deg; --rest-y: 0deg; }
 @media (prefers-reduced-motion: reduce) {
   .sp-stack { animation: none; }
+  .sp-slab .front b { transition: none; }
   .sp-pop[data-side] { --rest-x: 0deg; --rest-y: 0deg; }
 }
