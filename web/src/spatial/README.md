@@ -33,7 +33,9 @@ under all of it. It knows nothing about football, and needs no library.
 | `core/solid.ts` | Where the corner of a turned box lands, for flat words beside it |
 | `components/DepthCard.tsx` | A layered card. `leans` makes it follow the pointer |
 | `components/Popup.tsx` | The card that comes, travels and goes. Set `spot` |
-| `components/LayerStack.tsx` | Slabs: thickness is weight, fill is amount |
+| `components/LayerStack.tsx` | Slabs: thickness is weight, fill is amount, `mark` a second amount |
+| `components/Glide.tsx` | A list that changes order, for React: `core/flip.ts` run for you |
+| `components/useFollow.ts` | Numbers that chase the page's state, drawn without React |
 
 ## Using it
 
@@ -52,6 +54,18 @@ A popup that waits for the pointer to mean it:
 const hover = useMemo(() => intent<Thing>((a, b) => a.id === b.id, setOpen), []);
 <li onPointerMove={(e) => hover.over(thing, e.clientX, e.clientY)} onPointerLeave={hover.out} />
 <Popup spot={open && { by: boxOf(rowOf(open).getBoundingClientRect()) }}><DepthCard>…</DepthCard></Popup>
+```
+
+A list that glides to its new order (items carry `data-flip="id"`):
+
+```tsx
+<Glide of={list} on={rows.map((r) => r.id).join()}><ol ref={list}>…</ol></Glide>
+```
+
+A mark on a chart that goes along with the pointer, instead of jumping:
+
+```tsx
+useFollow(at && [at.x, at.y], ([x, y]) => dot.current?.setAttribute('transform', `translate(${x} ${y})`));
 ```
 
 One surface turning into the next:

@@ -10,13 +10,14 @@
  *   players). Every FES score is relative to its population, and this is
  *   that fact drawn.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Delaunay, scaleLinear, scaleSqrt } from 'd3';
 import type { CompKey, Ranked } from '../model.ts';
 import { COMPONENTS, LEAGUE_ABBR, leaguesOf, placeOf, unitOf } from '../model.ts';
+import { useFollow } from '../spatial/components/useFollow.ts';
 import { fmt, say, sayName, topTen } from '../ui/primitives.tsx';
-import { median, Tip } from './kit.tsx';
-import { setHot, spotClass, useHot, useSpot } from './link.ts';
+import { median, PlayerTip, Raised } from './kit.tsx';
+import { easeHot, setHot, spotClass, useHot, useSpot } from './link.ts';
 
 // ── beeswarm ────────────────────────────────────────────────────────────
 
@@ -87,13 +88,14 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
   };
   const point = (p: (typeof all)[number] | null) => {
     setHover(p);
-    setHot(p?.d.key ?? null);
+    if (p) setHot(p.d.key);
+    else easeHot();
   };
   const [touch, setTouch] = useState(false);
   const linked = hot && hot !== hover?.d.key ? all.find((p) => p.d.key === hot) : null;
   const sel = all.find((p) => p.d.key === selected);
   return (
-    <figure className="fchart swarm">
+    <figure className={`fchart swarm${hover || linked ? ' asked' : ''}`}>
       <svg width={w} height={layout.H} role="group"
         aria-label={`FES by ${unitOf(layout.rows.map((r) => r.lg))}: ${layout.rows.map((r) => `${r.lg} median ${fmt.fes(r.med)}`).join(', ')}.`}
         onPointerDown={(e) => setTouch(e.pointerType === 'touch')}
@@ -131,6 +133,7 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
           <text className="title" x={w - 14} y={layout.H - 3} textAnchor="end">{board[0] ? sayName(board[0]) : 'FES'} →</text>
         </g>
         {sel && <circle className="ring" cx={sel.px} cy={sel.py} r={sel.r + 5} />}
+        {(hover ?? linked) && <Raised x={(hover ?? linked)!.px} y={(hover ?? linked)!.py} r={(hover ?? linked)!.r} top={(hover ?? linked)!.d.rank <= 10} />}
         {hover && hover !== sel && <circle className="hover" cx={hover.px} cy={hover.py} r={hover.r + 4} />}
         {linked && (
           <g className="linked" aria-hidden="true">
@@ -140,14 +143,7 @@ export function Beeswarm({ w, board, selected, onSelect, league, onLeague }: {
           </g>
         )}
       </svg>
-      {hover && (
-        <Tip x={hover.px} y={hover.py} w={w}>
-          <p className="tip-name">{hover.d.name}</p>
-          <p className="tip-sub">{hover.d.squad} · {hover.d.league}</p>
-          <p className="tip-nums num">#{placeOf(hover.d)} · {sayName(hover.d)} {say(hover.d)}{hover.d.totals && ` · ${hover.d.totals.sh} shots`}</p>
-          {touch && <p className="tip-sub">Tap again to open</p>}
-        </Tip>
-      )}
+      {hover && <PlayerTip d={hover.d} x={hover.px} y={hover.py} w={w} also={!!hover.d.totals && `${hover.d.totals.sh} shots`} tap={touch && 'Tap again to open'} />}
       <figcaption className="chart-key">
         <span><i className="k-top" />{board[0]?.mix ? topTen(board) : 'Top 10 in view'}</span>
         <span><i className="k-pt" />{live ? 'Others · size = shots' : 'Others'}</span>
@@ -245,6 +241,33 @@ export function Radar({ series, size = 260 }: { series: RadarSeries[]; size?: nu
 
 export interface Shift { key: string; name: string; a: number; b: number }
 
+/** One of them on both lists; its line bends to wherever each end goes. */
+function Moved({ s, lw, rx, w, RH, y1, y2, cls, k, on, onSelect }: {
+  s: Shift; lw: number; rx: number; w: number; RH: number; y1: number; y2: number; cls: string; k: number; on: boolean; onSelect: (k: string) => void;
+}) {
+  const [a, b] = [useRef<SVGGElement>(null), useRef<SVGGElement>(null)];
+  const link = useRef<SVGPathElement>(null);
+  useFollow([y1, y2], ([p, q]) => {
+    a.current!.setAttribute('transform', `translate(0 ${p.toFixed(2)})`);
+    b.current!.setAttribute('transform', `translate(0 ${q.toFixed(2)})`);
+    link.current!.setAttribute('d', `M ${lw + 8} ${p.toFixed(2)} C ${(lw + rx) / 2} ${p.toFixed(2)}, ${(lw + rx) / 2} ${q.toFixed(2)}, ${rx} ${q.toFixed(2)}`);
+  }, 18);
+  const name = `rowname${on ? ' on' : ''}`;
+  return (
+    <g className={`srow ${cls}${on ? ' on' : ''}`} style={{ '--k': k } as React.CSSProperties} onPointerEnter={() => setHot(s.key)} onClick={() => onSelect(s.key)}>
+      <g ref={a}>
+        <rect className="hit" x={0} y={-RH / 2} width={lw + 8} height={RH} />
+        <text className={name} x={lw} y={4} textAnchor="end"><tspan className="rk">{s.a}</tspan>{'  '}{s.name.length > 20 ? `${s.name.slice(0, 19)}…` : s.name}</text>
+      </g>
+      <path ref={link} className="draw link" pathLength={1} />
+      <g ref={b}>
+        <rect className="hit" x={rx} y={-RH / 2} width={w - rx} height={RH} />
+        <text className={name} x={rx + 8} y={4}>#{s.b}</text>
+      </g>
+    </g>
+  );
+}
+
 export function RankShift({ w, items, aLabel, bLabel, selected, onSelect }: {
   w: number; items: Shift[]; aLabel: string; bLabel: string; selected: string | null; onSelect: (k: string) => void;
 }) {
@@ -266,23 +289,8 @@ export function RankShift({ w, items, aLabel, bLabel, selected, onSelect }: {
         <text className="colhead" x={w - 2} y={14} textAnchor="end">{bLabel}</text>
         {left.map((s, i) => {
           const j = ri.get(s.key) ?? i;
-          const y1 = 34 + i * RH;
-          const y2 = 34 + j * RH;
-          const on = s.key === selected || s.key === hover;
-          const cls = j < i ? 'up' : j > i ? 'down' : 'same';
-          return (
-            <g key={s.key} className={`srow ${cls}${on ? ' on' : ''}${spotClass(spot, s.key)}`} style={{ '--k': i } as React.CSSProperties}
-              onPointerEnter={() => setHot(s.key)} onClick={() => onSelect(s.key)}>
-              <rect className="hit" x={0} y={y1 - RH / 2} width={lw + 8} height={RH} />
-              <rect className="hit" x={rx} y={y2 - RH / 2} width={w - rx} height={RH} />
-              <text className={`rowname${on ? ' on' : ''}`} x={lw} y={y1 + 4} textAnchor="end">
-                <tspan className="rk">{s.a}</tspan>{'  '}{s.name.length > 20 ? `${s.name.slice(0, 19)}…` : s.name}
-              </text>
-              <path className="draw link" pathLength={1}
-                d={`M ${lw + 8} ${y1} C ${(lw + rx) / 2} ${y1}, ${(lw + rx) / 2} ${y2}, ${rx} ${y2}`} />
-              <text className={`rowname${on ? ' on' : ''}`} x={rx + 8} y={y2 + 4}>#{s.b}</text>
-            </g>
-          );
+          const cls = `${j < i ? 'up' : j > i ? 'down' : 'same'}${Math.abs(j - i) > 2 ? ' far' : ''}${spotClass(spot, s.key)}`;
+          return <Moved key={s.key} s={s} lw={lw} rx={rx} w={w} RH={RH} y1={34 + i * RH} y2={34 + j * RH} cls={cls} k={i} on={s.key === selected || s.key === hover} onSelect={onSelect} />;
         })}
       </svg>
       <figcaption className="chart-key">

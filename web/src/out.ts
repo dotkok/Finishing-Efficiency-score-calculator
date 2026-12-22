@@ -14,7 +14,7 @@ export const LENSES: LensDef[] = [
   { id: 'all', name: 'Overall', col: 'All', i: -1, what: 'every score, weighted for the position' },
   { id: 'ball', name: 'Ball-winning', col: 'Ball', i: 0, what: 'recoveries, tackles, interceptions, clearances and blocks' },
   { id: 'duel', name: 'Duels', col: 'Duel', i: 1, what: 'one against one, on the ground and in the air' },
-  { id: 'pass', name: 'Passing', col: 'Pass', i: 2, what: 'finding a team-mate, and how hard the pass was' },
+  { id: 'pass', name: 'Passing', col: 'Pass', i: 2, what: 'passes completed, set against how hard they were' },
   { id: 'crea', name: 'Creating', col: 'Crea', i: 3, what: 'carries forward, passes for a shot and assists' },
   { id: 'drib', name: 'Dribbling', col: 'Drib', i: 4, what: 'beating a player and keeping the ball' },
   { id: 'chan', name: 'Chances', col: 'Chan', i: 5, what: 'getting into good places to score, penalties left out' },
@@ -25,10 +25,10 @@ export const lensOf = (id: LensId) => LENSES.find((l) => l.id === id)!;
 export const SKILLS = LENSES.filter((l) => l.i >= 0);
 export const PART_NAMES: string[][] = [
   ['Recoveries', 'Tackles', 'Interceptions', 'Clearances', 'Blocks'],
-  ['Tackles won', 'Dribblers stopped', 'Headers won', 'Headers won a game'],
-  ['Better than the pass', 'In their half', 'Long passes', 'Crosses', 'Found in their half'],
+  ['Share of tackles won', 'Dribblers stopped', 'Share of headers won', 'Headers won a game'],
+  ['Passes completed v expected', 'Accuracy in opponent’s half', 'Long passes completed', 'Crosses completed', 'Passes in opponent’s half'],
   ['Carries forward', 'Passes for a shot', 'Expected assists', 'Assists'],
-  ['Dribbles won', 'Share won', 'Dribbles tried', 'Keeping the ball'],
+  ['Dribbles won', 'Share of dribbles won', 'Dribbles tried', 'Keeping the ball'],
   ['Expected goals', 'Shots', 'Clear chances'],
   ['Finishing efficiency'],
   ['Team effect'],
@@ -77,7 +77,7 @@ const STORED = './data/2026/';
  * without them (the site did not serve them before Inchstone replaced FES)
  * falls back to the stored one.
  */
-const get = <T,>(f: string): Promise<T> => loadMeta('2026').then((m) => m.base ?? STORED, () => STORED).then(async (base) => {
+export const get = <T,>(f: string): Promise<T> => loadMeta('2026').then((m) => m.base ?? STORED, () => STORED).then(async (base) => {
   for (const b of base === STORED ? [STORED] : [base, STORED]) {
     const r = await fetch(`${b}${f}`).catch(() => null);
     if (r?.ok) return r.json() as Promise<T>;
@@ -379,9 +379,9 @@ const G: Record<Exclude<LensId, 'all'>, Measure[]> = {
     st('aw', 'Headers won', 'Headers won', pct, tickP), st('net', 'Dribblers stopped a game, less those who got past', 'Dribblers stopped, net', sgn), st('aw90', 'Headers won a game', 'Headers won a game', n1),
   ],
   pass: [
-    st('exp', 'Passes expected to find a team-mate', 'Expected', pct, tickP), st('cmp', 'Passes that found a team-mate', 'Completed', pct, tickP), st('pax', 'Passes above expected a game', 'Passes above expected', sgn),
-    st('pp', 'Passes a game', 'Passes', n1), st('opph', 'Passes found in their half a game', 'Found in their half', n1), st('oppp', 'Passes found in their half', 'Found in their half, share', pct, tickP),
-    st('lng', 'Long passes found a game', 'Long passes', n1), st('crs', 'Crosses found a game', 'Crosses', n2),
+    st('exp', 'Passes expected to be completed', 'Expected', pct, tickP), st('cmp', 'Passes completed', 'Completed', pct, tickP), st('pax', 'Passes above expected a game', 'Passes above expected', sgn),
+    st('pp', 'Passes a game', 'Passes', n1), st('opph', 'Passes completed in the opponent’s half, a game', 'In the opponent’s half', n1), st('oppp', 'Passes completed in the opponent’s half, share', 'Opponent’s half, share', pct, tickP),
+    st('lng', 'Long passes completed a game', 'Long passes', n1), st('crs', 'Crosses completed a game', 'Crosses', n2),
   ],
   crea: [
     st('xa', 'Expected assists (xA)', 'xA', n1), st('a', 'Assists', 'Assists', int), st('owed', 'Assists − xA', 'Assists − xA', sgn, tick, (c) => c.a - c.xa),
@@ -434,7 +434,7 @@ const ASKS: Record<LensId, { q: string; x: string; y: string; l?: 'med' | 'trend
   all: [{ q: 'Win it, then use it?', x: 's-ball', y: 's-crea' }, { q: 'Strong at both ends?', x: 'off', y: 'on' }, { q: 'Does playing further up help?', x: 'ax', y: 's-all', l: 'trend' }, { q: 'Does the team do better with them?', x: 's-all', y: 'xgd', l: 'trend' }],
   ball: [{ q: 'Front foot, or last line?', x: 'ff', y: 'll' }, { q: 'Busy because the team never has the ball?', x: 'poss', y: 'rec', l: 'trend' }, { q: 'Tackle it, or read it?', x: 'tkl', y: 'int' }],
   duel: [{ q: 'More duels, more won?', x: 'gt', y: 'gw', l: 'trend' }, { q: 'On the ground, or in the air?', x: 'gw', y: 'aw' }, { q: 'Do they win headers often?', x: 'at', y: 'aw' }],
-  pass: [{ q: 'Better than the pass?', x: 'exp', y: 'cmp', l: 'trend' }, { q: 'Safe, or forward?', x: 'cmp', y: 'opph' }, { q: 'Long passes, or crosses?', x: 'lng', y: 'crs' }],
+  pass: [{ q: 'More than expected?', x: 'exp', y: 'cmp', l: 'trend' }, { q: 'Safe, or forward?', x: 'cmp', y: 'opph' }, { q: 'Long passes, or crosses?', x: 'lng', y: 'crs' }],
   crea: [{ q: 'Owed an assist?', x: 'xa', y: 'a', l: 'none' }, { q: 'Carry it, or pass it?', x: 'cd', y: 'kp' }, { q: 'Who is in the goals?', x: 'xa90', y: 'goals', l: 'trend' }],
   drib: [{ q: 'Worth the risk?', x: 'dt90', y: 'dw' }, { q: 'Does trying cost the ball?', x: 'dt90', y: 'lost', l: 'trend' }, { q: 'Dribble it, or create with it?', x: 's-drib', y: 's-crea' }],
   chan: [{ q: 'Many, or good ones?', x: 'nsh90', y: 'xps' }, { q: 'Who gets them, and who takes them?', x: 's-chan', y: 's-fin' }, { q: 'Does playing further up help?', x: 'ax', y: 'npx90', l: 'trend' }],

@@ -4,31 +4,33 @@
  * place (Peek.tsx). Lighting a player up is charts/link.ts and never waits;
  * this does, until the pointer has rested (spatial/core/intent.ts).
  */
-import { useSyncExternalStore } from 'react';
+import { createContext, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import type { LensId } from '../../out.ts';
 import { intent } from '../../spatial/core/intent.ts';
 
 export type Peek = {
-  /** Where it was asked: a row of the board, a dot, a score's name on the pitch, a column's heading. */
-  from: 'row' | 'dot' | 'name' | 'head';
+  /** Where it was asked: a row of the board, a dot on the whole pitch, a score's name, a column's heading, a player's mark on any other chart, or a score's name on a line of its own. */
+  from: 'row' | 'dot' | 'name' | 'head' | 'mark' | 'line';
   /** What the card stands beside. */
   el: Element;
   /** Asked with a key, so it is read out with what has the focus. */
   keyed?: boolean;
-} & ({ kind: 'player'; key: string; /** The score pointed at, for a dot. */ skill?: number; /** The dot, from the corner of `el`. */ tip?: { x: number; y: number }; /** The pointer was on its way up. */ up?: boolean }
+} & ({ kind: 'player'; key: string; /** The score pointed at, for a dot. */ skill?: number; /** The dot, from the corner of `el`. */ tip?: { x: number; y: number }; /** The pointer was on its way up. */ up?: boolean;
+  /** For a mark: what its chart says of them, what pressing does, and whether it is one of a list. */ says?: ReactNode; tap?: ReactNode; rows?: boolean }
   | { kind: 'score'; key: LensId });
 
 let now: Peek | null = null;
 const subs = new Set<() => void>();
 export const peek = intent<Peek>(
-  (a, b) => a.kind === b.kind && a.key === b.key && a.from === b.from && (a.kind !== 'player' || b.kind !== 'player' || a.skill === b.skill),
+  (a, b) => a.kind === b.kind && a.key === b.key && a.from === b.from && (a.from !== 'mark' || a.el === b.el) && (a.kind !== 'player' || b.kind !== 'player' || a.skill === b.skill),
   (p) => { now = p; subs.forEach((f) => f()); },
 );
 export const usePeek = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => now);
 
 /** Headings are there to be pressed: they wait longer than a player does. */
-const WAIT = { row: 130, head: 300, name: 200 };
-/** Whoever has just been pinned: their card has gone to the shelf, and does not come straight back. */
+const WAIT = { row: 130, head: 300, name: 200, line: 200 };
+/** What has just been pressed: its card has done its work, and does not come straight back. */
 let hushed: string | null = null;
 export const hush = (key: string) => { peek.cancel(); hushed = key; };
 export const leave = () => { hushed = null; peek.out(); };
@@ -36,6 +38,25 @@ export function askPlayer(p: Extract<Peek, { kind: 'player' }>, x: number, y: nu
   if (p.key === hushed) return;
   hushed = null;
   peek.over(p, x, y, rest);
+}
+/** Whether this page has the card (Peek.tsx is on it). Where it has not, charts name a player on a slip of their own. */
+export const PeekHere = createContext(false);
+let pen = { x: 0, y: 0, touch: false };
+if (typeof window !== 'undefined') {
+  const at = (e: PointerEvent) => { pen = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; };
+  for (const t of ['pointermove', 'pointerdown'] as const) window.addEventListener(t, at, { passive: true, capture: true });
+}
+export const byTouch = () => pen.touch;
+/** A player's mark on a chart: asked again as the pointer moves over it, so a card shut by scrolling comes back. */
+export function askMark(p: Extract<Peek, { kind: 'player' }>) {
+  if (p.keyed) {
+    peek.now(p);
+    return;
+  }
+  const go = () => askPlayer(p, pen.x, pen.y);
+  go();
+  p.el.addEventListener('pointermove', go);
+  return () => p.el.removeEventListener('pointermove', go);
 }
 let lastY = 0;
 let up = false;
@@ -49,7 +70,12 @@ export const askRow = {
   },
   move: (key: string, e: React.PointerEvent) => { if (mouse(e)) askPlayer({ kind: 'player', key, from: 'row', el: e.currentTarget, up }, e.clientX, e.clientY, WAIT.row); },
 };
-export const askScore = (key: LensId, from: 'name' | 'head') => ({
-  onPointerMove: (e: React.PointerEvent) => { if (mouse(e)) peek.over({ kind: 'score', key, from, el: e.currentTarget }, e.clientX, e.clientY, WAIT[from]); },
-  onPointerLeave: () => peek.out(),
+export const askScore = (key: LensId, from: 'name' | 'head' | 'line') => ({
+  onPointerMove: (e: React.PointerEvent) => {
+    if (!mouse(e) || key === hushed) return;
+    // a name in a line of figures: the card stands clear of the whole line
+    const el = from === 'line' ? e.currentTarget.closest('[data-line]') ?? e.currentTarget : e.currentTarget;
+    peek.over({ kind: 'score', key, from, el }, e.clientX, e.clientY, WAIT[from]);
+  },
+  onPointerLeave: leave,
 });

@@ -15,7 +15,7 @@ import { chancesAt, hills, peakOf, pile, planOf, spreadOf } from '../charts/heat
 import { Measure } from '../charts/kit.tsx';
 import { setHotShot, useHotShot } from '../charts/link.ts';
 import { byDate, Pitch, PITCH_L as L, PITCH_W as W, pitchHeight, ShotMap } from './ShotMap.tsx';
-import { bodyOf, dayOf, metres, outOf, sitOf } from './shotwords.tsx';
+import { bodyOf, dayOf, metres, outOf, ShotNote, sitOf } from './shotwords.tsx';
 
 /** Fewer than this says where one afternoon went, not where a player gets their chances. */
 const LEAST = 5;
@@ -65,6 +65,7 @@ export function ChanceMap(props: Omit<ComponentProps<typeof ShotMap>, 'rival' | 
           <HeatMap w={w} h={h} plan={HALF} spots={spots} spread={spread} upto={reached} reach={4} start={peak}
             to={(x, y) => [(1 - y / W) * w, ((L - x) / (L / 2)) * h]} pitch={<Pitch width={w} />}
             mark={(i) => ({ r: 2.5 + Math.sqrt(spots[i].w) * 8, solid: list[i].outcome === 'goal' })}
+            card={(i) => <ShotNote s={list[i]} />}
             on={(i) => list[i] === hot || (!!lit && lit(list[i]))} onNear={(i) => setHotShot(i === null ? null : list[i])}
             label={`Where their chances come from, ${some(spots.length, 'shot')} on a half pitch with the goal at the top.`}
             said={chancesAt(peak, spots)} read={read} less="Few chances" more="Most of them" half="Half their xG inside this line"

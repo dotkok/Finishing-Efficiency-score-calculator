@@ -15,6 +15,10 @@
 .lens-marks circle.solid { fill: var(--ink); fill-opacity: 1; stroke: var(--paper); stroke-width: 1; }
 .lens-marks circle.on { opacity: 1; }
 [data-quality] .lens-marks circle { transition: none; }
+/* held: those inside come up off the map */
+.heatmap.held .lens-marks { filter: drop-shadow(0 0 1px var(--paper)) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.45)); }
+.heatmap.held .lens { stroke: var(--gold); stroke-opacity: 1; stroke-width: 1.75; }
+@media (hover: none) { .heat-hold { display: none; } }
 
 /* two lines kept for it, so reading the map moves nothing */
 .heat-read { margin: 12px 0 8px; min-height: 2.9em; max-width: 62ch; color: var(--ink); font-size: 0.9375rem; line-height: 1.45; }

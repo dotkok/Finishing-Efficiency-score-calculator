@@ -13,6 +13,7 @@ import type { LensId, OutData } from '../out.ts';
 import { lensOf, loadShots, outMeasure, SKILLS } from '../out.ts';
 import { GoalMoves } from '../charts/GoalMoves.tsx';
 import { LookSwitch, useLook } from '../charts/Heat.tsx';
+import { SeatSwitch } from '../charts/stand/seat.tsx';
 import { Measure } from '../charts/kit.tsx';
 import { Season, useGames, useRun, WhichMatches } from '../charts/matches.tsx';
 import { MiniStrip } from '../charts/MiniStrip.tsx';
@@ -196,7 +197,7 @@ export function OutFocus({ p, board, field, out, by, setBy, onSelect, onCompare,
         <section className="plate pad reveal" style={step()} aria-labelledby="pf-where">
           <header className="look-head">
             <h3 id="pf-where" className="ctitle">Where they <em>play</em></h3>
-            {placedIn(games) > 1 && <LookSwitch look={look} set={setLook} label="Draw where they play as" />}
+            {placedIn(games) > 1 && <div className="ctools">{look === 'heat' && <SeatSwitch />}<LookSwitch look={look} set={setLook} label="Draw where they play as" /></div>}
           </header>
           <Where p={p} games={games} look={look} by={mBy} hot={r.hot} setHot={r.setHot} on={r.whole ? undefined : r.on} />
         </section>

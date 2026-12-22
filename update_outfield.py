@@ -18,7 +18,7 @@ has just read, and apart from it: if this fails, FES still updates.
    a day or two without eating the budget FES needs.
 2. Score, once every match has its details (outfield.build).
 3. Check the candidate (outfield.check). Only a clean one replaces
-   web/public/data/2026/outfield.json, matches.json, goals.json, few.json and
+   web/public/data/2026/outfield.json, matches.json, goals.json, scores.json, few.json and
    the folder goals/; a failing one changes nothing, and the last good scores
    stay.
 
@@ -145,7 +145,7 @@ def main(argv=None) -> int:
         print("PASS (dry run): nothing was saved.")
         return 0
     outfield.write(new, a.out)
-    print(f"SAVED outfield.json, matches.json, goals.json, few.json and goals/ to {a.out}")
+    print(f"SAVED outfield.json, matches.json, goals.json, scores.json, few.json and goals/ to {a.out}")
     return 0
 
 

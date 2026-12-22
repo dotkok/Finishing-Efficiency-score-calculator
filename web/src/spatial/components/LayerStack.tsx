@@ -18,11 +18,16 @@ export interface Layer {
   fill?: number | null;
   /** Written after the name. */
   note?: string;
+  /** Under the name, smaller. */
+  sub?: string;
+  /** A second amount, as a line across the front, and what is written for it. */
+  mark?: number | null;
+  also?: string;
 }
 
 const px = (v: number) => `${v.toFixed(2)}px`;
 
-export function LayerStack({ layers, label, wide = 100, deep = 44, tall = 78, gap = 6, line = 17, words = 172, turn = { x: -26, y: -34 } }: {
+export function LayerStack({ layers, label, wide = 100, deep = 44, tall = 78, gap = 6, line: least, words = 172, turn = { x: -26, y: -34 } }: {
   layers: readonly Layer[];
   /** All of it in a sentence, for whoever cannot see it. */
   label: string;
@@ -31,6 +36,7 @@ export function LayerStack({ layers, label, wide = 100, deep = 44, tall = 78, ga
   line?: number; words?: number;
   turn?: Turn;
 }) {
+  const line = least ?? (layers.some((l) => l.sub) ? 33 : 17);
   const total = layers.reduce((t, l) => t + l.weight, 0) || 1;
   const slabs = piled(layers.map((l) => l.weight), tall, 5);
   const all = tall + gap * (layers.length - 1);
@@ -55,6 +61,7 @@ export function LayerStack({ layers, label, wide = 100, deep = 44, tall = 78, ga
             <i className="end" style={{ width: deep, height: s.h, transform: `translate(-50%, -50%) rotateY(90deg) translateZ(${px(wide / 2)})` }} />
             <i className={`front${layers[i].fill === null ? ' none' : ''}`} style={{ width: wide, height: s.h, transform: `translate(-50%, -50%) translateZ(${px(deep / 2)})` }}>
               {layers[i].fill !== undefined && layers[i].fill !== null && <b style={{ transform: `scaleX(${layers[i].fill})` }} />}
+              {typeof layers[i].mark === 'number' && <s style={{ left: `${layers[i].mark! * 100}%` }} />}
             </i>
           </div>
         ))}
@@ -62,7 +69,7 @@ export function LayerStack({ layers, label, wide = 100, deep = 44, tall = 78, ga
       <ul className="sp-stack-words" style={{ left: right + reach + 6, width: words }} aria-hidden="true">
         {layers.map((l, i) => (
           <li key={l.name} style={{ top: rows[i] }}>
-            <span>{l.name}</span><b>{Math.round((100 * l.weight) / total)}%</b>{l.note !== undefined && <em>{l.note}</em>}
+            <span>{l.name}</span><b>{Math.round((100 * l.weight) / total)}%</b>{l.note !== undefined && <em>{l.note}</em>}{l.also !== undefined && <em className="also">{l.also}</em>}{l.sub && <small>{l.sub}</small>}
           </li>
         ))}
       </ul>

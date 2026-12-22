@@ -16,8 +16,8 @@ import type { Ranked } from '../model.ts';
 import { COMPONENTS, leaguesOf, placeOf, unitOf } from '../model.ts';
 import { fmt, say, sayName, Segmented, topTen } from '../ui/primitives.tsx';
 import { useMeasures } from './lens.ts';
-import { ChartBar, goldRamp, Tip } from './kit.tsx';
-import { setHot, spotClass, useHot, useSpot } from './link.ts';
+import { ChartBar, goldRamp, PlayerTip, Tip } from './kit.tsx';
+import { easeHot, setHot, spotClass, useHot, useSpot } from './link.ts';
 import { domainOf } from './measures.ts';
 
 const ROW = 22;
@@ -37,23 +37,26 @@ function useRows(rows: readonly Ranked[], onSelect: (k: string) => void) {
   const hot = useHot();
   const spot = useSpot();
   const [key, setKey] = useState<string | null>(null);
+  const [keyed, setKeyed] = useState(false);
   const i = key === null ? -1 : rows.findIndex((r) => r.key === key);
-  const point = (k: string | null) => {
+  const point = (k: string | null, withKey = false) => {
     setKey(k);
-    setHot(k);
+    setKeyed(withKey);
+    if (k) setHot(k);
+    else easeHot();
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     const to: Record<string, number> = { ArrowDown: i + 1, ArrowUp: i < 0 ? 0 : i - 1, Home: 0, End: rows.length - 1 };
     if (e.key in to) {
       e.preventDefault();
-      point(rows[Math.max(0, Math.min(rows.length - 1, to[e.key]))]?.key ?? null);
+      point(rows[Math.max(0, Math.min(rows.length - 1, to[e.key]))]?.key ?? null, true);
     } else if ((e.key === 'Enter' || e.key === ' ') && i >= 0) {
       e.preventDefault();
       onSelect(rows[i].key);
     } else if (e.key === 'Escape') point(null);
   };
   return {
-    i, h: i >= 0 ? rows[i] : null, point,
+    i, h: i >= 0 ? rows[i] : null, keyed, point,
     cls: (r: Ranked, selected: string | null) => `${r.key === selected || r.key === hot ? ' on' : ''}${spotClass(spot, r.key)}`,
     on: (r: Ranked, selected: string | null) => r.key === selected || r.key === hot,
     svg: { role: 'application', tabIndex: 0, onKeyDown, onPointerLeave: () => point(null), onBlur: () => point(null) },
@@ -117,13 +120,7 @@ export function Lollipop({ w, board, selected, onSelect }: {
             );
           })}
         </svg>
-        {R.h && (
-          <Tip x={x(m.get(R.h))} y={14 + R.i * ROW} w={w}>
-            <p className="tip-name">{R.h.name}</p>
-            <p className="tip-sub">{R.h.squad} · {R.h.league}</p>
-            <p className="tip-nums num">#{placeOf(R.h)} by {sayName(R.h)} · {say(R.h)}{R.h.totals && ` · ${R.h.totals.gls} goals`}</p>
-          </Tip>
-        )}
+        {R.h && <PlayerTip rows d={R.h} x={x(m.get(R.h))} y={14 + R.i * ROW} w={w} also={!!R.h.totals && `${R.h.totals.gls} goals`} keyed={R.keyed} />}
       </div>
       <figcaption className="chart-key">
         <span><i className="k-top" />{topTen(board)} by {board[0] ? sayName(board[0]) : 'FES'}</span>
@@ -187,13 +184,7 @@ export function Diverging({ w, board, selected, onSelect, gapOf }: {
             );
           })}
         </svg>
-        {R.h && (
-          <Tip x={x(gap(R.h))} y={14 + R.i * ROW} w={w}>
-            <p className="tip-name">{R.h.name}</p>
-            <p className="tip-sub">{R.h.squad} · {R.h.league}</p>
-            <p className="tip-nums num">{gapOf ? gapOf.say(R.h) : `${R.h.totals?.gls} goals from ${fmt.xg(R.h.totals?.xg ?? NaN)} xG`} · #{placeOf(R.h)} by {sn}</p>
-          </Tip>
-        )}
+        {R.h && <PlayerTip rows d={R.h} x={x(gap(R.h))} y={14 + R.i * ROW} w={w} says={gapOf ? gapOf.say(R.h) : `${R.h.totals?.gls} goals from ${fmt.xg(R.h.totals?.xg ?? NaN)} xG`} keyed={R.keyed} />}
       </div>
       <figcaption className="chart-key">
         <span><i className="k-top" />{gapOf?.over ?? 'Scored more than the chances were worth'}</span>

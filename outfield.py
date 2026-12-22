@@ -20,6 +20,7 @@ What it writes, beside the season's FES files in web/public/data/2026/:
                   came to in every match (see `meetings`)
   goals.json      how many goals, who has a file of moves, and the few moves About plays
   goals/<id>.json every move to a goal that player touched the ball in
+  scores.json     the score as each goal went in (see `scorelines`)
   few.json        the season of everyone under 450 minutes, scored against the
                   players above and never among them (see `few`)
 
@@ -479,6 +480,24 @@ def _goals(s: Season):
     return moved, out
 
 
+def scorelines(s: Season) -> list:
+    """The score as each goal went in: a head with the clubs, then a match a
+    row, [date, home club, away club, goals], and each goal as [minute, minutes
+    added on, 1 if the home side scored, scorer, home score, away score, the
+    assister's name or 0], the scores with this goal in them. An own goal moves
+    the score and has no row: nobody's goals here are own goals."""
+    clubs = sorted(set(s.teams.values()))
+    at = {t: i for i, t in enumerate(clubs)}
+    out = []
+    for i, (_, e) in s.events.items():
+        goals = [[q["minute"], q.get("added_time") or 0, int(bool(q["is_home"])), q.get("player_id"),
+                  q["home_score"], q["away_score"], q.get("assist") or 0]
+                 for q in s.inc.get(i, ()) if q["type"] == "goal" and q.get("goal_type") != "ownGoal"]
+        if goals:
+            out.append([e["event_date"][:10], at[e["home_team"]], at[e["away_team"]], sorted(goals, key=lambda g: (g[4] + g[5]))])
+    return [dict(clubs=clubs)] + sorted(out, key=lambda m: m[:3])
+
+
 def moves_by_player(goals: list) -> dict:
     """Every goal's move under each player who touched the ball in it, oldest first.
 
@@ -667,7 +686,7 @@ def build(cache: str = CACHE, matches: str = MATCHES, K: dict | None = None, log
         f"{len(goals)} goals, with a file of moves for {len(each)} players, "
         f"{len(under)} more players under {MIN_MINUTES} minutes, through {through}")
     return {"outfield": [head] + rows, "matches": recs,
-            "goals": [goal_head(goals, moved, each)] + about_moves(goals), "moves": each,
+            "goals": [goal_head(goals, moved, each)] + about_moves(goals), "moves": each, "scores": scorelines(s),
             "few": [dict(cols=cols, through=through, players=len(under), under=MIN_MINUTES)] + under,
             "moved": {int(p): list(v) for p, v in moved.items()},
             "season": s, "table": d, "M": M}
@@ -765,7 +784,7 @@ def write(new: dict, folder: str = OUT) -> None:
         os.makedirs(own, exist_ok=True)
         for p, moves in new["moves"].items():
             put(own, str(p), moves)
-    for name in ("few", "matches", "goals", "outfield"):
+    for name in ("few", "scores", "matches", "goals", "outfield"):
         if name in new:
             put(folder, name, new[name])
     if "moves" in new:

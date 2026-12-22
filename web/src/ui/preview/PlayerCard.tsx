@@ -3,6 +3,7 @@
  * the one that comes when they are pointed at, with their seven scores, and
  * the smaller one that stays on the shelf once they are pinned.
  */
+import type { ReactNode } from 'react';
 import type { Ranked } from '../../model.ts';
 import type { LensId } from '../../out.ts';
 import { lensOf, SKILLS } from '../../out.ts';
@@ -51,7 +52,7 @@ const Score = ({ r, by }: { r: Ranked; by: LensId }) => (
 );
 const Face = ({ r }: { r: Ranked }) => <span className="pc-face sp-z" style={z(10)}><Bust key={r.o!.pid} pid={r.o!.pid} name={r.name} /></span>;
 
-export function PlayerCard({ r, board, many, by, skill, against }: {
+export function PlayerCard({ r, board, many, by, skill, against, says, tap }: {
   r: Ranked; board: Board;
   /** Their position's name: forwards. */
   many: string;
@@ -60,6 +61,8 @@ export function PlayerCard({ r, board, many, by, skill, against }: {
   skill?: number;
   /** Whoever is pinned, to be measured against. */
   against?: Ranked | null;
+  /** What the chart they were pointed at on says of them, and what pressing there does. */
+  says?: ReactNode; tap?: ReactNode;
 }) {
   const s = r.o!.s;
   const top = SKILLS.filter((l) => known(s[l.i])).sort((a, b) => s[b.i]! - s[a.i]!)[0];
@@ -84,6 +87,7 @@ export function PlayerCard({ r, board, many, by, skill, against }: {
           {against && Number.isFinite(gap) && <span className="pc-gap">{Math.abs(gap) < 0.05 ? 'Level with' : <><b className="num">{Math.abs(gap).toFixed(1)}</b> {gap > 0 ? 'ahead of' : 'behind'}</>} {against.name}{same ? '' : ', each among their own'}</span>}
         </p>
       </div>
+      {(says || tap) && <div className="pc-says sp-z" style={z(12)}>{says && <div className="num">{says}</div>}{tap && <p>{tap}</p>}</div>}
     </DepthCard>
   );
 }

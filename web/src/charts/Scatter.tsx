@@ -21,9 +21,9 @@ import { Delaunay, scaleLinear } from 'd3';
 import type { Ranked } from '../model.ts';
 import { placeOf } from '../model.ts';
 import { say, sayName } from '../ui/primitives.tsx';
-import { Tip } from './kit.tsx';
+import { PlayerTip, Raised } from './kit.tsx';
 import type { Spot } from './link.ts';
-import { setHot, useHot, useSpot } from './link.ts';
+import { easeHot, setHot, useHot, useSpot } from './link.ts';
 
 export interface SP { d: Ranked; x: number; y: number; r: number; fill?: string; top?: boolean }
 export interface RefLine { x1: number; y1: number; x2: number; y2: number; cls?: string; label?: string }
@@ -151,14 +151,17 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
   // ── pointing, dragging, zooming ──
   const [mine, setMine] = useState<string | null>(null);
   const [touch, setTouch] = useState(false);
+  const [keyed, setKeyed] = useState(false);
   const [box, setBox] = useState<[number, number, number, number] | null>(null);
   const [panning, setPanning] = useState(false);
   const drag = useRef<{ x: number; y: number; pan: View | null; moved: boolean } | null>(null);
   const dragged = useRef(false);
 
-  const point = (key: string | null) => {
+  const point = (key: string | null, withKey = false) => {
     setMine(key);
-    setHot(key);
+    setKeyed(withKey);
+    if (key) setHot(key);
+    else easeHot();
   };
   const at = (e: React.PointerEvent | React.MouseEvent): [number, number] => {
     const b = svg.current!.getBoundingClientRect();
@@ -249,7 +252,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
     if (dir) {
       e.preventDefault();
       if (!cur) {
-        point((placed.find((p) => p.d.key === selected) ?? [...placed].sort((a, b) => a.d.rank - b.d.rank)[0])?.d.key ?? null);
+        point((placed.find((p) => p.d.key === selected) ?? [...placed].sort((a, b) => a.d.rank - b.d.rank)[0])?.d.key ?? null, true);
         return;
       }
       let best: Placed | null = null;
@@ -265,7 +268,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
           best = p;
         }
       }
-      if (best) point(best.d.key);
+      if (best) point(best.d.key, true);
     } else if ((e.key === 'Enter' || e.key === ' ') && cur) {
       e.preventDefault();
       onSelect(cur.d.key);
@@ -337,7 +340,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
   };
 
   return (
-    <figure className="fchart scat">
+    <figure className={`fchart scat${hot && placed.some((p) => p.d.key === hot) ? ' asked' : ''}`}>
       <svg ref={svg} width={w} height={H} role="application" tabIndex={0} className={zoomed ? 'zoomed' : undefined}
         aria-label={`${aria} Arrow keys move between players; Enter opens one.`}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
@@ -402,6 +405,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
             <text x={Math.max(tag(yTag) - 5, M.l - 8)} y={hover.py + 4} textAnchor="end">{yTag}</text>
           </g>
         )}
+        {(hover ?? linked) && <Raised x={(hover ?? linked)!.px} y={(hover ?? linked)!.py} r={(hover ?? linked)!.r} top={(hover ?? linked)!.top} fill={(hover ?? linked)!.fill} />}
         {hover && <circle className="hover" r={hover.r + 4} cx={hover.px} cy={hover.py} />}
         {linked && (
           <g className="linked" aria-hidden="true">
@@ -411,15 +415,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
         )}
         {box && <rect className="zoombox" x={box[0]} y={box[1]} width={box[2] - box[0]} height={box[3] - box[1]} aria-hidden="true" />}
       </svg>
-      {hover && (
-        <Tip x={hover.px} y={hover.py} w={w}>
-          <p className="tip-name">{hover.d.name}</p>
-          <p className="tip-sub">{hover.d.squad} · {hover.d.league}</p>
-          <p className="tip-nums num">#{placeOf(hover.d)} · {sayName(hover.d)} {say(hover.d)}</p>
-          {tip && <p className="tip-nums num">{tip(hover.d)}</p>}
-          {touch && <p className="tip-sub">Tap again to open</p>}
-        </Tip>
-      )}
+      {hover && <PlayerTip d={hover.d} x={hover.px} y={hover.py} w={w} says={tip?.(hover.d)} tap={touch && 'Tap again to open'} keyed={keyed} />}
       <figcaption className="chart-foot">
         <span className="chart-key">{legend}</span>
         <span className="zoomer" role="group" aria-label="Zoom">
