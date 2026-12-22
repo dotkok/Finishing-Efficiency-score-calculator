@@ -1,7 +1,8 @@
 /**
  * One card that comes, travels and goes. Change `spot` while it is open and
  * the same card slides to the new place, on the side it is already on if there
- * is room, leaning a little into the move; set it to null and it leaves. It never takes the pointer, so nothing under it is blocked.
+ * is room; set it to null and it leaves. It never takes the pointer, so nothing
+ * under it is blocked.
  * What it says is the children's business.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -25,12 +26,14 @@ export interface Spot {
   tip?: { x: number; y: number; off?: number };
 }
 
-export function Popup({ spot, id, view, children, boxRef }: {
+export function Popup({ spot, id, view, tilts, children, boxRef }: {
   spot: Spot | null;
   /** For aria-describedby. */
   id?: string;
   /** The part of the window it may use; all of it otherwise. */
   view?: () => Box;
+  /** Stand at a slight angle, turn to face the reader as it comes and lean into a move. Square to the page without it. */
+  tilts?: boolean;
   children: ReactNode;
   boxRef?: (el: HTMLDivElement | null) => void;
 }) {
@@ -73,8 +76,10 @@ export function Popup({ spot, id, view, children, boxRef }: {
       const [x, y] = [ex - edge.current!.dx, ey - edge.current!.dy];
       const lean = (v: number) => Math.max(-3, Math.min(3, v / 500)).toFixed(2);
       el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
-      el.style.setProperty('--ry', `${lean(vx)}deg`);
-      el.style.setProperty('--rx', `${lean(-vy)}deg`);
+      if (tilts) {
+        el.style.setProperty('--ry', `${lean(vx)}deg`);
+        el.style.setProperty('--rx', `${lean(-vy)}deg`);
+      }
       thread(tie.current, tied.current, x, y);
     }, { pace: ALONG });
     if (was && was.side !== p.side) {
@@ -85,11 +90,11 @@ export function Popup({ spot, id, view, children, boxRef }: {
     to.current.to([p.x + off.dx, p.y + off.dy], fresh);
     if (!fresh) return;
     setOn(true);
-    // it comes up off the page and turns to face the reader
+    // it comes up off the page
     const stage = el.querySelector<HTMLElement>('.sp-stage');
     const card = el.querySelector<HTMLElement>('.sp-card');
     if (stage) play(stage, { opacity: 0 }, { ms: MS.press });
-    if (card) play(card, { transform: `translateZ(-50px) rotateX(${p.side === 'above' ? 12 : -12}deg) rotateY(${p.side === 'left' ? 12 : p.side === 'right' ? -12 : 0}deg)` }, { ms: MS.state });
+    if (card) play(card, { transform: `translateZ(-50px)${tilts ? ` rotateX(${p.side === 'above' ? 12 : -12}deg) rotateY(${p.side === 'left' ? 12 : p.side === 'right' ? -12 : 0}deg)` : ''}` }, { ms: MS.state });
     if (tie.current) play(tie.current, { opacity: 0 }, { ms: MS.quick });
   }, [spot]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { to.current?.stop(); to.current = null; }, []);
@@ -98,7 +103,7 @@ export function Popup({ spot, id, view, children, boxRef }: {
   return createPortal(
     <>
       <i ref={tie} className="sp-tether" aria-hidden="true" />
-      <div ref={(el) => { box.current = el; boxRef?.(el); }} id={id} role="tooltip" className="sp-pop">{last.current.children}</div>
+      <div ref={(el) => { box.current = el; boxRef?.(el); }} id={id} role="tooltip" className="sp-pop" data-tilts={tilts ? '' : undefined}>{last.current.children}</div>
     </>, document.body);
 }
 

@@ -27,12 +27,11 @@ under all of it. It knows nothing about football, and needs no library.
 | `core/spring.ts` | `follow(start, each)`: values that chase a target without overshooting. Whatever answers the same movement shares `ALONG` |
 | `core/intent.ts` | `intent(same, show)`: whether the pointer means it. A rest and a speed gate to open; then it goes along at once |
 | `core/place.ts` | `place({ by, size, view })`: where a card goes |
-| `core/tilt.ts` | `tilt(el)`: writes `--rx`, `--ry` and `--near` from the pointer |
 | `core/flip.ts` | `flip(root)`: `read()` before a list changes order, `play()` after |
 | `core/carry.ts` | `pickUp(id, parts)` on the way out, `putDown(id, parts)` on the way in |
 | `core/solid.ts` | Where the corner of a turned box lands, for flat words beside it |
-| `components/DepthCard.tsx` | A layered card. `leans` makes it follow the pointer |
-| `components/Popup.tsx` | The card that comes, travels and goes. Set `spot` |
+| `components/DepthCard.tsx` | A layered card, floating square to the page |
+| `components/Popup.tsx` | The card that comes, travels and goes. Set `spot`. `tilts` stands it at a slight angle; only the goal card does |
 | `components/LayerStack.tsx` | Slabs: thickness is weight, fill is amount, `mark` a second amount |
 | `components/Glide.tsx` | A list that changes order, for React: `core/flip.ts` run for you |
 | `components/useFollow.ts` | Numbers that chase the page's state, drawn without React |
@@ -42,7 +41,7 @@ under all of it. It knows nothing about football, and needs no library.
 A card with things at different heights:
 
 ```tsx
-<DepthCard leans>
+<DepthCard>
   <img className="sp-z" style={z(34)} … />
   <h3 className="sp-z" style={z(20)}>Name</h3>
 </DepthCard>

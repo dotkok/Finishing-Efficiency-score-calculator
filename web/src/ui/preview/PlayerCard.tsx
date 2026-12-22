@@ -96,7 +96,7 @@ export function PinnedCard({ r, many, by, tone, onOpen, onDrop, boxRef }: {
   r: Ranked; many: string; by: LensId; tone: 'a' | 'b'; onOpen: () => void; onDrop: () => void; boxRef?: (el: HTMLDivElement | null) => void;
 }) {
   return (
-    <DepthCard className={`pc pin ${tone}`} leans sheets={1} data-who={r.key} boxRef={boxRef} onClick={onOpen}>
+    <DepthCard className={`pc pin ${tone}`} sheets={1} data-who={r.key} boxRef={boxRef} onClick={onOpen}>
       <div className="pc-top"><Face r={r} /><Who r={r} many={many} /><Score r={r} by={by} /></div>
       <div className="pc-acts sp-z" style={z(24)}>
         <button type="button" className="link" onClick={(e) => { e.stopPropagation(); onOpen(); }}>Open page<span className="sr"> of {r.name}</span></button>

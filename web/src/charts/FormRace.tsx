@@ -3,7 +3,7 @@
  * matches, as the season went. Pointing anywhere reads the nearest match day
  * for both at once; pressing holds it there.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { area, curveMonotoneX, line, scaleLinear, scaleUtc } from 'd3';
 import type { Game, LensId } from '../out.ts';
 import { dateOf, dayOf, lensOf } from '../out.ts';
@@ -26,7 +26,13 @@ function heightAt(path: SVGPathElement, px: number) {
   return path.getPointAtLength(lo).y;
 }
 
-export function FormRace({ w, a, b, names, by }: { w: number; a: Game[]; b: Game[]; names: [string, string]; by: LensId }) {
+export function FormRace({ w, a, b, names, by, lit = null, onDay }: {
+  w: number; a: Game[]; b: Game[]; names: [string, string]; by: LensId;
+  /** A match day pointed at on another chart: marked here, and read there. */
+  lit?: number | null;
+  /** The day pointed at or held here. */
+  onDay?: (day: number | null) => void;
+}) {
   const H = 280;
   const m = { l: 30, r: w > 560 ? 120 : 40, t: 14, b: 30 };
   const S = useMemo(() => [run(a, by), run(b, by)] as const, [a, b, by]);
@@ -40,7 +46,12 @@ export function FormRace({ w, a, b, names, by }: { w: number; a: Game[]; b: Game
   const drawn = days.length > 0;
   const x = scaleUtc().domain(drawn ? [days[0], days[days.length - 1]] : [0, 1]).range([m.l, w - m.r]);
   const y = scaleLinear().domain([0, 10]).range([H - m.b, m.t]);
-  const t = cur !== null && cur < days.length ? days[cur] : null;
+  const own = cur !== null && cur < days.length ? days[cur] : null;
+  const away = lit !== null && days.includes(lit);
+  const t = away ? lit : own;
+  const tell = useRef(onDay);
+  tell.current = onDay;
+  useEffect(() => tell.current?.(own), [own]);
   /** Each one's average on the day: their own match's, or the line's between two; nothing before their first or after their last. */
   const on = S.map((s, k) => {
     if (t === null || !s.length || t < s[0].t || t > s[s.length - 1].t) return null;
@@ -108,7 +119,7 @@ export function FormRace({ w, a, b, names, by }: { w: number; a: Game[]; b: Game
         {ends.map((r, k) => r && <text key={k} className={`endlabel ${k ? 'b' : 'a'}`} x={x(r.t) + 9} y={y(r.v) + 4 + (Math.abs(apart) < 16 ? ((k ? -1 : 1) * Math.sign(apart || 1) * (16 - Math.abs(apart))) / 2 : 0)}>{r.v.toFixed(1)}{w > 560 ? ` ${names[k].split(' ').slice(-1)[0]}` : ''}</text>)}
         {t !== null && [1, 0].map((k) => <circle key={k} ref={dots[k]} className={`dot ${k ? 'b' : 'a'}${on[k]?.g ? '' : ' between'}`} r={on[k] ? 6 : 0} aria-hidden="true" />)}
       </svg>
-      {t !== null && (
+      {t !== null && !away && (
         <Tip x={x(t)} y={m.t + 62} w={w}>
           <p className="tip-name">{dayOf((p?.g ?? q?.g)!)}</p>
           {on.map((r, k) => (
@@ -127,7 +138,7 @@ export function FormRace({ w, a, b, names, by }: { w: number; a: Game[]; b: Game
               </div>
             );
           })}
-          {held && <p className="tip-sub">Held. Press again to let go</p>}
+          {held && <p className="tip-sub">Held, here and on the pitch. Press again to let go</p>}
         </Tip>
       )}
       <figcaption className="chart-key"><span><i className="k-run a" />{names[0]}</span><span><i className="k-run b" />{names[1]}</span><span className="muted">5 is an ordinary match · shaded for whoever is ahead</span></figcaption>

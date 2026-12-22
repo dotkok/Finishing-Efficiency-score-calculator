@@ -58,6 +58,9 @@ const mid = (v: number[]) => {
   const s = [...v].sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 };
+/** How many of the players nearest to one are lit with them. */
+const KIN = 4;
+const listed = (n: string[]) => (n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`);
 /** A window `span` wide around `at`, kept inside `full`. */
 const windowOn = (at: number, span: number, full: Range): Range => {
   const s = Math.min(span, full[1] - full[0]);
@@ -283,6 +286,23 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
 
   const hover = mine ? placed.find((p) => p.d.key === mine) ?? null : null;
   const linked = hot && hot !== mine ? placed.find((p) => p.d.key === hot) ?? null : null;
+  /** Whoever lies nearest to them here: the players most like them on these two measures. */
+  const kin = useMemo(() => {
+    const me = mine ? placed.find((p) => p.d.key === mine) : null;
+    if (!me || placed.length < 12) return [];
+    const far = (p: Placed) => (p.px - me.px) ** 2 + (p.py - me.py) ** 2;
+    const out: { p: Placed; d: number }[] = [];
+    for (const p of placed) {
+      if (p === me) continue;
+      const d = far(p);
+      if (out.length === KIN && d >= out[KIN - 1].d) continue;
+      out.push({ p, d });
+      out.sort((a, b) => a.d - b.d);
+      out.length = Math.min(out.length, KIN);
+    }
+    // a player on their own has nobody near
+    return out.filter((q) => q.d < 90 * 90).map((q) => q.p);
+  }, [mine, placed]);
 
   const labels = useMemo(() => {
     const spotted = spot && spot.size <= 12 ? spot : null;
@@ -405,6 +425,11 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
             <text x={Math.max(tag(yTag) - 5, M.l - 8)} y={hover.py + 4} textAnchor="end">{yTag}</text>
           </g>
         )}
+        {kin.length > 0 && (
+          <g className="kin" aria-hidden="true">
+            {kin.map((p) => <g key={p.d.key}><Raised x={p.px} y={p.py} r={p.r} top={p.top} fill={p.fill} /><circle className="near" cx={p.px} cy={p.py} r={p.r + 2.5} /></g>)}
+          </g>
+        )}
         {(hover ?? linked) && <Raised x={(hover ?? linked)!.px} y={(hover ?? linked)!.py} r={(hover ?? linked)!.r} top={(hover ?? linked)!.top} fill={(hover ?? linked)!.fill} />}
         {hover && <circle className="hover" r={hover.r + 4} cx={hover.px} cy={hover.py} />}
         {linked && (
@@ -415,7 +440,7 @@ export function Scatter({ w, h, pts, xDom, yDom, xTitle, yTitle, xFmt = (v) => S
         )}
         {box && <rect className="zoombox" x={box[0]} y={box[1]} width={box[2] - box[0]} height={box[3] - box[1]} aria-hidden="true" />}
       </svg>
-      {hover && <PlayerTip d={hover.d} x={hover.px} y={hover.py} w={w} says={tip?.(hover.d)} tap={touch && 'Tap again to open'} keyed={keyed} />}
+      {hover && <PlayerTip d={hover.d} x={hover.px} y={hover.py} w={w} says={<>{tip?.(hover.d)}{kin.length > 0 && <span className="kin-names">Nearest here: {listed(kin.map((p) => p.d.name))}</span>}</>} tap={touch && 'Tap again to open'} keyed={keyed} />}
       <figcaption className="chart-foot">
         <span className="chart-key">{legend}</span>
         <span className="zoomer" role="group" aria-label="Zoom">

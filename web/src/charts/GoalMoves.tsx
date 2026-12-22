@@ -322,7 +322,7 @@ function Player({ who, out, mode, setMode, lens, setLens, from, onFollow, onProf
             })}
             {!shown.length && <p className="hint">{zone ? 'None of their goals passed through that box.' : 'Counted, but none is drawn.'}</p>}
           </div>
-          <Popup spot={bug.spot} id={bug.id} view={view}>
+          <Popup spot={bug.spot} id={bug.id} view={view} tilts>
             {bug.shown && <GoalCard key={goalKey(bug.shown.g)} g={bug.shown.g} score={scoreOf(bug.scores, bug.shown.g)} full={(q) => nameIn(out, bug.shown!.g, q)} />}
           </Popup>
           <div className="gm-map">

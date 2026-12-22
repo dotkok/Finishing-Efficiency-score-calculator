@@ -1,0 +1,43 @@
+/* Your mix against its own (MixShift.tsx). */
+.ms svg { display: block; cursor: pointer; touch-action: pan-y; }
+.ms svg:focus { outline: none; }
+.ms svg:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; border-radius: 4px; }
+.ms .colhead { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; fill: var(--ink-faint); }
+.ms path { fill: none; }
+.ms linearGradient.up stop { stop-color: var(--gold); }
+.ms linearGradient.down stop { stop-color: var(--ink-soft); }
+/* the page shows either side of a line, so where two cross one is plainly over the other */
+.ms-row .over { stroke: var(--paper-2); stroke-width: calc(4.5px + var(--far) * 1.5px); }
+.ms-row .ln { stroke-width: calc(1px + var(--far) * 1.25px); stroke-opacity: calc(0.42 + var(--far) * 0.58); transition: stroke-opacity 0.18s var(--ease-ink), stroke-width 0.18s var(--ease-ink); }
+.ms-row text { transition: fill-opacity 0.18s var(--ease-ink); }
+/* kept: the rest step back. Asked about: further */
+.ms.held .ms-row .ln { stroke-opacity: 0.32; stroke-width: 1px; }
+.ms.asked .ms-row .ln, .ms.only-up .down .ln, .ms.only-down .up .ln { stroke-opacity: 0.15; stroke-width: 1px; }
+.ms.asked .ms-row text { fill-opacity: 0.62; }
+.ms:is(.only-up .down, .only-down .up) text { fill-opacity: 0.5; }
+.ms.only-up .ms-row.up .ln, .ms.only-down .ms-row.down .ln { stroke-opacity: 1; stroke-width: 2.25px; }
+.ms.only-up .ms-row.up text, .ms.only-down .ms-row.down text { fill: var(--ink); }
+
+.ms-up { pointer-events: none; }
+.ms-up .ln { stroke: var(--gold); stroke-width: 2.25px; }
+.ms-up.down .ln { stroke: var(--ink-soft); }
+.ms-up.kept .ln { stroke-width: 3px; }
+.ms-up.beside .ln { stroke-width: 2px; stroke-dasharray: 5 4; }
+.ms-up .under { stroke: rgba(21, 21, 21, 0.18); stroke-width: 4px; }
+.dark .ms-up .under { stroke: rgba(0, 0, 0, 0.8); stroke-width: 7px; }
+.ms-up .pulse { stroke: var(--ink); stroke-width: 3.5px; stroke-linecap: round; stroke-dasharray: 0.14 2; opacity: 0; }
+.ms-up .shade { fill: rgba(21, 21, 21, 0.2); }
+.dark .ms-up .shade { fill: rgba(0, 0, 0, 0.85); }
+.ms-up .face { fill: var(--paper); }
+.ms-up .tint { fill: none; stroke: var(--gold); stroke-opacity: 0.6; }
+.ms-up.down .tint { stroke: var(--ink-soft); }
+.ms-up.kept .tint { fill: var(--gold-soft); stroke-opacity: 0.9; }
+
+/* a weight is in the hand: the sheet leans back, and settles when it is let go */
+.ms-sheet { transition: transform 0.42s var(--ease-ink); transform-origin: 50% 50%; }
+.ms.leans .ms-sheet { transform: perspective(1400px) rotateX(2.5deg); }
+.ms .chart-key.keys button:disabled { opacity: 0.45; cursor: default; }
+.ms-tapped { max-width: 360px; margin: 6px 0 12px; }
+[data-quality] .ms :is(.ln, text, .ms-sheet) { transition: none; }
+[data-quality] .ms.leans .ms-sheet { transform: none; }
+@media (prefers-reduced-motion: reduce) { .ms :is(.ln, text, .ms-sheet) { transition: none; } .ms.leans .ms-sheet { transform: none; } }

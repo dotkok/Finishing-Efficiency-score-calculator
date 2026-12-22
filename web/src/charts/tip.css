@@ -14,7 +14,13 @@
 /* somebody is pointed at: the crowd steps back, together */
 .fchart:not(.pchart) .pts { transition: opacity 0.15s var(--ease-ink); }
 .fchart.asked:not(.pchart) .pts { opacity: 0.5; }
-.raised { pointer-events: none; }
+.raised, .kin { pointer-events: none; }
+/* whoever is nearest to them, on the same two measures */
+.kin > g { animation: kin-in 0.16s var(--ease-ink) backwards; }
+.kin .near { fill: none; stroke: var(--ink); stroke-width: 1.25; }
+.kin-names { display: block; margin-top: 4px; }
+@keyframes kin-in { from { opacity: 0; } }
+[data-quality] .kin > g { animation: none; }
 .raised circle { fill: var(--ink); stroke: var(--paper-2); stroke-width: 1; }
 .raised .top { fill: var(--gold); }
 .raised .shade { fill: rgba(21, 21, 21, 0.22); stroke: none; }
@@ -29,5 +35,14 @@
 .race .dot.between { fill-opacity: 1; stroke-width: 2; r: 4.5px; }
 .race.held .cursor { stroke: var(--gold); stroke-width: 2; opacity: 1; }
 .race.form .tip { max-width: 250px; }
+/* a match pointed at on the season's line comes forward on the pitch (MatchSpots in field.tsx) */
+.spots .spot { transition: opacity 0.15s var(--ease-ink); }
+.spots.linked > svg > .spot { opacity: 0.16; }
+.spots .with { pointer-events: none; animation: kin-in 0.16s var(--ease-ink) backwards; }
+.spots .with .spot { opacity: 1; stroke: var(--paper-2); stroke-width: 1.5; }
+.spots .with .shade { fill: rgba(21, 21, 21, 0.22); }
+.dark .spots .with .shade { fill: rgba(0, 0, 0, 0.8); }
+[data-quality] .spots .spot { transition: none; }
+[data-quality] .spots .with { animation: none; }
 .tip-game { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); font-size: var(--text-floor); }
 .tip-game i { margin-right: 7px; }

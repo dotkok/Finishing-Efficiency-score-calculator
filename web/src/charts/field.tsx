@@ -214,9 +214,11 @@ export function SeasonSpot({ w, at }: { w: number; at: { x: number; y: number; t
 }
 
 /** A player's matches as dots on a pitch: where they were, on average, each time. */
-export function MatchSpots({ w, sets, hot, setHot: point, tip }: {
+export function MatchSpots({ w, sets, hot, setHot: point, tip, lit }: {
   w: number; sets: { games: readonly Game[]; tone: 'a' | 'b'; on?: (i: number) => boolean }[];
   hot: [number, number] | null; setHot: (h: [number, number] | null) => void; tip: (g: Game, set: number) => React.ReactNode;
+  /** Matches pointed at on another chart: they come forward here, and are read there. */
+  lit?: (g: Game) => boolean;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const pts = sets.flatMap((s, k) => s.games.map((g, i) => ({ g, i, k, tone: s.tone, on: s.on ? s.on(i) : true })).filter((p) => p.g.x !== null).map((p) => ({ ...p, x: px(p.g.x!, w), y: py(p.g.y!, w) })));
@@ -232,17 +234,19 @@ export function MatchSpots({ w, sets, hot, setHot: point, tip }: {
     point(p ? [p.k, p.i] : null);
   };
   const h = hot ? pts.find((p) => p.k === hot[0] && p.i === hot[1]) : null;
+  const beside = !h && lit ? pts.filter((p) => lit(p.g)) : [];
   const avg = sets.map((s, k) => {
     const q = pts.filter((p) => p.k === k && p.on);
     return q.length ? { x: q.reduce((t, p) => t + p.x, 0) / q.length, y: q.reduce((t, p) => t + p.y, 0) / q.length, tone: s.tone } : null;
   });
   return (
-    <div className="fchart spots">
+    <div className={`fchart spots${beside.length ? ' linked' : ''}`}>
       <svg ref={svg} width={w} height={fieldH(w)} role="img" aria-label="Where they were on average in each match, attacking to the right. The large dot is the season."
         onPointerMove={look} onPointerDown={look} onPointerLeave={() => point(null)}>
         <Field w={w} />
         {pts.map((p) => <circle key={`${p.k}${p.i}`} className={`spot ${p.tone}${p.on ? '' : ' dim'}`} cx={p.x} cy={p.y} r={4} />)}
         {avg.map((a, k) => a && <circle key={k} className={`mk ${a.tone}`} cx={a.x} cy={a.y} r={8} />)}
+        {beside.map((p) => <g key={`w${p.k}`} className="with" aria-hidden="true"><circle className="shade" cx={p.x + 1.5} cy={p.y + 3} r={7} /><circle className={`spot ${p.tone}`} cx={p.x} cy={p.y} r={7} /><circle className="hover" cx={p.x} cy={p.y} r={11} /></g>)}
         {h && <circle className="hover" cx={h.x} cy={h.y} r={8} />}
       </svg>
       {h && <Tip x={h.x} y={h.y} w={w}>{tip(h.g, h.k)}</Tip>}

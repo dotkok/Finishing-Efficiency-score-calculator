@@ -50,7 +50,7 @@ export function ClubGoals({ club, squad, nameOf }: { club: string; squad: readon
             </button>
           ))}
         </div>
-        <Popup spot={bug.spot} id={bug.id} view={view}>
+        <Popup spot={bug.spot} id={bug.id} view={view} tilts>
           {bug.shown && <GoalCard key={id(bug.shown.g)} g={bug.shown.g} score={scoreOf(bug.scores, bug.shown.g)} full={(q) => nameOf(q) || (bug.shown!.g.e.find((e) => e[0] === q)?.[1] ?? '')} />}
         </Popup>
         <div className="gm-map"><Move key={id(g)} g={g} nameOf={nameOf} /></div>
