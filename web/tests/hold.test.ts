@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 
-class Spot extends EventTarget { isConnected = true; said: string[] = []; contains(o: unknown) { return o === this; } closest() { return null; }
+class Spot extends EventTarget { isConnected = true; said: string[] = []; contains(o: unknown) { return o === this; } chart: unknown = null; closest(s: string) { return s === 'svg' ? this.chart : null; }
   override dispatchEvent(e: Event) { this.said.push(e.type); return true; } }
 class PE extends Event { pointerType: string; constructor(t: string, i: { pointerType: string }) { super(t); this.pointerType = i.pointerType; } }
 const page = new EventTarget();
@@ -54,6 +54,53 @@ test('a chart that answered as it was touched counts as a card', async () => {
   fresh();
   touch('pointerdown'); answer(); await rested(); touch('pointerup');
   assert.equal(clicked(), false);
+});
+
+test('a scroll closes what a finger brought up, however it did', async () => {
+  const scroll = () => page.dispatchEvent(new Event('scroll'));
+  fresh();
+  touch('pointerdown'); answer(); touch('pointermove', { clientY: 40 }); touch('pointercancel');
+  scroll();
+  assert.equal(a.said.at(-1), 'pointerout', 'it came up as the finger landed, and the finger went on to scroll');
+  fresh();
+  touch('pointerdown'); await wait(60); touch('pointerup'); answer(); await wait(400);
+  scroll();
+  assert.equal(a.said.at(-1), 'pointerout', 'it came up on a tap');
+  fresh();
+  touch('pointerdown'); answer(); await rested();
+  under = b;
+  touch('pointermove', { clientY: 40, target: a });   // off it, and still telling it
+  answer();
+  a.said.length = 0;
+  touch('pointercancel'); scroll();
+  assert.deepEqual(a.said, ['pointerout'], 'what the finger came down on, though it had slid off');
+  assert.equal(b.said.at(-1), 'pointerout');
+  fresh();
+  touch('pointerdown'); await wait(60); touch('pointerup'); await wait(300);
+  scroll();
+  assert.deepEqual(a.said, [], 'nothing came up, so there is nothing to say');
+});
+
+test('slid on to another chart, only that one answers', async () => {
+  fresh();
+  const heard: string[] = [];
+  const hear = () => heard.push('move');
+  page.addEventListener('pointermove', hear);
+  [a.chart, b.chart] = ['one', 'two'];
+  touch('pointerdown'); answer(); await rested();
+  touch('pointermove', { clientX: 20 });
+  assert.equal(heard.length, 1, 'on its own chart the finger is heard as ever');
+  under = b;
+  a.said.length = 0;
+  touch('pointermove', { clientY: 60, target: a });
+  assert.ok(a.said.length && a.said.every((s) => s === 'pointerout'));
+  assert.equal(heard.length, 1, 'the browser still tells the first chart, and it must not hear');
+  under = a;
+  touch('pointermove', { clientY: 5 });
+  assert.equal(a.said.at(-1), 'pointermove', 'back again, it is pointed at like anything else');
+  touch('pointerup');
+  page.removeEventListener('pointermove', hear);
+  [a.chart, b.chart] = [null, null];
 });
 
 test('a scroll is not a hold, and nor is a tap', async () => {
