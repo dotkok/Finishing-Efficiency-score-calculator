@@ -1,0 +1,30 @@
+/* A goal's card (GoalCard.tsx): a scorebug, in paper and ink. */
+.gc { width: 272px; max-width: 100%; }
+.gc .sp-card { padding: 0; }
+.gc p, .gc ul, .gc dl, .gc dd { margin: 0; padding: 0; }
+.gc-bug { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--line); }
+.gc-bug ul { list-style: none; min-width: 0; }
+.gc-bug li { display: flex; align-items: stretch; justify-content: space-between; height: 34px; color: var(--ink-soft); }
+.gc-bug li + li { border-top: 1px solid var(--line); }
+.gc-bug li span { align-self: center; min-width: 0; padding: 0 10px 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
+.gc-bug li b { flex: none; display: grid; place-items: center; width: 38px; border-left: 1px solid var(--line); font-size: 1.125rem; font-weight: 500; }
+.gc-bug .on { color: var(--ink); box-shadow: inset 3px 0 0 var(--gold); }
+.gc-bug .on span { font-weight: 600; }
+.gc-bug .on b { overflow: hidden; background: var(--gold); color: var(--paper); }
+.gc-bug li:first-child.on { border-top-left-radius: 0.4rem; }
+.gc-min { display: grid; place-items: center; min-width: 58px; padding: 0 10px !important; border-left: 1px solid var(--line); font-size: 1rem; color: var(--ink); }
+.gc-who { display: grid; gap: 3px; padding: 10px 14px 12px !important; }
+.gc-who div { display: grid; grid-template-columns: 4.4em minmax(0, 1fr); align-items: baseline; }
+.gc-who dt { font-size: 0.75rem; color: var(--ink-soft); }
+.gc-who dd { font-size: 0.875rem; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.gc-who div:first-child dd { font-weight: 600; }
+.gc-who .none { color: var(--ink-soft); }
+/* the old number goes up and out as the new one comes in under it */
+.gc-turn { position: relative; display: block; font-style: normal; }
+.gc-turn :is(u, em) { display: block; font-style: normal; text-decoration: none; }
+.gc-turn u { position: absolute; inset: 0; text-align: center; opacity: 0; animation: gc-out 0.34s cubic-bezier(0.5, 0, 0.75, 0) 0.16s backwards; }
+.gc-turn em { animation: gc-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.36s backwards; }
+@keyframes gc-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-120%); } }
+@keyframes gc-in { from { transform: translateY(150%); } }
+[data-quality] .gc-turn :is(u, em) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .gc-turn :is(u, em) { animation: none; } }

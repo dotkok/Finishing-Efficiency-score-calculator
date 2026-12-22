@@ -16,7 +16,15 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../model.ts';
 import type { Goal, OutData, OutRow, Person } from '../out.ts';
 import { ALL, loadMoves, loadOthers, loadStruck, personOf, roleOf, sameGoal } from '../out.ts';
+import { loadScores, scoreOf } from '../scores.ts';
+import type { Score, Scores } from '../scores.ts';
+import type { Spot } from '../spatial/components/Popup.tsx';
+import { Popup } from '../spatial/components/Popup.tsx';
+import { intent } from '../spatial/core/intent.ts';
+import { boxOf } from '../spatial/core/place.ts';
 import { readTier } from '../theme/quality.ts';
+import { GoalCard } from '../ui/preview/GoalCard.tsx';
+import { view } from '../ui/preview/view.ts';
 import type { Option } from '../ui/Picker.tsx';
 import { Combo } from '../ui/Picker.tsx';
 import { Segmented } from '../ui/primitives.tsx';
@@ -39,6 +47,8 @@ const partOf = (g: Goal, pid: number): Part => (g.s === pid ? 'goal' : g.a === p
 const weigh = (g: Goal, pid: number) => (g.only ? -50 : 0) + (partOf(g, pid) === 'move' ? 100 : 0) + g.e.length;
 const goalKey = (g: Goal) => `${g.d}|${g.m}|${g.s}|${g.e.length}|${g.e[0][2]}|${g.e[0][3]}`;
 
+/** A player's name: whole where they have scores, as the move has it where they have not. */
+const nameIn = (out: OutData, g: Goal, pid: number) => out.byPid.get(pid)?.name ?? g.e.find((q) => q[0] === pid)?.[1] ?? '';
 const dayText = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const single = (many: string) => many.slice(0, -1);
 const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -47,6 +57,45 @@ const listed = (v: string[]) => (v.length > 1 ? `${v.slice(0, -1).join(', ')} an
 const num = (v: number | undefined) => (v !== undefined && Number.isFinite(v) ? v : 0);
 /** Goals they had a hand in, penalties included. */
 const handIn = (r: OutRow) => r.c.gm + r.c.ga + Math.max(r.c.gs, num(r.c.gls));
+
+interface At { g: Goal; el: Element; /** Reached with a key. */ keyed?: boolean }
+/** The goal pointed at in the list, and its card: beside the row, off the list, going from row to row with the pointer. */
+function useBug() {
+  const id = `bug${useId().replace(/:/g, '')}`;
+  const [scores, setScores] = useState<Scores | null>(null);
+  const [shown, setShown] = useState<At | null>(null);
+  const ask = useMemo(() => intent<At>((a, b) => a.g === b.g, setShown), []);
+  const tapped = useRef(0);
+  useEffect(() => { void loadScores().then(setScores); }, []);
+  useEffect(() => {
+    // it is about a row, and the row has gone somewhere else; one reached with a key is brought into view, and the card goes along
+    const shut = () => { const at = ask.open(); if (at?.keyed) setShown({ ...at }); else ask.cancel(); };
+    window.addEventListener('scroll', shut, { passive: true, capture: true });
+    window.addEventListener('resize', shut);
+    return () => {
+      window.removeEventListener('scroll', shut, { capture: true });
+      window.removeEventListener('resize', shut);
+      window.clearTimeout(tapped.current);
+      ask.cancel();
+    };
+  }, [ask]);
+  const on = (g: Goal) => ({
+    onPointerMove: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') ask.over({ g, el: e.currentTarget }, e.clientX, e.clientY); },
+    onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') ask.out(); },
+    onFocus: (e: React.FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) ask.now({ g, el: e.currentTarget, keyed: true }); },
+    onBlur: () => ask.out(),
+    // a finger has no way to point: it comes up for a moment as the goal is chosen, as it would on television
+    onPointerUp: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      const at = { g, el: e.currentTarget };
+      window.clearTimeout(tapped.current);
+      window.setTimeout(() => ask.now(at), 60);
+      tapped.current = window.setTimeout(() => ask.cancel(), 3600);
+    },
+  });
+  const spot = useMemo<Spot | null>(() => (shown ? { by: boxOf(shown.el.getBoundingClientRect()), sides: ['left', 'above', 'below'], gap: 14 } : null), [shown]);
+  return { id, scores, shown, on, spot };
+}
 
 interface Got { pid: number; goals: Goal[]; failed: boolean }
 /**
@@ -213,6 +262,7 @@ function Player({ who, out, mode, setMode, lens, setLens, from, onFollow, onProf
   };
   // its place in the list is kept in sight, without moving the page
   const box = useRef<HTMLDivElement>(null);
+  const bug = useBug();
   useEffect(() => {
     const b = box.current;
     const el = b?.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -264,7 +314,7 @@ function Player({ who, out, mode, setMode, lens, setLens, from, onFollow, onProf
             {shown.map((x) => {
               const k = partOf(x, pid);
               return (
-                <button key={goalKey(x)} type="button" aria-pressed={mode === 'one' && g === x} onClick={() => open(x)}>
+                <button key={goalKey(x)} type="button" aria-pressed={mode === 'one' && g === x} aria-describedby={bug.shown?.g === x ? bug.id : undefined} {...bug.on(x)} onClick={() => open(x)}>
                   <span>{x.o ? `Against ${x.o}` : `For ${x.t}`}<span className="club">{dayText(x.d)}, {x.m}′ · {touches(x)}</span></span>
                   <span className={`num${k === 'move' ? ' gold' : ''}`}>{KIND[k]}</span>
                 </button>
@@ -272,9 +322,12 @@ function Player({ who, out, mode, setMode, lens, setLens, from, onFollow, onProf
             })}
             {!shown.length && <p className="hint">{zone ? 'None of their goals passed through that box.' : 'Counted, but none is drawn.'}</p>}
           </div>
+          <Popup spot={bug.spot} id={bug.id} view={view}>
+            {bug.shown && <GoalCard key={goalKey(bug.shown.g)} g={bug.shown.g} score={scoreOf(bug.scores, bug.shown.g)} full={(q) => nameIn(out, bug.shown!.g, q)} />}
+          </Popup>
           <div className="gm-map">
             {mode === 'all' ? <AllGoals goals={shown} pid={pid} zone={zone} setZone={setZone} onOpen={open} />
-              : g ? <OneGoal key={goalKey(g)} g={g} who={who} out={out} lens={lens} setLens={setLens} onFollow={onFollow} />
+              : g ? <OneGoal key={goalKey(g)} g={g} score={scoreOf(bug.scores, g)} who={who} out={out} lens={lens} setLens={setLens} onFollow={onFollow} />
                 : <p className="gm-none hint">{zone ? 'Nothing passed through that box.' : 'These are counted above, and their moves are not here to be drawn.'}</p>}
           </div>
         </div>
@@ -283,8 +336,8 @@ function Player({ who, out, mode, setMode, lens, setLens, from, onFollow, onProf
   );
 }
 
-function OneGoal({ g, who, out, lens, setLens, onFollow }: {
-  g: Goal; who: Person; out: OutData; lens: Lens; setLens: (l: Lens) => void; onFollow: (pid: number, g: Goal) => void;
+function OneGoal({ g, score, who, out, lens, setLens, onFollow }: {
+  g: Goal; score: Score | null; who: Person; out: OutData; lens: Lens; setLens: (l: Lens) => void; onFollow: (pid: number, g: Goal) => void;
 }) {
   const n = g.e.length;
   /** Where the move has got to: touch k at k, the goal at n. */
@@ -317,11 +370,11 @@ function OneGoal({ g, who, out, lens, setLens, onFollow }: {
   const at = Math.min(n - 1, Math.floor(t + 1e-6));
   const resting = Math.abs(t - Math.round(t)) < 1e-6 && t < n;
   const k = over ?? at;
-  const full = (pid: number) => out.byPid.get(pid)?.name ?? g.e.find((q) => q[0] === pid)?.[1] ?? '';
+  const full = (pid: number) => nameIn(out, g, pid);
   const now = g.e[k];
   return (
     <>
-      <p className="gm-which"><b>{g.t}{g.o ? ` against ${g.o}` : ''}</b>, {dayText(g.d)}, {g.m}′. <span className="muted">{g.only === 'pen' ? `A penalty, scored by ${full(g.s)}.` : `Scored by ${full(g.s)}${g.a && full(g.a) ? `, from ${full(g.a)}` : ''}.`}</span></p>
+      <p className="gm-which"><b>{g.t}{g.o ? ` against ${g.o}` : ''}</b>, {dayText(g.d)}, {g.m}′. <span className="muted">{g.only === 'pen' ? `A penalty, scored by ${full(g.s)}.` : `Scored by ${full(g.s)}${g.a && full(g.a) ? `, from ${full(g.a)}` : ''}.`}{score && ` ${score.home} ${score.h}, ${score.away} ${score.a}.`}</span></p>
       <Measure>{(w) => {
         const whole = wholeFrame(w);
         const close = closeFrame(w, g.e);
