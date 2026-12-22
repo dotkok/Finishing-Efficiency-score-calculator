@@ -39,7 +39,7 @@ import { loadDataset, loadHome, loadMeta, loadSbBoards, SeasonAbsent, updatedLab
 import type { Filters, LiveSeason, Ranked, SbBoards } from './model.ts';
 import { findsPlayer, isBzzoiro, isEurope, isLive, keyOf, populationLabel, rankBoard, rankLive, SEASON_LABEL } from './model.ts';
 import { setHot, SpotContext } from './charts/link.ts';
-import type { View } from './state.ts';
+import type { AppState, View } from './state.ts';
 import { cameFromBoard, useAppState } from './state.ts';
 import { useTheme } from './theme/theme.ts';
 import { About, FilterBar, Footer, Header, NoSeason, TabBar, viewOff } from './ui/Shell.tsx';
@@ -283,6 +283,13 @@ export function App() {
     return () => window.removeEventListener('keydown', on);
   }, []);
 
+  // the Leagues page: the league opened, the one beside it and the club, and the ways out of it
+  const inLeagues = {
+    pool: full?.players ?? null, role: f.role, by: f.by, season: f.season, metric: s.m, setMetric: (m: string) => update({ m }), league: s.in, vs: s.vs, club: s.club, set: (p: Partial<Pick<AppState, 'in' | 'vs' | 'club'>>, push?: boolean) => update(p, push),
+    onShots: (lg: string | null) => { update({ view: 'shots', k: 'league', filters: { leagues: lg ? [lg] : [] } }, true); window.scrollTo(0, 0); },
+  };
+  const leagueBoard = (v: View) => (lg: string, role?: number) => { update({ view: v, p: null, filters: { leagues: [lg], ...(role === undefined ? {} : { role }) } }, true); window.scrollTo(0, 0); };
+  const clubBoard = (v: View) => (lg: string, club: string) => { setSearch(club); leagueBoard(v)(lg); };
   const go = useCallback((v: View) => {
     update({ view: v, list: true }, true);
     window.scrollTo(0, 0);
@@ -498,9 +505,9 @@ export function App() {
             toGoals={(k) => { update({ view: 'goals', p: k }, true); window.scrollTo(0, 0); }} />
         )}
         {outMode && out && oall && view === 'leagues' && (
-          <Leagues board={oall} population={`${roleOf(out, f.role).name}, at least ${Math.max(NEED, f.mins)} minutes`} metric={s.m} setMetric={(m) => update({ m })}
+          <Leagues {...inLeagues} out={out} scored board={oall} population={`${roleOf(out, f.role).name}, at least ${Math.max(NEED, f.mins)} minutes`}
             own={[outMeasure(`s-${f.by}`), ...(f.by === 'all' ? ['goals', 'xgd', 'xa', 'gls'].map(outMeasure) : ownMeasures(f.by).slice(0, 5))]} unitNote={`top-10 ${lensOf(f.by).name.toLowerCase()} score`}
-            onOpen={(k) => update({ view: 'overview', p: k, filters: { leagues: [] } }, true)} onLeague={(lg) => update({ view: 'overview', p: null, filters: { leagues: [lg] } }, true)} />
+            onOpen={(k) => update({ view: 'overview', p: k, filters: { leagues: [] } }, true)} onLeague={leagueBoard('overview')} onClub={clubBoard('overview')} />
         )}
         {outMode && out && view === 'calculator' && (
           <Mix out={out} role={f.role} leagues={f.leagues} mins={f.mins} onOpen={(k) => update({ view: 'overview', p: k }, true)}
@@ -525,9 +532,9 @@ export function App() {
             setAB={(a, b) => update({ a, b })} />
         )}
         {!outMode && allLeagues && view === 'leagues' && (
-          <Leagues board={allLeagues} population={populationLabel({ ...f, leagues: [] })} metric={s.m}
-            setMetric={(m) => update({ m })} onOpen={(k) => update({ view: 'finishing', p: k, filters: { leagues: [] } }, true)}
-            onLeague={(lg) => update({ view: 'finishing', p: null, filters: { leagues: [lg] } }, true)} />
+          <Leagues {...inLeagues} scored={false} out={f.season === '2026' ? out : null} board={allLeagues} population={populationLabel({ ...f, leagues: [] })}
+            onOpen={(k) => update({ view: 'finishing', p: k, filters: { leagues: [] } }, true)}
+            onLeague={leagueBoard('finishing')} onClub={clubBoard('finishing')} />
         )}
         {!outMode && view === 'calculator' && (full
           ? <Calculator key={isEurope(f.season) ? 'europe' : 'leagues'} players={full.players} leagues={full.leagues} />

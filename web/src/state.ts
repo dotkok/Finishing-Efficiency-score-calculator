@@ -5,6 +5,7 @@
  *   #/compare?a=<key>&b=<key>     #/leagues?m=fes     #/calculator     #/about
  *   #/charts?p=<key>    #/shots?p=<key>    #/shots?k=league
  *   #/charts?ex=sh.xgps.gls.top.med   (the explorer: across.up.size.colour.lines)
+ *   #/leagues?in=La%20Liga&vs=Serie%20A&club=<name>   (one league, the one beside it, the club open)
  *   &mins=900 (FES's minimum minutes)   &om=900 (Inchstone's)   ?s=2026e (Europe)
  *   &om=0 (Inchstone, with everyone under 450 minutes listed too, unranked)
  *   &p=<player key>&list=1 (the board, with them lit on it; without list=1 the
@@ -39,6 +40,10 @@ export interface AppState {
   b: string | null;
   /** Leagues view metric. */
   m: string;
+  /** Leagues view: the one opened, the one beside it, and the club chosen in it. */
+  in: string | null;
+  vs: string | null;
+  club: string | null;
   /** Shots view: one player's season, or a league's shots. */
   k: ShotsMode;
   /** Charts' explorer, as "across.up.size.colour.lines"; null = its defaults. */
@@ -86,6 +91,9 @@ export function parse(hash = window.location.hash): AppState {
     a: q.get('a'),
     b: q.get('b'),
     m: q.get('m') ?? 'fes',
+    in: q.get('in'),
+    vs: q.get('vs'),
+    club: q.get('club'),
     k: q.get('k') === 'league' ? 'league' : 'player',
     ex: q.get('ex'),
   };
@@ -111,7 +119,12 @@ export function serialize(s: AppState): string {
     if (s.a) q.set('a', s.a);
     if (s.b) q.set('b', s.b);
   }
-  if (s.view === 'leagues' && s.m !== 'fes') q.set('m', s.m);
+  if (s.view === 'leagues') {
+    if (s.m !== 'fes') q.set('m', s.m);
+    if (s.in) q.set('in', s.in);
+    if (s.in && s.vs) q.set('vs', s.vs);
+    if (s.in && s.club) q.set('club', s.club);
+  }
   if (f.season === '2026' && f.role === ALL && q.size) q.set('role', 'all');
   // the season first, and always beside anything else (see the note above)
   const rest = q.toString();
