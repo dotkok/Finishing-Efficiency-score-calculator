@@ -1,0 +1,17 @@
+/* A pitch lying on the page, and a heatmap standing on it (Hill.tsx). */
+.heat-plot > svg:has(.stand) { overflow: visible; }
+.stand path { fill: none; }
+.stand .face { fill: color-mix(in srgb, var(--paper) 82%, var(--gold) 5%); }
+.stand .mown { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
+.stand .edge { fill: color-mix(in srgb, var(--paper-2) 62%, var(--ink)); filter: drop-shadow(0 9px 9px color-mix(in srgb, #151515 26%, transparent)); }
+.stand .lines { stroke: color-mix(in srgb, var(--ink) 34%, transparent); stroke-width: 1.1; }
+.stand .frame { stroke: var(--ink-soft); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.stand .net { stroke: color-mix(in srgb, var(--ink) 26%, transparent); stroke-width: 1; }
+.stand .wall { fill: color-mix(in srgb, var(--c) 66%, #1a1612); }
+.stand .tread { fill: var(--c); stroke: color-mix(in srgb, var(--c) 72%, var(--paper)); stroke-width: 0.8; }
+.stand .half { stroke: var(--ink); stroke-opacity: 0.6; stroke-width: 1.2; }
+.stand .hill { transition: opacity 0.2s var(--ease-ink); }
+.heatmap.held .stand .hill { opacity: 0.5; }
+/* the matches stand on it */
+.heatmap.stood .lens-marks { filter: drop-shadow(0 0 1px var(--paper)) drop-shadow(0 3px 1.5px rgba(0, 0, 0, 0.5)); }
+[data-quality] .stand .hill { transition: none; }

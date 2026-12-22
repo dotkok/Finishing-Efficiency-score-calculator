@@ -25,6 +25,7 @@ import { GoalsSide } from '../charts/GoalMoves.tsx';
 import { Measure, median } from '../charts/kit.tsx';
 import { setHot } from '../charts/link.ts';
 import { MatchHeat, MatchSpots, PLAYED_NOTE, SeasonSpot } from '../charts/field.tsx';
+import { SeatSwitch } from '../charts/stand/seat.tsx';
 import { Glide } from '../spatial/components/Glide.tsx';
 import { readTier } from '../theme/quality.ts';
 import { FormRace } from '../charts/FormRace.tsx';
@@ -249,6 +250,7 @@ export function OutCompare({ out, board: all, peers, few, role, by, limits, a, b
             <p className="cguide">{maps === 'heat' ? 'The warmer, the more of their minutes were centred there.' : 'A dot a match, attacking to the right; the large dot is the season. Point at one to read it.'}</p>
           </div>
           <div className="ctools">
+            {maps === 'heat' && <SeatSwitch />}
             <Segmented label="Pitches" value={maps} onChange={setMaps} options={[{ value: 'one', label: 'On one pitch' }, { value: 'two', label: 'Side by side' }, { value: 'heat', label: 'Heat' }]} />
           </div>
         </header>

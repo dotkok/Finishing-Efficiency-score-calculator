@@ -8,10 +8,12 @@ import { dayOf, lensOf } from '../out.ts';
 import { say, sayName, topTen } from '../ui/primitives.tsx';
 import { HeatMap } from './Heat.tsx';
 import type { Spot as Warm } from './heat.ts';
-import { hills, peakOf, pile, PITCH, planOf, playedAt, spreadOf } from './heat.ts';
+import { halfway, hills, peakOf, pile, PITCH, planOf, playedAt, spreadOf } from './heat.ts';
 import { GameTip } from './GameTip.tsx';
 import { PlayerTip, Raised, Tip } from './kit.tsx';
 import { easeHot, setHot, spotClass, useHot, useSpot } from './link.ts';
+import { useStand } from './stand/Hill.tsx';
+import { useSeat } from './stand/seat.tsx';
 
 /** The feed: x 0-100 towards their goal, y 0-100 with the left wing at 100. */
 export const fieldH = (w: number) => Math.round((w * 68) / 105);
@@ -173,7 +175,13 @@ export function MatchHeat({ w, games, by, about }: { w: number; games: readonly 
   const list = useMemo(() => games.filter((g) => g.x !== null), [games]);
   const spots = useMemo(() => warm(list), [list]);
   const spread = spreadOf(spots.length, 13, 6.5, 11);
-  const peak = useMemo(() => peakOf(pile(hills(spots, WHOLE, spread), WHOLE, new Float32Array(WHOLE.cols * WHOLE.rows)), WHOLE), [spots, spread]);
+  const [peak, half] = useMemo(() => {
+    const f = pile(hills(spots, WHOLE, spread), WHOLE, new Float32Array(WHOLE.cols * WHOLE.rows));
+    const top = peakOf(f, WHOLE);
+    return [top, halfway(f, top.v)] as const;
+  }, [spots, spread]);
+  const seat = useSeat();
+  const stand = useStand({ w, h: fieldH(w), spots, spread, half });
   const mins = spots.reduce((t, s) => t + s.w, 0);
   const read = (found: number[]) => {
     if (!found.length) return 'No match was centred here.';
@@ -186,7 +194,7 @@ export function MatchHeat({ w, games, by, about }: { w: number; games: readonly 
     return `${at.length} of their ${list.length} matches were centred here, ${Math.round((100 * here) / mins)}% of these minutes. ${lensOf(by).name}: ${(at.reduce((t, g) => t + g.s[by], 0) / at.length).toFixed(1)} on average.`;
   };
   return (
-    <HeatMap w={w} h={fieldH(w)} plan={WHOLE} spots={spots} spread={spread} reach={7} start={peak}
+    <HeatMap key={seat} view={seat === 'stand' ? stand : undefined} w={w} h={fieldH(w)} plan={WHOLE} spots={spots} spread={spread} reach={7} start={peak}
       to={(x, y) => [(x / PITCH.long) * w, (1 - y / PITCH.wide) * fieldH(w)]} pitch={<Field w={w} />} mark={() => ({ r: 3.6, solid: true })}
       label="A heatmap of where they play, attacking to the right." said={playedAt(peak)} read={read} card={(i) => <GameTip g={list[i]} by={by} />}
       less="Less often" more="Most often" half="Half their minutes inside this line" note={about && PLAYED_NOTE} />

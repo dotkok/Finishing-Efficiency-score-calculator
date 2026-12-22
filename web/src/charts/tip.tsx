@@ -22,8 +22,8 @@ import './tip.css';
 const going = new WeakMap<Element, { el: HTMLElement; at: readonly number[]; left: boolean }>();
 const GAP = 14;
 
-/** Beside the mark at (x, y) in a chart `w` wide, on the side it is already on while there is room. */
-export function Tip({ x, y, w, children }: { x: number; y: number; w: number; children: ReactNode }) {
+/** Beside the mark at (x, y) in a chart `w` wide, on the side it is already on while there is room. `off`: the left and right of something it is part of, and the slip stands clear of all of that where it can. */
+export function Tip({ x, y, w, off, children }: { x: number; y: number; w: number; off?: readonly [number, number]; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const to = useRef<Follower | null>(null);
   const left = useRef(false);
@@ -31,12 +31,14 @@ export function Tip({ x, y, w, children }: { x: number; y: number; w: number; ch
     const el = box.current!;
     const was = to.current ? null : going.get(el.parentElement!);
     const wide = el.offsetWidth;
-    const fits = (l: boolean) => (l ? x - GAP - wide >= 0 : x + GAP + wide <= w);
+    const free = !!off && (off[0] - GAP - wide >= 0 || off[1] + GAP + wide <= w);
+    const [xl, xr] = free ? off : [x, x];
+    const fits = (l: boolean) => (l ? xl - GAP - wide >= 0 : xr + GAP + wide <= w);
     const open = !!to.current || !!was;
     if (was) left.current = was.left;
     const l = open && fits(left.current) ? left.current : fits(false) ? false : fits(true) || x > w / 2;
     // the edge nearest the mark is what travels, so a wider slip grows away from it
-    const goal = [l ? x - GAP : x + GAP, Math.max(0, y - 70)];
+    const goal = [l ? xl - GAP : xr + GAP, Math.max(0, y - 70)];
     to.current ??= follow(was?.at ?? goal, ([ex, ey]) => {
       el.style.transform = `translate3d(${ex.toFixed(2)}px, ${ey.toFixed(2)}px, 0)${left.current ? ' translateX(-100%)' : ''}`;
     }, { pace: ALONG });
@@ -49,7 +51,7 @@ export function Tip({ x, y, w, children }: { x: number; y: number; w: number; ch
     was?.el.remove();
     to.current.to(goal, !open);
     if (!open) play(el.firstElementChild as HTMLElement, { opacity: 0, transform: 'perspective(600px) translateY(6px) rotateX(-14deg)' }, { ms: MS.quick });
-  }, [x, y, w]);
+  }, [x, y, w, off?.[0], off?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = box.current!;
     const home = el.parentElement!;

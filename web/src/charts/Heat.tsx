@@ -41,7 +41,7 @@ import { body, gradient, ramp } from './ramp.ts';
 interface Ink { line: RGB; ramp: Uint8Array }
 
 /** Read from the page: the accent that stands out more on this paper gives the strip its hue. */
-function readInk(): Ink {
+export function readInk(): Ink {
   const css = getComputedStyle(document.documentElement);
   const pen = document.createElement('canvas').getContext('2d')!;
   const rgb = (name: string): RGB => {
@@ -61,6 +61,15 @@ function readInk(): Ink {
 }
 
 type To = (x: number, y: number) => [number, number];
+/** Another way of looking at the same map (charts/stand): the picture itself, and how to get from metres to it and back. */
+export interface View {
+  scene: ReactNode; to: To;
+  back: (x: number, y: number) => { x: number; y: number };
+  /** The edge of the lens, laid over the picture. */
+  ring: (x: number, y: number, r: number) => string;
+  /** The colours, for the key under it. */
+  key: string;
+}
 interface Scene { w: number; h: number; plan: Plan; spots: readonly Spot[]; spread: number; upto: number; to: To; moves: boolean; reach: number }
 /** Where the ground is lifted, in pixels, and how much of it has risen. */
 interface Press { x: number; y: number; up: number; /** How far everything outside the lens has stepped back. */ back: number }
@@ -449,7 +458,7 @@ function Glow({ scene, at, held }: { scene: Omit<Scene, 'moves'>; at: [number, n
 
 // ── the map, and the lens ───────────────────────────────────────────────
 
-export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pitch, mark, on, onNear, card, label, said, read, less, more, half, note }: {
+export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pitch, mark, on, onNear, card, view, label, said, read, less, more, half, note }: {
   w: number; h: number; plan: Plan;
   /** In metres, in the order they happened: that is how they arrive. */
   spots: readonly Spot[];
@@ -471,6 +480,8 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
   onNear?: (i: number | null) => void;
   /** What a point's own card says. With it, pressing holds the lens still. */
   card?: (i: number) => ReactNode;
+  /** Drawn like this instead of flat. `to` and `pitch` are then not used. */
+  view?: View;
   label: string;
   /** Under the map: where it is hottest, until the lens has something to say. */
   said: string;
@@ -490,12 +501,15 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
   const ix = to(1, 0);
   const iy = to(0, 1);
   const R = reach * Math.hypot(ix[0] - o[0], ix[1] - o[1]);
+  const put = view?.to ?? to;
+  const eye = at && view ? view.back(at[0], at[1]) : null;
   const found = useMemo(() => {
     if (!at) return [];
+    if (view) return within(spots, view.back(at[0], at[1]), reach, n);
     const det = (ix[0] - o[0]) * (iy[1] - o[1]) - (iy[0] - o[0]) * (ix[1] - o[1]);
     const [dx, dy] = [at[0] - o[0], at[1] - o[1]];
     return within(spots, { x: (dx * (iy[1] - o[1]) - dy * (iy[0] - o[0])) / det, y: ((ix[0] - o[0]) * dy - (ix[1] - o[1]) * dx) / det }, reach, n);
-  }, [at, spots, reach, n, w, h]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [at, spots, reach, n, w, h, view]); // eslint-disable-line react-hooks/exhaustive-deps
   const near = (held ? pick : null) ?? found[0] ?? null;
   const tell = useRef(onNear);
   tell.current = onNear;
@@ -511,7 +525,7 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
     let best: number | null = null;
     let d = slack;
     for (const i of found) {
-      const p = to(spots[i].x, spots[i].y);
+      const p = put(spots[i].x, spots[i].y);
       const q = Math.hypot(p[0] - x, p[1] - y);
       if (q < d) [best, d] = [i, q];
     }
@@ -562,31 +576,33 @@ export function HeatMap({ w, h, plan, spots, spread, to, upto, reach, start, pit
       setPick(found[(k + d[0] + d[1] + found.length) % found.length]);
       return;
     }
-    const [x, y] = at ? [at[0] + d[0] * R * 0.6, at[1] + d[1] * R * 0.6] : to(start.x, start.y);
+    const [x, y] = at ? [at[0] + d[0] * R * 0.6, at[1] + d[1] * R * 0.6] : put(start.x, start.y);
     setAt([Math.max(0, Math.min(w, x)), Math.max(0, Math.min(h, y))]);
   };
   const lit = new Set(found);
   const shown = held && card && pick !== null && lit.has(pick) ? pick : null;
-  const its = shown === null ? null : to(spots[shown].x, spots[shown].y);
+  const its = shown === null ? null : put(spots[shown].x, spots[shown].y);
+  // the card is about one of them, and the rest are still being chosen from
+  const sides: [number, number] | undefined = !at ? undefined : eye ? [put(eye.x - reach, eye.y)[0], put(eye.x + reach, eye.y)[0]] : [at[0] - R, at[0] + R];
   return (
-    <figure className={`heatmap${held ? ' held' : ''}`}>
+    <figure className={`heatmap${held ? ' held' : ''}${view ? ' stood' : ''}`} style={view && { '--heat-grad': view.key } as React.CSSProperties}>
       <div className="heat-plot" style={{ width: w, height: h }}>
-        <Glow scene={{ w, h, plan, spots, spread, to, upto: n, reach: R }} at={at} held={held} />
+        {!view && <Glow scene={{ w, h, plan, spots, spread, to, upto: n, reach: R }} at={at} held={held} />}
         <svg ref={svg} width={w} height={h} role="application" tabIndex={0} aria-label={`${label} ${said} The arrow keys move a lens over it, and the line below reads what is inside.${card ? ' Enter holds it there: the arrow keys then go from one to the next, and Escape lets go.' : ''}`}
           onPointerMove={point} onPointerDown={point} onClick={press}
           onPointerLeave={(e) => { if (e.pointerType !== 'touch' && !held) setAt(null); }} onKeyDown={key} onBlur={() => { letGo(); setAt(null); }}>
-          {pitch}
+          {view ? view.scene : pitch}
           <g className="lens-marks" aria-hidden="true">
             {spots.slice(0, n).map((s, i) => {
-              const p = to(s.x, s.y);
+              const p = put(s.x, s.y);
               const m = mark(i);
               return <circle key={i} className={`${m.solid ? 'solid' : ''}${lit.has(i) || on?.(i) ? ' on' : ''}`.trim() || undefined} cx={p[0]} cy={p[1]} r={m.r} />;
             })}
           </g>
           {its && <Raised x={its[0]} y={its[1]} r={mark(shown!).r + 1.5} top />}
-          {at && <circle className="lens" cx={at[0]} cy={at[1]} r={R} aria-hidden="true" />}
+          {eye ? <path className="lens" d={view!.ring(eye.x, eye.y, reach)} aria-hidden="true" /> : at && <circle className="lens" cx={at[0]} cy={at[1]} r={R} aria-hidden="true" />}
         </svg>
-        {its && <Tip x={its[0]} y={its[1]} w={w}>{card!(shown!)}</Tip>}
+        {its && <Tip x={its[0]} y={its[1]} w={w} off={sides}>{card!(shown!)}</Tip>}
       </div>
       <p className="heat-read" aria-live="polite">{at ? read(found) : said}{card && at && !held && found.length > 0 && <span className="muted heat-hold"> Press to hold it there.</span>}{held && <span className="muted heat-hold"> Held: point at any of them. Press the map to let go.</span>}</p>
       <figcaption className="heat-foot">
