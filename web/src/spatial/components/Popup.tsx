@@ -71,6 +71,8 @@ export function Popup({ spot, id, view, tilts, children, boxRef }: {
     const all: readonly Side[] = pointed() ? ['above', ...asked.filter((s) => s !== 'above')] : asked;
     const sides = was && all.includes(was.side) ? [was.side, ...all.filter((s) => s !== was.side)] : all;
     const p = place({ ...spot, sides, size, view: view?.() ?? { x: 0, y: 0, w: document.documentElement.clientWidth, h: window.innerHeight } });
+    // between two pixels its words would blur
+    [p.x, p.y] = [Math.round(p.x), Math.round(p.y)];
     tied.current = spot.tip ? { tip: spot.tip, side: p.side, ...size } : null;
     el.dataset.side = p.side;
     const fresh = !to.current;

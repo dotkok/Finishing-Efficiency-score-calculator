@@ -449,3 +449,29 @@ button.pip:hover, button.pip:focus-visible { transform: translateY(-2px); }
   .lx-table .club button { font-size: 0.8125rem; }
   .lx-table .form { width: 67px; padding-left: 3px; }
 }
+
+/* a club's score, opened into its players (MadeOf.tsx) */
+.lx-clubs td[data-mark]:focus-visible { outline-offset: -2px; }
+.lx-clubs td[data-mark]:hover, .lx-clubs td[data-open] { box-shadow: inset 0 0 0 2px var(--gold); }
+@media (hover: none) { .lx-clubs td[data-mark] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } }
+.lx-made .sp-card { padding: 12px 0 11px; }
+.lx-made-in { position: relative; }
+.lx-made p { margin: 0; padding: 0 16px; font-size: 0.8125rem; line-height: 1.4; }
+.lx-made p b { font-weight: 600; }
+.lx-made p.lx-made-top { display: flex; justify-content: space-between; gap: 12px; font-size: 0.875rem; }
+.lx-made-top b { font-weight: 500; }
+.lx-made-top span, .lx-made-n span, .lx-made .lx-made-key { color: var(--ink-soft); }
+.lx-made-top span { font-size: 0.75rem; }
+.lx-made p.lx-made-n { display: flex; align-items: baseline; gap: 10px; }
+.lx-made p.lx-made-n b { display: block; font: 500 2rem/1.05 var(--font-mono); letter-spacing: -0.03em; color: var(--gold); }
+.lx-made p.lx-made-key { margin-top: 2px; font-size: 0.6875rem; }
+.lx-made .sp-blocks { margin: 2px 0 5px; line-height: 1.1; }
+.lx-role { --sp-y: calc(-100% - 2px); font-size: 0.6875rem; color: var(--ink-soft); }
+.lx-mine { --sp-x: 0px; font: 600 0.8125rem/1 var(--font-mono); color: var(--gold); }
+.lx-usual { --sp-x: 0px; font-size: 0.625rem; color: var(--ink-soft); }
+.lx-usual b { display: block; font: 500 0.75rem/1.1 var(--font-mono); }
+.lx-who { --sp-y: -100%; font-size: 0.6875rem; text-align: center; }
+.lx-who .bust { width: 28px; height: 28px; margin: 0 auto 2px; background: var(--paper-2); }
+.lx-who .bust-i { font-size: 0.625rem; }
+.lx-who b { font-weight: 600; }
+.lx-who span:not(.bust, .bust-i) { font-family: var(--font-mono); color: var(--gold); }

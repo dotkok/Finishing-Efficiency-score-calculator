@@ -83,3 +83,10 @@
   .sp-slab, .sp-slab .front b, .sp-stack-words li { transition: none; }
   .sp-pop[data-tilts][data-side] { --rest-x: 0deg; --rest-y: 0deg; }
 }
+
+/* ── An average, opened into blocks ──────────────────────────────────── */
+.sp-blocks { position: relative; contain: layout style; }
+.sp-blocks canvas { display: block; }
+/* the words move over the picture on every frame: on a layer of their own, the card and its shadow are not painted again with them */
+.sp-blocks > div { position: absolute; inset: 0; will-change: transform; }
+.sp-blocks > div > * { position: absolute; left: 0; top: 0; white-space: nowrap; }

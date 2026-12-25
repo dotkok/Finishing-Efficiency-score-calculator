@@ -55,6 +55,10 @@ export const LIST = {
   'mix-players': { page: 'Calculator', name: 'The top ten', on: false,
     with: 'Rest on a name for that player’s card.',
     without: 'The row lights up.' },
+  // built 2026-12-26, and off until Grace has used it
+  'club-scores': { page: 'Leagues', name: 'Club by club: what a score is made of', on: false,
+    with: 'Rest on any of the eight scores, or press and hold it on a phone, for the players behind it as blocks.',
+    without: 'The numbers only.' },
   'club-players': { page: 'A club’s page', name: 'The team on the pitch', on: false,
     with: 'Rest on a player for their full card, over their heatmap.',
     without: 'Their heatmap, and a small label. A single match keeps its own card, with that day’s numbers.' },

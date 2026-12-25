@@ -39,6 +39,17 @@ export function answer() {
 }
 export const onAnswer = (f: () => void) => { heard.add(f); return () => { heard.delete(f); }; };
 
+/**
+ * For a chart in a box that scrolls sideways: a held finger slides from mark to
+ * mark over it, and does not drag it along. One that has not held still first
+ * scrolls it as ever.
+ */
+export function slides(el: HTMLElement): () => void {
+  const keep = (e: TouchEvent) => { if (held && e.cancelable) e.preventDefault(); };
+  el.addEventListener('touchmove', keep, { passive: false });
+  return () => el.removeEventListener('touchmove', keep);
+}
+
 function tell(type: string, el: Element, x: number, y: number, related: Element | null = null) {
   el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerType: 'mouse', pointerId: 1, isPrimary: true, clientX: x, clientY: y, relatedTarget: related }));
 }

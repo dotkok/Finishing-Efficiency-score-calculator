@@ -295,7 +295,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
             guide={scored ? 'A club’s players averaged by their minutes. The more colour, the further above the league’s usual club. Press a club to open its own page, a heading to sort.'
               : `Only the players on this list (${population.toLowerCase()}), so a club’s other scorers are not counted. Press a club to open its own page, a heading to sort.`}
             note={`${mine.some((c) => c.thin) ? `Clubs in grey have fewer than ${enoughFor(everyone)} players here, too few to place. ` : ''}A player who changed clubs inside the ${unit} counts for it, and for neither club.`}>
-            {() => <Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} by={scored ? by : null} nBest={best.length} openClub={(c) => openClub(lg, c)} />}
+            {() => <Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} by={scored ? by : null} nBest={best.length} roles={scored && out ? out.roles : null} openClub={(c) => openClub(lg, c)} />}
           </ChartPlate>
           {scored && out && (
             <ChartPlate id="lx-form" wide title={<>Through the <em>season</em></>} minH={400}

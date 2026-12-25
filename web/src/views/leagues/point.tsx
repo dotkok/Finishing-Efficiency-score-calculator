@@ -5,7 +5,7 @@
  * layer's (src/spatial). What lights up under the pointer never waits for it.
  * A finger has no hover: the first tap names the mark, the second opens it.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { DepthCard, z } from '../../spatial/components/DepthCard.tsx';
 import type { Spot } from '../../spatial/components/Popup.tsx';
@@ -44,6 +44,8 @@ function spotOf(n: Now<unknown>, chart: Element | null, { sides, by, gap }: Wher
 }
 
 export function usePoint<T>(where: Where = {}) {
+  /** The card's own id, for the mark it describes. */
+  const pop = useId();
   const box = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState<Now<T> | null>(null);
   const hover = useMemo(() => intent<Now<T>>((a, b) => a.id === b.id, setNow), []);
@@ -79,21 +81,24 @@ export function usePoint<T>(where: Where = {}) {
   const show = (id: string, item: T, x: number, y: number) => { if (box.current) hover.now({ id: `${id}`, item, el: box.current, at: { x, y } }); };
   const spot = useMemo(() => (now ? spotOf(now, box.current, where) : null), [now, moved]); // eslint-disable-line react-hooks/exhaustive-deps
   /** `bare`: what is given is a card already. */
-  const tip = (render: (item: T) => ReactNode, bare = false) => <Popup spot={spot} view={view}>{now && (bare ? render(now.item) : <DepthCard className="lx-card" sheets={1}><div className="sp-z" style={z(10)}>{render(now.item)}</div></DepthCard>)}</Popup>;
-  return { box, on, tip, show, hide: hover.cancel, id: now?.id ?? null, item: now?.item ?? null };
+  const tip = (render: (item: T) => ReactNode, bare = false) => <Popup spot={spot} view={view} id={pop}>{now && (bare ? render(now.item) : <DepthCard className="lx-card" sheets={1}><div className="sp-z" style={z(10)}>{render(now.item)}</div></DepthCard>)}</Popup>;
+  return { box, on, tip, show, pop, hide: hover.cancel, id: now?.id ?? null, item: now?.item ?? null };
 }
 
-/** One stop on the Tab key for a whole set of marks; the arrows walk along them. */
-export function walk(e: KeyboardEvent<Element>) {
-  const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];
+/** One stop on the Tab key for a whole set of marks; the arrows walk along them. In a table `across` marks wide, up and down go by the row. */
+export function walk(e: KeyboardEvent<Element>, across = 1) {
+  const table = across > 1;
+  const step = ({ ArrowRight: 1, ArrowDown: across, ArrowLeft: -1, ArrowUp: -across } as Record<string, number>)[e.key];
   const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-mark]')];
   const i = all.indexOf(document.activeElement as HTMLElement);
   if (i < 0) return;
-  if ((e.key === 'Enter' || e.key === ' ') && all[i] instanceof SVGElement) {
+  if ((e.key === 'Enter' || e.key === ' ') && (table || all[i] instanceof SVGElement)) {
     e.preventDefault();
     all[i].dispatchEvent(new MouseEvent('click', { bubbles: true }));
   } else if (step || e.key === 'Home' || e.key === 'End') {
     e.preventDefault();
+    // the edge of a table is an edge
+    if (table && step && (!all[i + step] || (Math.abs(step) === 1 && Math.floor((i + step) / across) !== Math.floor(i / across)))) return;
     all[e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : Math.max(0, Math.min(all.length - 1, i + step))]?.focus();
   }
 }
