@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Ranked } from '../../model.ts';
 import type { LensId } from '../../out.ts';
 import { SKILLS } from '../../out.ts';
-import { useInks } from '../../spatial/components/useInks.ts';
+import { onLook, useInks } from '../../spatial/components/useInks.ts';
 import { moves } from '../../spatial/core/calm.ts';
 import { holding } from '../../spatial/core/hold.ts';
 import type { Inks, RGB } from '../../spatial/core/piles.ts';
@@ -247,6 +247,19 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
       canvas.remove();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // the names on the steps are painted, so another typeface has to be painted too, once it has come
+  useEffect(() => {
+    let was = '';
+    const read = () => {
+      const css = getComputedStyle(root.current!);
+      const is = [css.getPropertyValue('--font-body'), css.getPropertyValue('--font-mono')];
+      if (is.join() === was) return;
+      was = is.join();
+      void Promise.allSettled(is.map((f) => document.fonts.load(`500 60px ${f}`))).then(() => st.current?.rewrite());
+    };
+    read();
+    return onLook(read);
+  }, []);
   useLayoutEffect(size, [w, h]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const s = st.current;
@@ -300,7 +313,7 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
         onPointerDown={(e) => {
           turning.current = false;
           finger.current = e.pointerType === 'touch';
-          if (!(e.target as Element).closest('button')) down.current = { x: e.clientX, y: e.clientY, from: turn, finger: finger.current };
+          down.current = { x: e.clientX, y: e.clientY, from: turn, finger: finger.current };
         }}
         onPointerMove={(e) => {
           const d = down.current;
@@ -331,12 +344,14 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
         onPointerLeave={() => { if (!down.current) { easeHot(); leave(); } }}
         onClick={(e) => {
           if (turning.current) { turning.current = false; return; }
-          if ((e.target as Element).closest('button')) return;
           const p = under(e);
+          // a step's name reaches over the crowd of the step in front of it, and whoever is under the pointer comes first. A key has no pointer
+          const b = (e.target as Element).closest<HTMLElement>('.step');
+          if (b && (!e.detail || !p || p.who === null)) return name(Number(b.dataset.i));
           if (!p) return;
           // a seat is too small for a finger until its step is gone up to
           if (finger.current && open === null) setOpen(p.row);
-          else if (p.who !== null) press(all[p.who].key);
+          else if (p.who !== null) press((!finger.current && asked ? asked.r : all[p.who]).key);
           else setOpen(open === p.row ? null : p.row);
         }}>
         <div ref={host} className="canvas" />
@@ -347,7 +362,7 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
             {SKILLS.map((l) => <rect key={`b${l.i}`} className="two" data-i={l.i} rx={1.5} />)}
             {SKILLS.map((l) => <rect key={`h${l.i}`} className="hot" data-i={l.i} rx={1.5} />)}
           </svg>
-          {order.map((i) => <button key={i} type="button" className="step" data-i={i} hidden={open !== null} aria-label={(() => { const q = standing(board, a, i); return q ? `${NAMES[i]} ${q.v.toFixed(1)}, ${nth(q.ahead + 1)} of ${q.of}` : `${NAMES[i]}, too few shots for a score`; })()} onClick={() => name(i)} />)}
+          {order.map((i) => <button key={i} type="button" className="step" data-i={i} hidden={open !== null} aria-label={(() => { const q = standing(board, a, i); return q ? `${NAMES[i]} ${q.v.toFixed(1)}, ${nth(q.ahead + 1)} of ${q.of}` : `${NAMES[i]}, too few shots for a score`; })()} />)}
           {SKILLS.map((l) => scoreOf(a, l.i) !== null && <span key={l.i} className={`tag${top.has(l.i) ? ' best' : ''}`} data-i={l.i} aria-hidden="true">{scoreOf(a, l.i)!.toFixed(1)}</span>)}
           <div hidden={open !== null} aria-hidden="true">
             {[0, 2, 4, 6, 8, 10].map((v) => <span key={v} className="num">{v}</span>)}

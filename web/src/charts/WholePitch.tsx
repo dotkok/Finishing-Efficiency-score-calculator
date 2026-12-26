@@ -559,7 +559,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
         </Tip>
       )}
       </>}
-      {(solid || stood) && a && open !== null && <PitchPlace board={board} r={a} i={open} />}
+      {solid && a && open !== null && <PitchPlace board={board} r={a} i={open} />}
       {setKeep && (Object.keys(keep ?? {}).length > 0 ? (
         <div className="namechips keepchips">
           {SKILLS.filter((l) => keep![l.i]).map((l) => (

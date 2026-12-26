@@ -77,7 +77,7 @@ export function stand(canvas: HTMLCanvasElement, first: { people: People; out: r
   narrow?: boolean; /** What is written on the front of a step. `at` is where the mark is just now. */
   write: (c: CanvasRenderingContext2D, row: number, w: number, h: number, at: number, on: boolean) => void;
 }) {
-  const D = opts.narrow ? 1.42 : 1.12, STEP = opts.narrow ? 0.76 : 0.56, SIT = opts.narrow ? 0.62 : 0.4, MORE = opts.narrow ? 1.5 : 2.15, LESS = opts.narrow ? 1.4 : 1.3; // the ends of a step, past the scores: the count on the right, the name on the left
+  const D = opts.narrow ? 1.42 : 1.12, STEP = opts.narrow ? 0.76 : 0.56, SIT = opts.narrow ? 0.62 : 0.4, MORE = opts.narrow ? 1.5 : 2.15, LESS = opts.narrow ? 1.4 : 1.3, SEEN = 4.2; // the ends of a step, past the scores: the count on the right, the name on the left
   // SIT: how far the first seat is from the step behind it
   const gl = new WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
   gl.autoClear = false;
@@ -284,7 +284,7 @@ export function stand(canvas: HTMLCanvasElement, first: { people: People; out: r
   }
   function aim() {
     const f = want.up ? 1 : 0, pts: Vector3[] = [], w = want.who;
-    const near = want.row === null || w === null ? null : people[w][want.row] ?? 5, x0 = near === null ? 0 : Math.max(-0.2, Math.min(near - (opts.narrow ? 1.25 : 2.3), 8.6)), x1 = near === null ? 10 : Math.min(12, x0 + (opts.narrow ? 2.5 : 3.7));
+    const near = want.row === null || w === null ? null : people[w][want.row] ?? 5, x0 = near === null ? 0 : Math.max(-0.2, Math.min(near - (opts.narrow ? 2 : 2.3), 10.6 - SEEN)), x1 = near === null ? 10 : x0 + SEEN;
     for (let r = 0; r < ROWS; r++) {
       const s = want.order.indexOf(r);
       if (want.row !== null && want.row !== r)
@@ -649,6 +649,8 @@ export function stand(canvas: HTMLCanvasElement, first: { people: People; out: r
       return null; return fold.v < 0.5 ? at2(s[r * 4] - 5, 0.05, z + s[r * 4 + 1]) : at2(Math.min(9.95, Math.floor(s[r * 4] * 10) / 10 + 0.05) - 5, y + (s[r * 4 + 2] + 0.5) * RISE, z + s[r * 4 + 3]); },
     /** Another crowd in the same stand. `set` has to follow: whoever was chosen may have another number now. */
     fill: (next: People, out: readonly boolean[]) => { fill(next, out); written.fill(''); cut = true; },
+    /** What is written on the steps is written again: the page has another typeface. */
+    rewrite: () => { written.fill(''); wake(); },
     stop: () => { cancelAnimationFrame(asked); asked = -1; gl.dispose(); gl.forceContextLoss(); },
   };
 }

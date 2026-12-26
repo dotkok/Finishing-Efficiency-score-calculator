@@ -18,6 +18,14 @@ function plain(colour: string): RGB {
   return [r, g, b];
 }
 
+/** Tells when the page may look different: a theme on <html>, or a style of its own (the portfolio's demo look). */
+export function onLook(tell: () => void): () => void {
+  const seen = new MutationObserver(tell);
+  seen.observe(document.documentElement, { attributes: true });
+  seen.observe(document.head, { childList: true, characterData: true, subtree: true });
+  return () => seen.disconnect();
+}
+
 /** `changed` is called with the new ones; the first are there before anything else is drawn. */
 export function useInks(el: RefObject<Element | null>, changed: (i: Inks) => void): RefObject<Inks | null> {
   const inks = useRef<Inks | null>(null);
@@ -33,11 +41,7 @@ export function useInks(el: RefObject<Element | null>, changed: (i: Inks) => voi
       tell.current(next);
     };
     dip();
-    // on <html>, or in a style of its own (the portfolio's demo look)
-    const seen = new MutationObserver(dip);
-    seen.observe(document.documentElement, { attributes: true });
-    seen.observe(document.head, { childList: true, characterData: true, subtree: true });
-    return () => seen.disconnect();
+    return onLook(dip);
   }, [el]);
   return inks;
 }
