@@ -509,7 +509,8 @@ export function App() {
         {outMode && out && oall && view === 'leagues' && (
           <Leagues {...inLeagues} out={out} scored board={oall} population={`${roleOf(out, f.role).name}, at least ${Math.max(NEED, f.mins)} minutes`}
             own={[outMeasure(`s-${f.by}`), ...(f.by === 'all' ? ['goals', 'xgd', 'xa', 'gls'].map(outMeasure) : ownMeasures(f.by).slice(0, 5))]} unitNote={`top-10 ${lensOf(f.by).name.toLowerCase()} score`}
-            onOpen={(k) => update({ view: 'overview', p: k, filters: { leagues: [] } }, true)} onLeague={leagueBoard('overview')} onClub={clubBoard('overview')} />
+            onOpen={(k) => update({ view: 'overview', p: k, filters: { leagues: [] } }, true)} onLeague={leagueBoard('overview')} onClub={clubBoard('overview')}
+            onCompare={(a, b) => { update({ view: 'compare', a, b, filters: { leagues: [] } }, true); window.scrollTo(0, 0); }} />
         )}
         {outMode && out && view === 'calculator' && (
           <Mix out={out} role={f.role} leagues={f.leagues} mins={f.mins} onOpen={(k) => update({ view: 'overview', p: k }, true)}

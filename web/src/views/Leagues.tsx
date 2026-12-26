@@ -35,6 +35,10 @@ import { TablePlate } from './leagues/Table.tsx';
 import { tableOf } from './leagues/table.ts';
 import { goalCards, Goals } from './leagues/Goals.tsx';
 import { Style } from './leagues/Style.tsx';
+import { firstPair, putAt, sendTo } from './leagues/two.ts';
+import { keep, Paired, Tray, Two } from './leagues/Two.tsx';
+import { readTier } from '../theme/quality.ts';
+import { cards } from '../ui/cards.ts';
 import './leagues/leagues.css';
 
 const LIVE: M[] = [
@@ -71,7 +75,7 @@ const ALIKE: StyleMeasure[] = [...STYLE.all.map(measureOf), { id: 'ax', label: '
 const NUMBERS = Object.fromEntries((['all', 'ball', 'duel', 'pass', 'crea', 'drib', 'chan', 'fin'] as LensId[]).map((k) => [k, STYLE[k === 'fin' ? 'all' : k].map(measureOf)])) as Record<LensId, StyleMeasure[]>;
 const SCORES: StyleMeasure[] = SKILLS.map((l) => ({ id: l.id, label: l.name, f: (v) => (Number.isFinite(v) ? v.toFixed(1) : '—'), get: (o) => o.s[l.i], ends: ['highest', 'lowest'] }));
 
-export function Leagues({ board, out, pool, scored, role, by, season, population, metric, setMetric, onOpen, onLeague, onClub, onShots, own, unitNote, league, vs, club, set }: {
+export function Leagues({ board, out, pool, scored, role, by, season, population, metric, setMetric, onOpen, onLeague, onClub, onCompare, onShots, own, unitNote, league, vs, club, set }: {
   /** Every league's players, best first, on the page's filters. */
   board: readonly Ranked[];
   /** 2026/27's scores; null in every other season. */
@@ -90,6 +94,8 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   /** The board, filtered to one league, and to a position of it. */
   onLeague: (lg: string, role?: number) => void;
   onClub: (lg: string, club: string) => void;
+  /** Two players, on Compare. */
+  onCompare?: (a: string, b: string) => void;
   onShots: (lg: string | null) => void;
   /** Inchstone: the score's own numbers, the score first. */
   own?: Chart[];
@@ -146,6 +152,11 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     ids: new Set(best.map((r) => r.key)), share: lg ? (even.get(lg) ?? NaN) / (counts.get(lg) ?? NaN) : NaN,
     which: out ? `The ${nBest} highest ${everyone ? 'in each position' : out.roles[role].many} in the ${count} leagues by ${by === 'all' ? 'overall' : lensOf(by).name.toLowerCase()} score.` : '',
   }), [best, even, counts, lg, out, nBest, everyone, role, count, by]);
+  // two of its clubs side by side: the first two of its table, until others are sent there or chosen
+  const pairs = scored && !!out && !!lg && cards('club-two');
+  const [kept] = useState(keep);
+  const standings = useMemo(() => (mineEnds ? tableOf(mineEnds) : null), [mineEnds]);
+  const first = useMemo(() => (pairs ? firstPair(standings?.map((r) => r.name) ?? [], clubs.filter((c) => c.league === lg)) : null), [pairs, lg, clubs, standings]);
   const strong = useMemo(() => (ends ? strengthsOf(ends) : out ? strengths(out.rows) : null), [out, ends]);
   const style = useMemo(() => (scored && clubs.filter((c) => !c.thin).length >= leagues.length * 5 ? styleOf(clubs, rows === 'scores' ? SCORES : NUMBERS[by], leagues) : []), [scored, clubs, rows, by, leagues]);
   const [zones, setZones] = useState<{ season: SeasonId; doc: ZoneDoc | null } | null>(null);
@@ -182,6 +193,10 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     document.getElementById('lx-table')?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, [club]);
   const open = (l: string) => { set({ in: l, club: null, vs: null }, true); window.scrollTo(0, 0); };
+  const toTwo = () => { const k = kept.get(); if (k) kept.set({ ...k, sent: null });
+    // once the tray has gone, or the page is as much shorter while it scrolls
+    requestAnimationFrame(() => document.getElementById('lx-two')?.scrollIntoView({ block: 'start', behavior: readTier() === 'full' ? 'smooth' : 'auto' }));
+  };
   const openClub = (l: string, c: string) => { set({ in: l, club: c, ...(l === lg ? {} : { vs: null }) }, true); window.scrollTo(0, 0); };
 
   const overall = useMemo(() => median(board.map(m.get)), [board, m]);
@@ -301,8 +316,17 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
             guide={scored ? 'A club’s players averaged by their minutes. The more colour, the further above the league’s usual club. Press a club to open its own page, a heading to sort.'
               : `Only the players on this list (${population.toLowerCase()}), so a club’s other scorers are not counted. Press a club to open its own page, a heading to sort.`}
             note={`${mine.some((c) => c.thin) ? `Clubs in grey have fewer than ${enoughFor(everyone)} players here, too few to place. ` : ''}A player who changed clubs inside the ${unit} counts for it, and for neither club.`}>
-            {() => <Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} ends={mineEnds} by={scored ? by : null} best={counted} roles={scored && out ? out.roles : null} openClub={(c) => openClub(lg, c)} />}
+            {() => <Paired kept={kept} lg={lg} first={first} clubs={mine}>{(pair, sent) => <><Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} ends={mineEnds} by={scored ? by : null} best={counted} roles={scored && out ? out.roles : null} openClub={(c) => openClub(lg, c)}
+              two={pair?.of} send={(c, from) => { if (pair!.of.includes(c)) return toTwo(); const next = sendTo(pair!, c); kept.set({ lg, pair: next, sent: { side: next.last, from, n: (sent?.n ?? 0) + 1 } }); }} />
+              {pair && sent && <Tray pair={pair} sent={sent} go={toTwo} away={() => kept.set({ lg, pair, sent: null })} />}</>}</Paired>}
           </ChartPlate>
+          {first && out && (
+            <ChartPlate id="lx-two" wide title={<>Two clubs, <em>side by side</em></>} minH={520}
+              note={`Every score is the average of a club’s players by their minutes. Duels change so much from match to match that a small gap there says little.`}>
+              {(w) => <Paired kept={kept} lg={lg} first={first} clubs={mine}>{(pair) => pair && <Two key={lg} w={w} league={lg} clubs={mine} pair={pair} put={(side, c) => kept.set({ lg, pair: putAt(pair, side, c), sent: null })} ends={mineEnds} table={standings} names={mine.map((c) => c.name).sort((a, b) => a.localeCompare(b))}
+                out={out} role={role} by={by === 'all' ? '' : ` by ${what} score`} openClub={(c) => openClub(lg, c)} compare={(a, b) => onCompare?.(a, b)} />}</Paired>}
+            </ChartPlate>
+          )}
           {scored && out && (
             <ChartPlate id="lx-form" wide title={<>Through the <em>season</em></>} minH={400}
               guide={`Each club’s ${by === 'all' ? 'match score' : `${what} score`}, averaged over its last five matches. 5 is an ordinary match.`}

@@ -47,7 +47,7 @@ export function columns(clubs: readonly Club[], strong: ReadonlyMap<string, Stre
 interface Asked { k: Club; c: string }
 type On = ReturnType<typeof usePoint<Asked>>['on'];
 /** One club's row. Drawn again only when it is its own score that is pointed at, or no longer. */
-const Row = memo(function Row({ k, cols, sort, tint, opens, on, stop, open, pop, openClub }: {
+const Row = memo(function Row({ k, cols, sort, tint, opens, on, stop, open, pop, openClub, side, send }: {
   k: Club; cols: readonly Col[]; sort: Col; tint: (c: Col, k: Club) => CSSProperties | undefined;
   /** The columns that open (MadeOf.tsx), and what a number of theirs listens for. */
   opens: ReadonlyMap<string, Opened>;
@@ -56,6 +56,8 @@ const Row = memo(function Row({ k, cols, sort, tint, opens, on, stop, open, pop,
   stop: boolean;
   /** The column of this row whose card is up, and that card. */
   open: string | null; pop?: string; openClub: (c: string) => void;
+  /** Which of the two side by side it is (Two.tsx); null is neither, and undefined where there is no such section. */
+  side?: 0 | 1 | null; send: (c: string, name: DOMRect) => void;
 }) {
   const first = cols.find((c) => opens.has(c.id));
   const point = (c: Col) => {
@@ -66,7 +68,13 @@ const Row = memo(function Row({ k, cols, sort, tint, opens, on, stop, open, pop,
   };
   return (
     <tr className={k.thin ? 'thin' : undefined} onClick={() => openClub(k.name)}>
-      <th scope="row" className="club"><button type="button" onClick={(e) => { e.stopPropagation(); openClub(k.name); }}>{k.name}</button></th>
+      <th scope="row" className="club"><button type="button" onClick={(e) => { e.stopPropagation(); openClub(k.name); }}>{k.name}</button>
+        {side !== undefined && (
+          <button type="button" className="lx-plus" tabIndex={-1} data-side={side ?? undefined} aria-label={side === null ? `Put ${k.name} side by side with another club` : `${k.name} is one of the two side by side: see them`} title={side === null ? 'Put it side by side' : 'See the two side by side'}
+            onClick={(e) => { e.stopPropagation(); send(k.name, e.currentTarget.parentElement!.querySelector('button')!.getBoundingClientRect()); }}>
+            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d={side === null ? 'M8 3v10M3 8h10' : 'M3 8.5l3.2 3.2L13 4.6'} /></svg>
+          </button>
+        )}</th>
       {cols.map((c) => <td key={c.id} className={`num${c === sort ? ' by' : ''}${c.loose ? ' loose' : ''}`} style={tint(c, k)} {...point(c)}>{c.f(c.get(k))}</td>)}
     </tr>
   );
@@ -74,7 +82,7 @@ const Row = memo(function Row({ k, cols, sort, tint, opens, on, stop, open, pop,
 
 /** Who counts as one of the best: them, and how to say it; and what each club of this league would have if they were spread evenly. */
 export interface Best { ids: ReadonlySet<string>; which: string; share: number }
-export function Clubs({ clubs, strong, ends, by, best, roles, openClub }: { clubs: Club[]; strong: ReadonlyMap<string, Strength> | null; /** The league's matches from both sides, where there are any. */ ends: readonly Ends[] | null; by: LensId | null; best: Best; /** The positions, where the clubs have the eight scores. */ roles: readonly Role[] | null; openClub: (c: string) => void }) {
+export function Clubs({ clubs, strong, ends, by, best, roles, openClub, two, send }: { clubs: Club[]; strong: ReadonlyMap<string, Strength> | null; /** The league's matches from both sides, where there are any. */ ends: readonly Ends[] | null; by: LensId | null; best: Best; /** The positions, where the clubs have the eight scores. */ roles: readonly Role[] | null; openClub: (c: string) => void; /** The two side by side, where that section is; and a club sent there from its row. */ two?: readonly string[]; send?: (c: string, name: DOMRect) => void }) {
   const cols = useMemo(() => columns(clubs, strong, by !== null, best.ids.size), [clubs, strong, by, best]);
   const [picked, setPicked] = useState<string | null>(null);
   const sort = cols.find((c) => c.id === picked) ?? cols.find((c) => c.id === by && !c.loose) ?? cols.find((c) => c.id === 'all')!;
@@ -103,9 +111,12 @@ export function Clubs({ clubs, strong, ends, by, best, roles, openClub }: { club
   const [point, go] = [useRef(on).current, useRef(openClub)];
   go.current = openClub;
   const toClub = useRef((c: string) => go.current(c)).current;
+  const toTwo = useRef(send);
+  toTwo.current = send;
+  const sends = useRef((c: string, name: DOMRect) => toTwo.current?.(c, name)).current;
   if (!rows.length) return <p className="empty">No clubs on these filters.</p>;
   return (
-    <div className="lx-clubs">
+    <div className={`lx-clubs${two ? ' plus' : ''}`}>
       <p className="hint lx-slide">Slide the table sideways for the other scores.</p>
       <div className="lx-scroll" tabIndex={0} role="region" aria-label="Clubs" ref={box}>
         <table role={wanted ? 'grid' : undefined} onKeyDown={wanted ? (e) => { if (e.key === 'Escape') hide(); else walk(e, opens.size); } : undefined}>
@@ -117,7 +128,7 @@ export function Clubs({ clubs, strong, ends, by, best, roles, openClub }: { club
             ))}
           </tr></thead>
           <tbody>
-            {rows.map((k, i) => <Row key={k.name} k={k} cols={cols} sort={sort} tint={tint} opens={opens} on={wanted ? point : null} stop={i === 0} open={item?.k === k ? item.c : null} pop={pop} openClub={toClub} />)}
+            {rows.map((k, i) => <Row key={k.name} k={k} cols={cols} sort={sort} tint={tint} opens={opens} on={wanted ? point : null} stop={i === 0} open={item?.k === k ? item.c : null} pop={pop} openClub={toClub} send={sends} side={two && (two.includes(k.name) ? (two.indexOf(k.name) as 0 | 1) : null)} />)}
           </tbody>
         </table>
       </div>
