@@ -83,6 +83,13 @@ export type CardId = keyof typeof LIST;
 /** Where there is more than on and off: one of several ways to show a section, `one` unless Studio says otherwise. */
 export interface Choice { page: string; name: string; one: string; /** Where in the app it can be seen, from the # on. */ see: string; of: Record<string, { label: string; says: string }> }
 export const CHOICES = {
+  // built 2026-12-26: Grace asked for both, and the dots stay until Studio says otherwise
+  'pitch-look': { page: 'Overview', name: 'The whole pitch: how it stands', one: 'dots', see: '#/?s=2026&role=all', of: {
+    dots: { label: 'Dots', says: 'A dot for each player, lying flat, as it has always been.' },
+    blocks: { label: 'Blocks', says: 'The dots gather into piles of blocks on seven shelves, seen square on. A switch over the chart goes back to the dots.' },
+    stand: { label: '3D stand', says: 'The pitch folds up into a stand that can be turned. A switch over the chart goes back to the dots. It is a bigger download, fetched only when it is shown; with less motion, the blocks take its place.' },
+    both: { label: 'Blocks or 3D stand, whoever is reading chooses', says: 'The blocks first, with a switch over the chart to the stand and to the dots.' },
+  } },
   'league-deck': { page: 'Leagues', name: 'All five, on a phone: how the leagues are laid out', one: 'list', see: '#/leagues?s=2026&role=all', of: {
     list: { label: 'One under another', says: 'Every league in full, down the page.' },
     pack: { label: 'A pack of cards', says: 'One league in front and the others behind it, their names in sight. Slide it away, or press a name.' },

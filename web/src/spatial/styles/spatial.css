@@ -2,7 +2,7 @@
  * tokens, with the portfolio's paper mode as the fallback. */
 @property --sp-open { syntax: '<number>'; inherits: true; initial-value: 1; }
 
-.sp-stage, .sp-pop, .sp-blocks {
+.sp-stage, .sp-pop, .sp-blocks, .sp-piles, .sp-inks {
   --sp-ink: var(--ink, #151515); --sp-paper: var(--paper, #f7f2e8); --sp-back: var(--paper-2, #efe8d8);
   --sp-line: var(--line, rgba(21, 21, 21, 0.18)); --sp-accent: var(--gold, #7d6330);
   /* on a black page a dark shadow says nothing: the edge catches the light instead */

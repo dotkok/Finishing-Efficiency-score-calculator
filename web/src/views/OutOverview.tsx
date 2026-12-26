@@ -20,7 +20,8 @@ import type { Ranked } from '../model.ts';
 import type { LensId, OutData } from '../out.ts';
 import { ALL, lensOf, roleOf } from '../out.ts';
 import type { Keep } from '../charts/WholePitch.tsx';
-import { kept, WholePitch } from '../charts/WholePitch.tsx';
+import { kept, PitchSays, WholePitch } from '../charts/WholePitch.tsx';
+import { useWay } from '../charts/pitch-way.ts';
 import { GoalMoves } from '../charts/GoalMoves.tsx';
 import { ChartPlate, Measure } from '../charts/kit.tsx';
 import { SpotContext } from '../charts/link.ts';
@@ -33,7 +34,7 @@ import { Peek } from '../ui/preview/Peek.tsx';
 import { Shelf } from '../ui/preview/Shelf.tsx';
 import { say, useNarrow } from '../ui/primitives.tsx';
 import { pickUp } from '../spatial/core/carry.ts';
-import { readTier } from '../theme/quality.ts';
+import { readTier, useTier } from '../theme/quality.ts';
 
 /** Good without the ball and with it: the lower of the two ends. */
 const ends = (r: Ranked) => {
@@ -88,6 +89,7 @@ export function OutOverview({ out, board, few, retry, goals, role, by, setBy, se
   const list = (first: readonly string[]) => [...first, ...fewRows.map((r) => r.key)];
   // ── pinned: the one the address names, and one beside them ──
   const narrow = useNarrow();
+  const { way } = useWay(useTier() === 'full');
   const [second, setSecond] = useState<string | null>(null);
   const q = second && second !== selected ? board.find((r) => r.key === second) ?? low?.find((r) => r.key === second) ?? null : null;
   // a phone's list opens people outright: it has a card only for whoever was pressed in the chart
@@ -184,7 +186,8 @@ export function OutOverview({ out, board, few, retry, goals, role, by, setBy, se
           <aside className="ov-side" aria-label="The whole pitch">
             <div className="plate chart-plate">
               <h2 className="ctitle">The whole <em>pitch</em></h2>
-              <p className="cguide">A row for each score, a dot for each player{every && ', set against their own position'}{(p ?? leader) ? `; the line is ${(p ?? leader)!.name}` : ''}. {narrow ? 'Press a dot to pin whoever it is, and a second to see the two together.' : 'Point at anyone to follow them through, and press to pin them.'}{p && <> <button type="button" className="link" onClick={() => letGo(p.key)}>Let go of {p.name}</button></>}</p>
+              <p className="cguide">{way !== 'dots' && (p ?? leader) ? <PitchSays board={board} r={(p ?? leader)!} touch={narrow} />
+                : <>A row for each score, a dot for each player{every && ', set against their own position'}{(p ?? leader) ? `; the line is ${(p ?? leader)!.name}` : ''}. {narrow ? 'Press a dot to pin whoever it is, and a second to see the two together.' : 'Point at anyone to follow them through, and press to pin them.'}</>}{p && <> <button type="button" className="link" onClick={() => letGo(p.key)}>Let go of {p.name}</button></>}</p>
               <Measure>{(w) => <WholePitch w={w} board={board} a={p ?? leader ?? null} b={q} by={by} setBy={setBy} onSelect={(k) => onOpen(k)} keep={keep} setKeep={setKeep} pins={{ press: (k) => press(k), held: !!p }} />}</Measure>
             </div>
           </aside>

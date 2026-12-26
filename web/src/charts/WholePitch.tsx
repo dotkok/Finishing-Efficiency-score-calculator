@@ -11,18 +11,34 @@
  *
  * Press a score's name and its row opens: the crowd in it gets the room to
  * spread out, and the other six close up and step back until it is pressed again.
+ *
+ * On the board page it can also stand up (pitch-way.ts): the dots gather into
+ * piles of blocks on seven shelves (spatial/core/piles.ts), or the pitch folds
+ * up into a stand (stand/PitchStand.tsx). The blocks are only another picture
+ * of the same dots, so pointing, pinning, dragging and the keys are the ones
+ * here. Whoever is pinned colours the crowd, and stays while others are pointed
+ * at: the colour going through seven thousand blocks is for a change of player.
  */
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentType } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Delaunay, scaleLinear } from 'd3';
 import type { Ranked } from '../model.ts';
 import type { LensId } from '../out.ts';
 import { SKILLS } from '../out.ts';
+import { Piles } from '../spatial/components/Piles.tsx';
 import { useFollow } from '../spatial/components/useFollow.ts';
+import type { Now, Stage } from '../spatial/core/piles.ts';
+import { along, blockAt, blockOf, fit, mostOf, pileUp, postTop, rise } from '../spatial/core/piles.ts';
+import { useTier } from '../theme/quality.ts';
 import { Tip } from './kit.tsx';
 import { cards } from '../ui/cards.ts';
+import { Segmented } from '../ui/primitives.tsx';
 import { askPlayer, askScore, leave, peek } from '../ui/preview/peek.ts';
 import type { Spot } from './link.ts';
 import { easeHot, setHot, useHot, useSpot } from './link.ts';
+import { above, and, best, justAhead, ladder, nth, scoreOf, standing, strongest, USUAL } from './pitch.ts';
+import { noStand, SAID, setWay, useWay } from './pitch-way.ts';
+import type { StandProps } from './stand/PitchStand.tsx';
 import type { Stop } from './Thread.tsx';
 import { OPENS, Thread } from './Thread.tsx';
 import './whole.css';
@@ -61,6 +77,8 @@ const MANY = 3500;
 const run = (ds: Dot[]) => ds.map((p) => `M${p.x.toFixed(1)} ${p.dy.toFixed(1)}h.01`).join('');
 /** A row that is open is this many times as tall as it was. */
 const OPEN = 2.6;
+/** And in blocks, where the others only have to show their shape; less with a second player, whose numbers they still have to hold. */
+const [WIDE, WIDE2] = [5, 3];
 
 /** One row's crowd, about the middle of the row. */
 const Dots = memo(function Dots({ dots, rad, many, out }: { dots: Dot[]; rad: number; many: boolean; out: (r: Ranked) => boolean }) {
@@ -94,6 +112,31 @@ export interface Pins {
   held: boolean;
 }
 
+/** An open row in words: where they are in it, and who is next. */
+export function PitchPlace({ board, r, i }: { board: readonly Ranked[]; r: Ranked; i: number }) {
+  const s = standing(board, r, i);
+  const name = SKILLS.find((l) => l.i === i)!.name;
+  if (!s) return <p className="pitch-place" aria-live="polite">{r.name} has too few shots for a score.</p>;
+  const next = justAhead(board, r, i);
+  return (
+    <p className="pitch-place" aria-live="polite">
+      <b>{name} {s.v.toFixed(1)}: {s.level > 0 && 'joint '}{nth(s.ahead + 1)} of {s.of.toLocaleString('en-GB')}{s.level > 0 && `, level with ${s.level === 1 ? 'one other' : `${s.level} others`}`}.</b>
+      {next.length ? ` Just ahead: ${and(next.map((x) => x.name))}.` : ' Nobody is ahead.'}
+    </p>
+  );
+}
+
+/** The line over the chart, once it stands: who is in it, and what the colour says. */
+export function PitchSays({ board, r, touch }: { board: readonly Ranked[]; r: Ranked; touch: boolean }) {
+  const b = best(board, r).map((i) => SKILLS.find((l) => l.i === i)!.name.toLowerCase());
+  return (
+    <>
+      <b>{r.name}</b>, {r.squad}. {b.length ? `Best at ${and(b)}.` : 'No score above the middle of the crowd.'} In grey, everyone ahead.{' '}
+      {touch ? 'Press a row to open it, then a block to pin whoever it is.' : 'Point at a block to see who it is, and press to pin them.'}
+    </>
+  );
+}
+
 export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep, tall, pins }: {
   w: number; board: readonly Ranked[]; a: Ranked | null; b?: Ranked | null; by: LensId; setBy?: (l: LensId) => void;
   onSelect: (k: string) => void; keep?: Keep; setKeep?: (k: Keep) => void; tall?: boolean; pins?: Pins;
@@ -104,26 +147,54 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   const R = 38;
   const [y0, y1] = [8, H - 28];
   const rh = (y1 - y0) / SKILLS.length;
-  const X = useMemo(() => scaleLinear().domain([0, 10]).range([L + 8, w - R - 8]), [w, L]);
+  const flat = useMemo(() => scaleLinear().domain([0, 10]).range([L + 8, w - R - 8]), [w, L]);
+  const { way: asks_, ways } = useWay(useTier() === 'full');
+  const way = pins ? asks_ : 'dots';
+  const solid = way === 'blocks';
+  /** The blocks are in the page: from before they stand up until they have lain down again. */
+  const [there, setThere] = useState(solid);
+  const [Stand, setStand] = useState<ComponentType<StandProps> | null>(null);
+  const stood = way === 'stand' && !!Stand;
+  useEffect(() => {
+    if (solid) setThere(true);
+    else if (stood) setThere(false);
+  }, [solid, stood]);
+  useEffect(() => {
+    if (way !== 'stand' || Stand) return;
+    let wanted = true;
+    import('./stand/PitchStand.tsx').then((m) => { if (wanted) setStand(() => m.PitchStand); }, noStand);
+    return () => { wanted = false; };
+  }, [way, Stand]);
+  /** Rows from their strongest score down, instead of from finishing to ball-winning. */
+  const [sorted, setSorted] = useState(false);
+  const order = useMemo(() => (sorted && a && (solid || stood) ? strongest(board, a) : USUAL), [sorted, a, solid, stood, board]);
+  const piles = useMemo(() => (solid || there ? fit(L + 4, w - R - 14, Math.min(2, window.devicePixelRatio || 1)) : null), [solid || there, w, L]);
+  /** A score's place from left to right, and back again. */
+  const X = useMemo(() => (solid && piles
+    ? Object.assign((v: number) => along(piles, v), { invert: (x: number) => ((x - piles.left) / piles.col - 0.5) * piles.step })
+    : flat), [solid, piles, flat]);
   /** The row that has been opened, by its score. */
   const [open, setOpen] = useState<number | null>(null);
   // ranking by another score, wherever that is asked, opens its row in place of the one that is open
   useEffect(() => setOpen((o) => (o === null ? null : SKILLS.find((l) => l.id === by)?.i ?? null)), [by]);
+  useEffect(() => setOpen(null), [way]);
+  const wide = solid ? (b ? WIDE2 : WIDE) : OPEN;
   /** Each row's top and height, by its score. Whole pixels: the crowds are pictures laid in place, and half a pixel blurs them. */
   const rows = useMemo(() => {
-    const big = Math.round(rh * OPEN);
+    const big = Math.round(rh * wide);
     const out: { top: number; h: number }[] = [];
     let at = y0;
-    for (let k = SKILLS.length - 1; k >= 0; k--) {
-      const i = SKILLS[k].i;
+    for (let k = order.length - 1; k >= 0; k--) {
+      const n = order.length - 1 - k;
+      const i = order[n];
       const left = y1 - at;
-      const more = open !== null && open < i;
+      const more = open !== null && order.indexOf(open) > n;
       const h = k === 0 ? left : i === open ? big : Math.round(open === null ? left / (k + 1) : (left - (more ? big : 0)) / (k + (more ? 0 : 1)));
       out[i] = { top: at, h };
       at += h;
     }
     return out;
-  }, [open, rh, y0, y1]);
+  }, [open, rh, y0, y1, order, wide]);
   const Y = (i: number) => rows[i].top + rows[i].h / 2;
   // small enough that the crowd in the middle of a row still fits inside it
   const rad = useMemo(() => {
@@ -136,7 +207,27 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   const hot = useHot();
   const spot: Spot = useSpot();
   const svg = useRef<SVGSVGElement>(null);
+  const dim = useMemo(() => (r: Ranked) => (!!spot && !spot.has(r.key)) || (!!keep && !kept(r, keep)), [spot, keep]);
+  // the crowd in blocks: where each of them lies as a dot, and then the piles they make
+  const stage = useMemo<Stage | null>(() => piles && { w, h: H, fit: piles, rest: rh, wide }, [w, H, piles, rh, wide]);
+  const lying = useMemo(() => piles && SKILLS.map((_, i) => {
+    const rs = board.flatMap((r, id) => { const v = scoreOf(r, i); return v === null ? [] : [{ id, v, x: flat(v) }]; });
+    const ys = dodge(rs.map((p) => p.x), rad.one);
+    const most = rh / 2 - 5;
+    return rs.map((p, k) => ({ ...p, dy: Math.max(-most, Math.min(most, ys[k])) }));
+  }), [!piles, board, flat, rad.one, rh]); // eslint-disable-line react-hooks/exhaustive-deps
+  const heap = useMemo(() => piles && lying && pileUp(piles, lying.map((row) => row.map((p) => ({ ...p, out: dim(board[p.id]) })))), [piles, lying, dim]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blocks = useMemo(() => {
+    if (!solid || !heap || !stage) return null;
+    const most = mostOf(heap);
+    return heap.map((row, i) => row.piles.map((pile, k) => pile.map((p, n): Dot => {
+      const [x, y] = blockOf(stage, rows[i], row, most, k, n);
+      return { r: board[p.id], i, x, y, dy: y - Y(i) };
+    })));
+  }, [solid, heap, stage, rows]); // eslint-disable-line react-hooks/exhaustive-deps
   const dots = useMemo(() => {
+    if (blocks) return blocks.flat(2);
+    if (stood) return [];
     const out: Dot[] = [];
     for (const l of SKILLS) {
       const rs = board.filter((r) => r.o!.s[l.i] !== null && r.o!.s[l.i] !== undefined);
@@ -153,23 +244,24 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
     }
     // the top ten last, over the crowd
     return out.sort((p, q) => Number(p.r.rank <= 10) - Number(q.r.rank <= 10));
-  }, [board, X, rad, rows]);
-  const crowds = useMemo(() => SKILLS.map((l) => dots.filter((d) => d.i === l.i)), [dots]);
+  }, [board, X, rad, rows, blocks, stood]); // eslint-disable-line react-hooks/exhaustive-deps
+  const crowds = useMemo(() => (blocks ? null : SKILLS.map((l) => dots.filter((d) => d.i === l.i))), [dots, blocks]);
   // the rows open and close as one: each crowd is a picture that is stretched on its way, and every name rides with its row
   const layers = useRef<HTMLDivElement>(null);
   const words = useRef<SVGGElement>(null);
-  useFollow(rows.map((r) => r.h), (hs) => {
-    let at = y0;
-    for (let k = SKILLS.length - 1; k >= 0; k--) {
-      const { i } = SKILLS[k];
+  // the last of each three is how much there is a second line under the name, in hundredths
+  useFollow(rows.flatMap((r, i) => [r.top, r.h, solid && (open === null || open === i) ? 100 : 0]), (v) => {
+    SKILLS.forEach(({ i }, k) => {
+      const [top, h, two] = [v[i * 3], v[i * 3 + 1], v[i * 3 + 2] / 100];
       const el = layers.current?.children[k] as SVGElement | undefined;
-      if (el) el.style.transform = `translate3d(0, ${at.toFixed(2)}px, 0) scaleY(${(hs[i] / rows[i].h).toFixed(4)})`;
-      words.current?.querySelector(`[data-i="${i}"]`)?.setAttribute('y', (at + hs[i] / 2 + 4).toFixed(2));
-      at += hs[i];
-    }
+      if (el) el.style.transform = `translate3d(0, ${top.toFixed(2)}px, 0) scaleY(${(h / rows[i].h).toFixed(4)})`;
+      words.current?.querySelector(`[data-i="${i}"]`)?.setAttribute('y', (top + h / 2 + 4 - 8 * two).toFixed(2));
+      const count = words.current?.querySelector(`[data-n="${i}"]`);
+      count?.setAttribute('y', (top + h / 2 + 4 + 8 * two).toFixed(2));
+      count?.setAttribute('opacity', two.toFixed(2));
+    });
   }, OPENS); // eslint-disable-line react-hooks/exhaustive-deps
-  const del = useMemo(() => Delaunay.from(dots, (d: Dot) => d.x, (d: Dot) => d.y), [dots]);
-  const dim = useMemo(() => (r: Ranked) => (!!spot && !spot.has(r.key)) || (!!keep && !kept(r, keep)), [spot, keep]);
+  const del = useMemo(() => (blocks ? null : Delaunay.from(dots, (d: Dot) => d.x, (d: Dot) => d.y)), [dots, blocks]);
   const [asks, setMine] = useState<Dot | null>(null);
   // a dot is pointed at for as long as its player is lit, so the gap to the next one is not a gap
   const mine = asks && hot === asks.r.key ? asks : null;
@@ -182,7 +274,9 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
     const q = svg.current!.getBoundingClientRect();
     return [e.clientX - q.left, e.clientY - q.top];
   };
-  const rowAt = (y: number) => SKILLS.find((l) => y >= rows[l.i].top)?.i ?? SKILLS[0].i;
+  const rowAt = (y: number) => [...order].reverse().find((i) => y >= rows[i].top) ?? order[0];
+  /** The last thing to come down on it was a finger. */
+  const finger = useRef(false);
   const press = (l: (typeof SKILLS)[number]) => {
     setBy?.(l.id);
     setOpen((o) => (o === l.i ? null : l.i));
@@ -190,7 +284,12 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   const near = (e: React.PointerEvent | React.MouseEvent) => {
     if (!dots.length) return null;
     const [x, y] = at(e);
-    const d = dots[del.find(x, y)];
+    if (blocks && heap && stage) {
+      const i = rowAt(y);
+      const q = y < y0 || y > y1 ? null : blockAt(stage, rows[i], heap[i], mostOf(heap), x, y);
+      return q && blocks[i][q[0]][q[1]];
+    }
+    const d = dots[del!.find(x, y)];
     return d && Math.hypot(d.x - x, d.y - y) < (pins && mine ? 26 : 18) ? d : null;
   };
   const point = (d: Dot | null) => {
@@ -230,8 +329,8 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
       const row = dots.filter((p) => p.i === d!.i).sort((p, q) => p.r.o!.s[p.i]! - q.r.o!.s[q.i]! || (p.r.key < q.r.key ? -1 : 1));
       d = row[Math.max(0, Math.min(row.length - 1, row.indexOf(d) + go[0]))];
     } else {
-      for (let i = d.i + go[1]; i >= 0 && i < SKILLS.length; i += go[1]) {
-        const p = dots.find((q) => q.i === i && q.r === d!.r);
+      for (let n = order.indexOf(d.i) - go[1]; n >= 0 && n < order.length; n -= go[1]) {
+        const p = dots.find((q) => q.i === order[n] && q.r === d!.r);
         if (p) { d = p; break; }
       }
     }
@@ -248,16 +347,67 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
   // over somebody pinned it lies on the line they have, unseen, and goes on from there
   const under = held && !!own;
   const marks: [Ranked, string][] = [...(b ? [[b, 'b'] as [Ranked, string]] : []), ...(a ? [[a, 'a'] as [Ranked, string]] : [])];
+  const seatsOf = (r: Ranked): Stop[] => dots.filter((d) => d.r === r).map((d) => ({ i: d.i, x: d.x, y: d.y, v: scoreOf(r, d.i)! })).sort((p, q) => rows[q.i].top - rows[p.i].top);
   const stopsOf = (r: Ranked): Stop[] => SKILLS.filter((l) => r.o!.s[l.i] !== null && r.o!.s[l.i] !== undefined).map((l) => ({ i: l.i, x: X(r.o!.s[l.i]!), y: Y(l.i), v: r.o!.s[l.i]! }));
-  const lines = useMemo(() => (pins ? { a: a && stopsOf(a), b: b && stopsOf(b), hot: follow && stopsOf(follow) } : null), [!pins, a, b, follow, X, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lines = useMemo(() => (pins ? { a: a && stopsOf(a), b: b && stopsOf(b), hot: follow && (blocks ? seatsOf(follow) : stopsOf(follow)) } : null), [!pins, a, b, follow, X, rows, blocks]); // eslint-disable-line react-hooks/exhaustive-deps
   // whoever was being followed when they were pinned has their line there already: it is not drawn twice
   const asked = useRef<string | null>(null);
-  useEffect(() => { if (follow) asked.current = follow.key; }, [follow]);
+  useEffect(() => { if (follow) asked.current = follow.key; else if (there && a) asked.current = a.key; }, [follow, there, a]);
+  // in blocks the lines, the numbers and the counts are the picture's: each time it is drawn they are put where its posts are
+  const strings = useRef<SVGGElement>(null);
+  const seen = useRef<Now | null>(null);
+  const two = !!b || (!!follow && !under);
+  const ride = (now: Now) => {
+    seen.current = now;
+    if (!piles) return;
+    for (const [r, t, marks] of [[a, 'a', now.first], [b, 'b', now.second]] as const) {
+      const g = strings.current?.querySelector(`.thread.${t}`);
+      if (!r || !g) continue;
+      const pts = SKILLS.flatMap((_, i) => {
+        if (scoreOf(r, i) === null) return [];
+        const s = now.shelves[i];
+        const mid = s.top + s.h / 2;
+        const x = flat(marks[i].at) + (along(piles, marks[i].at) - flat(marks[i].at)) * now.up;
+        const y = mid + (postTop(s) - mid) * now.up;
+        const c = g.querySelector(`circle[data-i="${i}"]`);
+        c?.setAttribute('cx', x.toFixed(1));
+        c?.setAttribute('cy', y.toFixed(1));
+        const v = g.querySelector(`text[data-i="${i}"]`);
+        v?.setAttribute('y', (mid + (t === 'b' ? 13 : two ? -3 : 4)).toFixed(1));
+        if (v) v.textContent = marks[i].at.toFixed(1);
+        return [[x, y]];
+      }).sort((p, q) => q[1] - p[1]);
+      const d = pts.map((p, k) => `${k ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
+      g.querySelectorAll('path').forEach((p) => p.setAttribute('d', d));
+    }
+    if (a) SKILLS.forEach((_, i) => {
+      const el = words.current?.querySelector(`[data-n="${i}"]`);
+      const v = scoreOf(a, i);
+      if (!el) return;
+      const n = above(ladder(board)[i], now.first[i].at);
+      const text = v === null ? 'too few shots' : n ? `${n.toLocaleString('en-GB')} ahead` : Math.abs(now.first[i].at - v) < 0.005 && standing(board, a, i)!.level ? 'joint top' : 'top';
+      if (el.textContent !== text) el.textContent = text;
+    });
+  };
+  useLayoutEffect(() => { if (there && seen.current) ride(seen.current); });
+  const top3 = useMemo(() => new Set(a && (solid || stood) ? best(board, a) : []), [a, board, solid, stood]);
+  const values = (r: Ranked | null | undefined) => SKILLS.map((_, i) => (r ? scoreOf(r, i) : null));
+  const [va, vb] = useMemo(() => [values(a), values(b)], [a, b]);
+  const box = blocks && stage && heap && mine && Math.max(3, rise(stage, rows[mine.i], heap[mine.i], mostOf(heap)) + 1);
   const pw = w - L - R;
   const cx = L + pw / 2;
   const ph = y1 - y0;
   return (
-    <div className={`fchart pchart${pins ? ' deep' : ''}${pins && follow ? ' asked' : ''}${open !== null ? ' open' : ''}`}>
+    <div className={`fchart pchart${pins ? ' deep' : ''}${pins && follow ? ' asked' : ''}${open !== null ? ' open' : ''}${solid ? ' solid' : ''}`}>
+      {pins && ways.length > 1 && (
+        <div className="pitch-ways">
+          <Segmented label="How the pitch is shown" value={way} options={(['dots', 'blocks', 'stand'] as const).filter((v) => ways.includes(v)).map((v) => ({ value: v, label: SAID[v] }))} onChange={setWay} />
+          {way !== 'dots' && a && <button type="button" className="chip" aria-pressed={sorted} onClick={() => setSorted((s) => !s)}>Strongest first</button>}
+        </div>
+      )}
+      {stood && Stand && a ? (
+        <Stand w={w} board={board} a={a} b={b ?? null} order={order} open={open} setOpen={setOpen} name={(i) => press(SKILLS.find((l) => l.i === i)!)} by={by} out={dim} press={pins!.press} />
+      ) : <>
       <div className="sheets">
       <svg width={w} height={H} aria-hidden="true">
         <g className="pbg">
@@ -278,8 +428,9 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
           return q && <rect key={l.id} className="zoombox" x={q[0]} y={rows[l.i].top + 3} width={Math.max(1, q[1] - q[0])} height={rows[l.i].h - 6} />;
         })}
       </svg>
+      {there && stage && heap && <Piles stage={stage} rows={heap} shelves={rows} up={solid} first={va} second={vb} rad={rad.one} pace={OPENS} onFrame={ride} onDown={() => setThere(false)} />}
       <div ref={layers} className="crowds" aria-hidden="true">
-        {SKILLS.map((l, k) => (
+        {!there && crowds && SKILLS.map((l, k) => (
           <svg key={l.id} className={`crowd${open === l.i ? ' on' : ''}`} width={w} height={rows[l.i].h} viewBox={`0 ${-rows[l.i].h / 2} ${w} ${rows[l.i].h}`}><Dots dots={crowds[k]} rad={open === l.i ? rad.open : rad.one} many={dots.length >= MANY} out={dim} /></svg>
         ))}
       </div>
@@ -287,6 +438,7 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
         aria-label={`Every score for ${board.length} players, from ball-winning at the bottom to finishing at the top.${a ? ` ${a.name}: ${SKILLS.map((l) => `${l.name} ${a.o!.s[l.i]?.toFixed(1) ?? 'none'}`).join(', ')}.` : ''}${pins ? ' The left and right arrows walk a row from player to player, up and down follow one to the next score, and Enter pins them.' : ''}`}
         onPointerDown={(e) => {
           dragged.current = false;
+          finger.current = e.pointerType === 'touch';
           const [x, y] = at(e);
           if (setKeep && e.pointerType !== 'touch' && x > L) from.current = { x, i: rowAt(y) };
         }}
@@ -317,16 +469,38 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
             dragged.current = false;
             return;
           }
-          const d = near(e);
+          // a block in a closed row is too small for a finger: it opens the row, where they are five times as high
+          if (blocks && finger.current && open === null) {
+            const [x, y] = at(e);
+            if (x >= L && y <= y1) setOpen(rowAt(y));
+            return;
+          }
+          // a block can be a pixel high: whoever the label names is the one pressed
+          const d = (blocks && !finger.current && mine) || near(e);
           if (d) (pins?.press ?? onSelect)(d.r.key);
         }}>
         <g ref={words}>
         {SKILLS.map((l) => (
-          <text key={l.id} data-i={l.i} className={`rowname press${by === l.id ? ' on' : ''}${open === l.i ? ' opened' : ''}${pins && mine?.i === l.i ? ' asked' : ''}`} x={L - 10} textAnchor="end" aria-hidden="true" {...(pins && cards('pitch') && askScore(l.id, 'name'))}
+          <text key={l.id} data-i={l.i} className={`rowname press${by === l.id ? ' on' : ''}${open === l.i ? ' opened' : ''}${pins && mine?.i === l.i ? ' asked' : ''}${top3.has(l.i) ? ' best' : ''}`} x={L - 10} textAnchor="end" aria-hidden="true" {...(pins && cards('pitch') && askScore(l.id, 'name'))}
             onClick={(e) => { e.stopPropagation(); press(l); }}>{l.name}</text>
         ))}
+        {solid && a && SKILLS.map((l) => <text key={l.id} data-n={l.i} className={`ahead${top3.has(l.i) ? ' best' : ''}`} x={L - 10} textAnchor="end" opacity={0} aria-hidden="true" />)}
         </g>
-        {pins && lines && (
+        {there && (
+          <g ref={strings} aria-hidden="true">
+            {([[b, 'b'], [a, 'a']] as const).map(([r, t]) => r && (
+              <g key={t} className={`thread ${t}`}>
+                <g className="under" transform="translate(0 3)"><path /></g>
+                <path className="line" />
+                {SKILLS.map((l) => scoreOf(r, l.i) !== null && <circle key={l.id} data-i={l.i} className="mk" r={4.5} />)}
+                {SKILLS.map((l) => scoreOf(r, l.i) !== null && <text key={l.id} data-i={l.i} className={`v${t === 'a' && top3.has(l.i) && !two ? ' best' : ''}`} x={w - R + 6} />)}
+              </g>
+            ))}
+            {follow && !under && !b && SKILLS.map((l) => scoreOf(follow, l.i) !== null && (open === null || open === l.i) && <text key={l.id} className="v b" x={w - R + 6} y={Y(l.i) + 13}>{scoreOf(follow, l.i)!.toFixed(1)}</text>)}
+          </g>
+        )}
+        {there && follow && lines?.hot && <Thread key="passing" who={follow.key} stops={lines.hot} tone="hot" under={under} on={mine?.r.key === follow.key ? mine.i : null} />}
+        {pins && lines && !there && (
           <>
             {a && lines.a && <Thread key={held ? 'a' : 'lead'} who={a.key} stops={lines.a} tone="a" draws={held && asked.current !== a.key} back={!held && !!follow} on={mine?.r.key === a.key ? mine.i : null}
               words={!held && follow ? undefined : { x: w - R + 6, dy: b || follow ? -3 : 4 }} />}
@@ -348,7 +522,9 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
             </g>
           );
         }))}
-        {mine && <circle className="hover" cx={mine.x} cy={mine.y} r={6} />}
+        {mine && (box
+          ? <rect className="hover block" x={mine.x - piles!.col / 2 - 1.5} y={mine.y - box / 2 - 1} width={piles!.col + 3} height={box + 2} />
+          : <circle className="hover" cx={mine.x} cy={mine.y} r={6} />)}
         <g className="axis" aria-hidden="true">
           <text x={X(0)} y={H - 8}>lowest</text>
           <text x={X(5)} y={H - 8} textAnchor="middle">average</text>
@@ -364,6 +540,8 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
           <p className="tip-nums num">{SKILLS.find((l) => l.i === mine.i)!.name} {mine.r.o!.s[mine.i]!.toFixed(1)} · overall {mine.r.all?.toFixed(1)}</p>
         </Tip>
       )}
+      </>}
+      {(solid || stood) && a && open !== null && <PitchPlace board={board} r={a} i={open} />}
       {setKeep && (Object.keys(keep ?? {}).length > 0 ? (
         <div className="namechips keepchips">
           {SKILLS.filter((l) => keep![l.i]).map((l) => (
@@ -376,7 +554,8 @@ export function WholePitch({ w, board, a, b, by, setBy, onSelect, keep, setKeep,
           ))}
           <button type="button" className="chip" onClick={() => setKeep({})}>Clear</button>
         </div>
-      ) : <p className="hint">Drag along a row to keep only the players in that stretch. Press a score’s name to rank by it and open its row; press it again to close the row{pins && !narrow && cards('pitch') ? ', or point at it to see what it is made of' : ''}.</p>)}
+      ) : stood ? <p className="hint">Drag it to turn it. Press a score’s name to rank by it and open its row; press it again to close the row. To keep only the players in a stretch, drag along a row in {ways.includes('blocks') ? 'Blocks' : 'Dots'}.</p>
+        : <p className="hint">Drag along a row to keep only the players in that stretch. Press a score’s name to rank by it and open its row; press it again to close the row{pins && !narrow && cards('pitch') ? ', or point at it to see what it is made of' : ''}.</p>)}
     </div>
   );
 }

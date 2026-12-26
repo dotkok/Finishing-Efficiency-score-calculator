@@ -29,6 +29,10 @@ test('every switch in the list is one the app asks about', () => {
   const src = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('cards.ts')).map((f) => readFileSync(join('src', f), 'utf8')).join('\n');
   for (const id of ids) assert.match(src, new RegExp(`(cards\\(|useCards\\(|Provider value=.?)['"]${id}['"]`), id);
 });
+test('the whole pitch stays as dots until something is said', () => {
+  assert.equal(picked('pitch-look', null, ''), 'dots');
+  assert.equal(picked('pitch-look', 'pitch-look:stand', '?cards=pitch-look:both'), 'both');
+});
 test('a section with more than one way to be shown is one of them, whatever is said', () => {
   for (const id of Object.keys(CHOICES) as ChoiceId[]) assert.ok(CHOICES[id].one in CHOICES[id].of, id);
   assert.equal(picked('near-look', null, ''), 'list');

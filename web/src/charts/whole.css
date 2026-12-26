@@ -37,3 +37,17 @@
 .radar .rings line.on { stroke: var(--gold); stroke-width: 1.5; }
 .radar .guest { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; stroke-linejoin: round; pointer-events: none; }
 [data-quality] :is(.pchart .crowd, .thread, .thread .mk) { transition: none; }
+/* standing up (pitch-way.ts): a picture of blocks between the pitch and the words */
+.pitch-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; }
+.pchart .sp-piles { position: absolute; left: 0; top: 0; pointer-events: none; }
+.pchart .sheets > svg:first-child :is(.pbg, .parity) { transition: opacity 0.3s var(--ease-ink); }
+.pchart.solid .sheets > svg:first-child :is(.pbg, .parity) { opacity: 0; }
+.pchart .ahead { font-family: var(--font-body); font-size: 12px; fill: var(--ink-soft); }
+.pchart .ahead.best { fill: var(--ink); }
+.pchart .rowname.best { fill: var(--gold); font-weight: 600; }
+.pchart .v.best { font-size: 16px; font-weight: 600; }
+.pchart .hover.block { fill: var(--ink); stroke: var(--paper-2); stroke-width: 1.5; }
+.pitch-place { margin-top: 10px; color: var(--ink-soft); font-size: var(--text-sm); line-height: 1.5; }
+.pitch-place b { color: var(--ink); font-weight: 600; }
+.cguide b { color: var(--ink); font-weight: 600; }
+[data-quality] .pchart .sheets > svg:first-child :is(.pbg, .parity) { transition: none; }
