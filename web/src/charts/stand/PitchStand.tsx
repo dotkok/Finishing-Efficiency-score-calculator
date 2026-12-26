@@ -134,7 +134,9 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
     c.save();
     c.scale(small ? 1 : stretch, 1);
     c.font = `${best_ ? 600 : 500} ${small ? 84 : 60}px ${body}`;
-    c.fillText(NAMES[r], small ? 34 : 38, y);
+    // the crowd of the step in front stands over whatever is past a score of 0, so a long name is set a little narrower to end before it
+    const from = small ? 22 : 26, room = (wide / units) * (small ? 1.95 : 1.85) / (small ? 1 : stretch) - from - 8, whole = c.measureText(NAMES[r]).width;
+    c.fillText(NAMES[r], from, y, Math.max(whole * 0.85, Math.min(whole, room)));
     c.restore();
     c.save();
     c.scale(stretch, 1);
