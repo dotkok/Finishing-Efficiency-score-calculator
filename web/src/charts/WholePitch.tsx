@@ -51,23 +51,41 @@ export const kept = (r: Ranked, k: Keep) => Object.entries(k).every(([i, q]) => 
 
 interface Dot { r: Ranked; i: number; x: number; y: number; /** From the middle of its row. */ dy: number }
 
+/** The crowds placed lately, from left to right. Seven crowds, each at rest and open, and some to spare. */
+const placed: { rad: number; xs: number[]; ys: number[] }[] = [];
+
+/**
+ * How far each dot moves off the line so that none covers another. Placing a thousand takes a phone a tenth of a second,
+ * and opening a row only sorts the same dots another way: where they lie depends on their places alone, so it is remembered.
+ */
 export function dodge(xs: number[], rad: number): number[] {
   const order = xs.map((_, i) => i).sort((a, b) => xs[a] - xs[b]);
+  const along = order.map((i) => xs[i]);
+  let known = placed.find((p) => p.rad === rad && p.xs.length === along.length && p.xs.every((x, k) => x === along[k]));
+  if (!known) {
+    placed.unshift(known = { rad, xs: along, ys: place(along, rad) });
+    if (placed.length > 24) placed.pop();
+  }
   const ys = xs.map(() => 0);
-  const put: number[] = [];
+  order.forEach((i, k) => { ys[i] = known.ys[k]; });
+  return ys;
+}
+
+/** The same for dots already in order, from left to right. */
+function place(xs: readonly number[], rad: number): number[] {
+  const ys: number[] = [];
   const d = rad * 2 + 0.5;
-  for (const i of order) {
-    const near = put.filter((j) => xs[i] - xs[j] < d);
+  xs.forEach((x, i) => {
+    const near: number[] = [];
+    for (let j = Math.max(0, i - 60); j < i; j++) if (x - xs[j] < d) near.push(j);
     const c = [0];
     near.forEach((j) => {
-      const y = Math.sqrt(Math.max(0, d * d - (xs[i] - xs[j]) ** 2));
+      const y = Math.sqrt(Math.max(0, d * d - (x - xs[j]) ** 2));
       c.push(ys[j] + y, ys[j] - y);
     });
     c.sort((m, n) => Math.abs(m) - Math.abs(n));
-    ys[i] = c.find((y) => near.every((j) => (xs[i] - xs[j]) ** 2 + (y - ys[j]) ** 2 >= (d - 1e-6) ** 2)) ?? 0;
-    put.push(i);
-    if (put.length > 60) put.shift();
-  }
+    ys.push(c.find((y) => near.every((j) => (x - xs[j]) ** 2 + (y - ys[j]) ** 2 >= (d - 1e-6) ** 2)) ?? 0);
+  });
   return ys;
 }
 
