@@ -90,3 +90,34 @@
 /* the words move over the picture on every frame: on a layer of their own, the card and its shadow are not painted again with them */
 .sp-blocks > div { position: absolute; inset: 0; will-change: transform; pointer-events: none; }
 .sp-blocks > div > * { position: absolute; left: 0; top: 0; white-space: nowrap; }
+
+/* ── a deck (Deck.tsx): --d is how far a card is from the front, 0 to n-1, and below 0 on its way out ── */
+/* --edge is the room beside it that a card may slide through, up to where what holds the deck ends */
+.sp-deck { --up: 31px; --in: 8px; --solid: 5px; --edge: 0px; display: grid; margin-inline: calc(var(--edge) * -1); position: relative; touch-action: pan-y; overflow: hidden; overflow: clip visible; }
+.sp-deck > div {
+  --side: color-mix(in srgb, var(--ink) 24%, var(--paper-2));
+  --back: max(var(--d), 0); --out: min(var(--d), 0);
+  position: relative; grid-area: 1 / 1; min-width: 0; border: 1px solid color-mix(in srgb, var(--ink) 26%, var(--paper-2)); border-radius: 3px; background: var(--paper);
+  /* its thickness, from the same side as the blocks */
+  box-shadow: 1px -1px 0 var(--side), 2px -2px 0 var(--side), 3px -3px 0 var(--side), 4px -4px 0 var(--side), 5px -5px 0 var(--side);
+}
+.sp-deck[data-going] { user-select: none; -webkit-user-select: none; }
+.sp-deck[data-going] > div { will-change: transform; }
+.sp-deck.pack { padding-top: calc((var(--n) - 1) * var(--up) + var(--solid)); padding-inline: var(--edge) calc((var(--n) - 1) * var(--in) + var(--solid) + 1px + var(--edge)); }
+.sp-deck.pack > div { transform: translate(calc(var(--out) * 116% + var(--back) * var(--in)), calc(var(--back) * var(--up) * -1)); }
+.sp-deck.row { padding: var(--solid) calc(40px + var(--edge)) 0 var(--edge); }
+.sp-deck.row > div { transform: translateX(calc(var(--d) * (100% + 14px))); }
+.sp-deck > .front { border-color: color-mix(in srgb, var(--gold) 60%, var(--paper)); }
+/* comes back in the last place, and never over what stands above the deck */
+.sp-deck > [data-back] { --back: min(var(--d), var(--n) - 1); opacity: 0; pointer-events: none; }
+.sp-deck-body { height: 100%; padding: 14px 16px 16px; }
+/* behind the front one, only its name shows; beside it, only its edge */
+.sp-deck-body { opacity: clamp(0, 1.5 - var(--d) * 1.5, 1); }
+.sp-deck-name { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: flex-start; height: 44px; padding: 7px 14px 0; border: 0; background: none; color: var(--ink-soft); font: 500 0.9375rem/1.15 var(--font-display); text-align: left; cursor: pointer; }
+.sp-deck-name b { font: 500 0.75rem/1.4 var(--font-mono); }
+.sp-deck.pack .sp-deck-name { opacity: clamp(0, var(--d) * 2 - 0.6, 1); }
+.sp-deck.row .sp-deck-name { bottom: 0; height: auto; font-size: 0; }
+.sp-deck.row .sp-deck-name b { display: none; }
+.sp-deck-names { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-bottom: 2px; }
+.sp-deck-names button { min-height: 44px; border: 0; background: none; color: var(--ink-soft); font: 500 0.75rem/1 var(--font-mono); cursor: pointer; }
+.sp-deck-names button[aria-pressed="true"] { color: var(--gold); box-shadow: inset 0 -2px 0 -1px var(--gold); }

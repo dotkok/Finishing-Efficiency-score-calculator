@@ -116,22 +116,27 @@ function OfBest({ club, it, roles }: Drawn & { it: Opened & { into: 'best' }; ro
   );
 }
 
-export function MadeOf({ club, it, clubs, roles }: { club: Club; it: Opened; clubs: readonly Club[]; roles: readonly Role[] }) {
-  const wide = document.documentElement.clientWidth;
-  const room = wide < 700 ? Math.min(wide - 22, 372) : 408;
-  const shown = it.f(it.of(club));
+/** How wide such a card is. */
+export const roomFor = () => { const wide = document.documentElement.clientWidth; return wide < 700 ? Math.min(wide - 22, 372) : 408; };
+/** The card's own figure, which turns over when it changes. */
+export function Turning({ children: shown }: { children: string }) {
   const big = useRef<HTMLElement>(null);
   const was = useRef(shown);
   useLayoutEffect(() => {
     if (was.current !== shown && big.current) play(big.current, { transform: 'translateY(35%)', opacity: 0 }, { ms: MS.quick });
     was.current = shown;
   }, [shown]);
+  return <b ref={big}>{shown}</b>;
+}
+
+export function MadeOf({ club, it, clubs, roles }: { club: Club; it: Opened; clubs: readonly Club[]; roles: readonly Role[] }) {
+  const room = roomFor();
   const at = { club, clubs, room };
   return (
     <DepthCard className="lx-made" sheets={1}>
       <div className="lx-made-in" style={{ width: room }}>
         <p className="lx-made-top"><b>{club.name}</b><span>{it.title}</span></p>
-        <p className="lx-made-n"><b ref={big}>{shown}</b><span>{placeOf(club, it, clubs)}</span></p>
+        <p className="lx-made-n"><Turning>{it.f(it.of(club))}</Turning><span>{placeOf(club, it, clubs)}</span></p>
         {it.into === 'players' ? <OfPlayers {...at} it={it} roles={roles} /> : it.into === 'matches' ? <OfMatches {...at} it={it} /> : <OfBest {...at} it={it} roles={roles} />}
       </div>
     </DepthCard>

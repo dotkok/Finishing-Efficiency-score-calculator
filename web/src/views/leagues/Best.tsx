@@ -19,8 +19,8 @@ export function Best({ board, n, leagues, clubs, groups, onOpen, onLeague }: {
   return (
     <div className="lx-best" ref={p.box} style={{ ['--groups' as string]: groups.length }}>
       <div className="row head kicker" aria-hidden="true"><span />{groups.map((g) => <span key={g.name}>{g.name}</span>)}<span>Of {best.length}</span></div>
-      {leagues.map((lg) => (
-        <div key={lg} className="row" role="group" aria-label={`${lg}: ${count(lg)} of the best ${best.length}; an even share would be ${Math.round(even.get(lg) ?? 0)}`} onKeyDown={walk}>
+      {leagues.map((lg, li) => (
+        <div key={lg} className="row" data-lg={li} role="group" aria-label={`${lg}: ${count(lg)} of the best ${best.length}; an even share would be ${Math.round(even.get(lg) ?? 0)}`} onKeyDown={walk}>
           <button type="button" className="link lx-name" onClick={() => onLeague(lg)}>{lg}</button>
           {groups.map((g, gi) => {
             const rows = best.filter((r) => r.league === lg && (g.role === null || r.o?.role === g.role));

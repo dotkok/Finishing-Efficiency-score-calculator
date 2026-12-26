@@ -25,6 +25,8 @@ import { standingOf } from './Table.tsx';
 import type { Pair } from './two.ts';
 import { ahead, inRole, metIn, spanOf } from './two.ts';
 import { ord } from './words.ts';
+import type { Held } from './held.tsx';
+import { held } from './held.tsx';
 import './two.css';
 
 const n1 = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(1) : '—');
@@ -183,12 +185,8 @@ export function Two({ w, league, clubs, pair, put, ends, table, names, out, role
  * rows and this section, and none of the other charts of the page.
  */
 interface Kept { lg: string; pair: Pair; sent: Sent | null }
-export interface Keep { get: () => Kept | null; set: (v: Kept) => void; on: (f: () => void) => () => void }
-export const keep = (): Keep => {
-  let now: Kept | null = null;
-  const all = new Set<() => void>();
-  return { get: () => now, set: (v) => { now = v; all.forEach((f) => f()); }, on: (f) => { all.add(f); return () => void all.delete(f); } };
-};
+export type Keep = Held<Kept | null>;
+export const keep = (): Keep => held<Kept | null>(null);
 /** Whatever is drawn from the two. `first` is who they are until someone is sent or chosen; null is no such section. */
 export function Paired({ kept, lg, first, clubs, children }: { kept: Keep; lg: string; first: Pair | null; clubs: readonly Club[]; children: (pair: Pair | null, sent: Sent | null) => ReactNode }) {
   const k = useSyncExternalStore(kept.on, kept.get);

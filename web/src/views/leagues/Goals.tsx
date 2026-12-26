@@ -3,10 +3,10 @@ import type { GoalFigures, Hands } from './figures.ts';
 
 const pc = (v: number) => `${Math.round(v * 100)}%`;
 export interface GoalCard { id: string; name: string; what: string; f: (v: number) => string; get: (lg: string) => number }
-export function goalCards(goals: ReadonlyMap<string, GoalFigures>, hands: ReadonlyMap<string, Hands> | null): GoalCard[] {
+export function goalCards(goals: ReadonlyMap<string, GoalFigures>, hands: ReadonlyMap<string, Hands> | null, /** Goals a match from the results, own goals and all, where there are results. */ results: ReadonlyMap<string, number> | null = null): GoalCard[] {
   const g = (k: keyof GoalFigures) => (lg: string) => goals.get(lg)?.[k] ?? NaN;
   const all: GoalCard[] = [
-    { id: 'gm', name: 'Goals a match', what: 'Both sides together', f: (v) => v.toFixed(2), get: g('goalsAMatch') },
+    { id: 'gm', name: 'Goals a match', what: 'Both sides together', f: (v) => v.toFixed(2), get: results ? (lg) => results.get(lg) ?? NaN : g('goalsAMatch') },
     { id: 'sm', name: 'Shots a match', what: 'Both sides together', f: (v) => v.toFixed(1), get: g('shotsAMatch') },
     { id: 'xs', name: 'How good a shot is', what: 'Expected goals a shot', f: (v) => v.toFixed(3), get: g('xgAShot') },
     { id: 'cl', name: 'From close in', what: 'Goals from inside 12 m', f: pc, get: g('close') },
@@ -30,10 +30,10 @@ export function Goals({ cards, leagues, a, b }: { cards: GoalCard[]; leagues: st
           <figure key={c.id}>
             <figcaption>{c.name}<small>{c.what}</small></figcaption>
             <dl>
-              {leagues.map((lg) => {
+              {leagues.map((lg, li) => {
                 const v = c.get(lg);
                 return (
-                  <div key={lg} className={lg === a ? 'a' : lg === b || (!a && v === top) ? 'b' : undefined}>
+                  <div key={lg} data-lg={a ? undefined : li} className={lg === a ? 'a' : lg === b || (!a && v === top) ? 'b' : undefined}>
                     <dt>{lg}</dt>
                     <dd><span className="bar" aria-hidden="true">{Number.isFinite(v) && <i style={{ width: `${(100 * v) / top}%` }} />}</span><span className="num">{Number.isFinite(v) ? c.f(v) : 'too few'}</span></dd>
                   </div>

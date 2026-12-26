@@ -11,11 +11,18 @@ import { readTier } from '../../theme/quality.ts';
 import { Measure, median } from '../../charts/kit.tsx';
 import { setHot } from '../../charts/link.ts';
 import { MiniStrip } from '../../charts/MiniStrip.tsx';
+import { Deck } from '../../spatial/components/Deck.tsx';
 
 export type M = { id: string; label: string; get: (r: Ranked) => number; f: (v: number) => string };
 export interface Column { id: string; title: string; hint: string; rows: Ranked[]; open: () => void; /** The middle of everyone these players are read against. */ also: number }
 
-export function Columns({ cols, m, depth, unit, onOpen }: { cols: Column[]; m: M; depth: number; unit: string; onOpen: (key: string) => void }) {
+export function Columns({ cols, m, depth, unit, onOpen, deck, lit }: {
+  cols: Column[]; m: M; depth: number; unit: string; onOpen: (key: string) => void;
+  /** A card a column, one in front, where five one under another would be a long way down. */
+  deck?: { how: 'pack' | 'row'; at: string; onAt: (id: string) => void; short: (id: string) => string; label: string };
+  /** The columns are leagues, and light with the rest of the page. */
+  lit?: boolean;
+}) {
   const drawn = useMemo(() => cols.map((c) => {
     const has = c.rows.filter((r) => Number.isFinite(m.get(r)));
     return { ...c, med: median(has.map(m.get)), top: [...has].sort((a, b) => m.get(b) - m.get(a)).slice(0, depth), ticks: has.map((r) => ({ key: r.key, name: r.name, sub: r.squad, v: m.get(r) })) };
@@ -25,14 +32,17 @@ export function Columns({ cols, m, depth, unit, onOpen }: { cols: Column[]; m: M
   const lo = Math.min(0, ...vals);
 
   const grid = useRef<HTMLDivElement>(null);
-  const last = useRef(new Map<string, DOMRect>());
+  const last = useRef(new Map<string, { left: number; top: number }>());
   useLayoutEffect(() => {
     const els = grid.current?.querySelectorAll<HTMLElement>('[data-flip]') ?? [];
-    const next = new Map<string, DOMRect>();
+    const next = new Map<string, { left: number; top: number }>();
     const animate = readTier() === 'full';
     els.forEach((el) => {
       const k = el.dataset.flip!;
-      const r = el.getBoundingClientRect();
+      // from the top of its own list, wherever the page or the card has got to since
+      const [r, own] = [el.getBoundingClientRect(), el.parentElement!.getBoundingClientRect()].map((b) => ({ left: b.left, top: b.top }));
+      r.left -= own.left;
+      r.top -= own.top;
       next.set(k, r);
       const was = last.current.get(k);
       if (animate && was && (was.top !== r.top || was.left !== r.left)) {
@@ -47,10 +57,8 @@ export function Columns({ cols, m, depth, unit, onOpen }: { cols: Column[]; m: M
   }, [m.id, cols, depth]);
 
   const w = (v: number) => `${Math.max(2, ((v - lo) / (hi - lo || 1)) * 100)}%`;
-  return (
-    <div className="lg-grid" ref={grid}>
-      {drawn.map((c) => (
-        <section key={c.id} className="plate pad lg-col" aria-label={`${c.title}, top ${depth} by ${m.label}`}>
+  const body = (c: (typeof drawn)[number]) => (
+        <>
           <header>
             <h3 className="lx-h"><button type="button" onClick={c.open} title={c.hint}>{c.title}</button></h3>
             <p className="kicker num">{c.ticks.length ? `${c.rows.length} players · median ${m.f(c.med)}` : 'Nobody on these filters'}</p>
@@ -71,8 +79,19 @@ export function Columns({ cols, m, depth, unit, onOpen }: { cols: Column[]; m: M
               </li>
             ))}
           </ol>
-        </section>
-      ))}
+        </>
+  );
+  const says = (c: Column) => `${c.title}, top ${depth} by ${m.label}`;
+  return deck ? (
+    <div ref={grid}>
+      <Deck label={deck.label} look={deck.how} at={deck.at} onAt={deck.onAt} cards={drawn.map((c) => ({
+        id: c.id, name: c.title, short: deck.short(c.id), figure: c.top[0] && `top ${m.f(m.get(c.top[0]))}`,
+        body: <section className="lg-col" aria-label={says(c)}>{body(c)}</section>,
+      }))} />
+    </div>
+  ) : (
+    <div className="lg-grid" ref={grid}>
+      {drawn.map((c, i) => <section key={c.id} className="plate pad lg-col" data-lg={lit ? i : undefined} aria-label={says(c)}>{body(c)}</section>)}
     </div>
   );
 }

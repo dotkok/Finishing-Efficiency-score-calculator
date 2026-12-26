@@ -1,0 +1,57 @@
+/* The page for every league at once: its cards on a phone, the one league lit, and the names of its sections. */
+
+/* ── a league's card (Glance.tsx) ── */
+.lx-face h3 { font-size: 1.625rem; line-height: 1.1; color: var(--gold); }
+.lx-face .sub { font: 400 0.75rem/1.35 var(--font-body); color: var(--ink-soft); }
+.lx-face .most { width: fit-content; margin: 12px 0 6px; font-size: 0.8125rem; color: var(--ink-soft); }
+.lx-face .most b { margin-right: 6px; font-size: 2rem; font-weight: 600; line-height: 1; color: var(--ink); }
+.lx-face dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 0.8125rem; }
+.lx-face dd { justify-self: end; }
+.lx-face dd.sub { justify-self: start; }
+.lx-face dd.num { font-size: 0.9375rem; font-weight: 600; }
+.lx-face svg { display: block; }
+.lx-face line { stroke: var(--line); }
+.lx-face .t { stroke: var(--ink-soft); stroke-width: 1.5; }
+.lx-face circle { fill: var(--gold); }
+.lx-face .say { padding-top: 10px; border-top: 1px solid var(--line); font-size: 0.8125rem; line-height: 1.4; }
+.lx-face .pill { width: 100%; min-height: 44px; margin-top: 12px; justify-content: center; }
+.lx-face [data-mark] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* a number that opens says so: a phone has no pointer to find out with */
+.lx-face [data-mark] .num { text-decoration: underline dotted 1px var(--ctl); text-underline-offset: 4px; }
+.lx-how { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
+.lx .sp-deck { --edge: 15px; margin-top: 14px; }
+.lx .sp-deck .lg-col header { margin-bottom: 8px; }
+
+/* ── a league's number, opened into its clubs (LeagueMade.tsx) ── */
+.lx-who.from { --sp-x: 0px; }
+.lx-who.to { --sp-x: -100%; }
+.lx-glance td[data-mark]:hover, .lx-glance td[data-mark][aria-describedby] { box-shadow: inset 0 0 0 2px var(--gold); }
+.lx-glance[role="grid"] :is(td, thead th:not(:first-child)) { padding-left: 10px; }
+.lx-glance td[data-mark]:focus-visible { outline-offset: -2px; }
+.lx-style .mark:focus-visible { outline: none; }
+.lx-style .mark:focus-visible rect { stroke: var(--ink); stroke-width: 2; }
+
+/* ── one league down the page (Lit.tsx) ── */
+:is([data-one="0"] [data-lg="0"], [data-one="1"] [data-lg="1"], [data-one="2"] [data-lg="2"], [data-one="3"] [data-lg="3"], [data-one="4"] [data-lg="4"]) { --lg: var(--gold); --lg-back: 1; }
+.lx[data-lit] [data-lg] { opacity: var(--lg-back, 0.55); }
+[data-quality="full"] .lx [data-lg] { transition: opacity 0.12s linear; }
+.lx [data-lg] :is(.lx-name, .lx-h button, th button) { color: var(--lg, inherit); }
+.lx .lg-col[data-lg] { border-color: var(--lg, var(--line)); }
+.lx-even [data-lg] circle { fill: var(--lg, var(--ink-faint)); }
+.lx-even [data-lg] circle:is(:hover, :focus-visible) { fill: var(--gold); }
+.lx-goals [data-lg] :is(dt, .num) { color: var(--lg); }
+.lx-goals [data-lg] .bar i { background: var(--lg, var(--ink-faint)); }
+.lx-goals .b[data-lg] .bar i { background: var(--lg, var(--ink)); }
+.lx-style .mark[data-lg] rect { stroke: var(--lg, var(--ctl)); }
+
+/* ── the names of the sections, on a phone (Names.tsx) ── */
+.lx-names { position: sticky; top: var(--head-h); z-index: 30; margin: 0 calc(var(--gutter, 16px) * -1) 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.lx-names > div { position: relative; display: flex; height: 100%; overflow-x: auto; scrollbar-width: none; padding: 0 calc(var(--gutter, 16px) - 10px); }
+.lx-names > div::-webkit-scrollbar { display: none; }
+.lx-names button { flex: none; padding: 0 10px; border: 0; background: none; font-size: 0.8125rem; color: var(--ink-soft); white-space: nowrap; cursor: pointer; }
+.lx-names button[aria-current] { color: var(--ink); }
+.lx-names span { position: absolute; left: 0; bottom: 0; width: 100px; height: 2px; transform-origin: 0 0; background: var(--gold); }
+@media (max-width: 767px) { .lx-names ~ .lx-stack > * { scroll-margin-top: calc(var(--head-h) + 44px + 10px); } }
+
+/* a browser draws its own ring round a mark that was tapped; one reached with a key has a mark of its own */
+.lx :is(.lx-even circle, .lx-style .mark) { outline: none; }

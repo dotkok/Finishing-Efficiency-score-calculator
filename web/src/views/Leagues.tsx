@@ -10,20 +10,29 @@
  * (leagues/figures.ts), so they are as fresh as the daily job. A season that
  * has only finishing scores gets the parts those can carry.
  */
+import type { ReactNode } from 'react';
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { loadZones } from '../data.ts';
 import type { PlayerRow } from '../engine/fes.ts';
 import type { Ranked, SeasonId, ZoneDoc } from '../model.ts';
-import { leaguesOf, theLeague, unitOf } from '../model.ts';
+import { LEAGUE_ABBR, leaguesOf, theLeague, unitOf } from '../model.ts';
 import type { Few, LensId, Meeting, OutData } from '../out.ts';
 import { ALL, lensOf, loadFew, loadMeetings, outMeasure, SKILLS } from '../out.ts';
 import { fmt, Segmented } from '../ui/primitives.tsx';
 import { ChartPlate, median } from '../charts/kit.tsx';
 import type { Measure as Chart } from '../charts/measures.ts';
-import type { GoalFigures, StyleMeasure } from './leagues/figures.ts';
+import type { GoalFigures, StyleMeasure, StyleRow } from './leagues/figures.ts';
 import { endsOf, strengthsOf } from './leagues/ends.ts';
 import { at, clubCounts, clubsOf, enoughFor, evenShare, goalFigures, handsOf, knownFor, movedClub, spreadOf, standing, strengths, styleOf, theBest } from './leagues/figures.ts';
 import { Best } from './leagues/Best.tsx';
+import { fromResults } from './leagues/five.ts';
+import type { Line } from './leagues/Glance.tsx';
+import { Glance } from './leagues/Glance.tsx';
+import { held, Reads, useSmall } from './leagues/held.tsx';
+import type { Into } from './leagues/LeagueMade.tsx';
+import { bestInto, gapInto, goalsInto, styleInto } from './leagues/LeagueMade.tsx';
+import { Lit } from './leagues/Lit.tsx';
+import { Names } from './leagues/Names.tsx';
 import { ClubPage, ClubShort } from './leagues/ClubPage.tsx';
 import { Clubs, columns } from './leagues/Clubs.tsx';
 import type { Column, M } from './leagues/Columns.tsx';
@@ -38,8 +47,9 @@ import { Style } from './leagues/Style.tsx';
 import { firstPair, putAt, sendTo } from './leagues/two.ts';
 import { keep, Paired, Tray, Two } from './leagues/Two.tsx';
 import { readTier } from '../theme/quality.ts';
-import { cards } from '../ui/cards.ts';
+import { cards, look } from '../ui/cards.ts';
 import './leagues/leagues.css';
+import './leagues/five.css';
 
 const LIVE: M[] = [
   { id: 'fes', label: 'FES', get: (r) => r.fes, f: fmt.fes },
@@ -107,7 +117,11 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
 }) {
   const [depth, setDepth] = useState<'5' | '10' | '20'>('5');
   const [n, setN] = useState<'10' | '25' | '50' | null>(null);
-  const [follow, setFollow] = useState<string | null>(null);
+  /** The league followed down the page, and the way its cards are laid out on a phone: held outside, or a slide draws the whole page again. */
+  const [followed] = useState(() => held<string | null>(null));
+  const [how] = useState(() => held<'pack' | 'row'>(look('league-deck') === 'row' ? 'row' : 'pack'));
+  const page = useRef<HTMLDivElement>(null);
+  const small = useSmall();
   const [rows, setRows] = useState<'numbers' | 'scores'>('numbers');
   /** The club followed through the season, on its league's page. */
   const [line, setLine] = useState<string | null>(null);
@@ -150,7 +164,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   const mineEnds = useMemo(() => ends?.filter((e) => e.league === lg) ?? null, [ends, lg]);
   const counted = useMemo(() => ({
     ids: new Set(best.map((r) => r.key)), share: lg ? (even.get(lg) ?? NaN) / (counts.get(lg) ?? NaN) : NaN,
-    which: out ? `The ${nBest} highest ${everyone ? 'in each position' : out.roles[role].many} in the ${count} leagues by ${by === 'all' ? 'overall' : lensOf(by).name.toLowerCase()} score.` : '',
+    which: out ? `The ${nBest} highest ${everyone ? 'in each position' : out.roles[role]?.many ?? 'players'} in the ${count} leagues by ${by === 'all' ? 'overall' : lensOf(by).name.toLowerCase()} score.` : '',
   }), [best, even, counts, lg, out, nBest, everyone, role, count, by]);
   // two of its clubs side by side: the first two of its table, until others are sent there or chosen
   const pairs = scored && !!out && !!lg && cards('club-two');
@@ -167,12 +181,28 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   }, [season]);
   const doc = zones?.season === season ? zones.doc : null;
   const goals = useMemo(() => new Map(leagues.flatMap((l): [string, GoalFigures][] => { const g = doc && goalFigures(doc, l); return g ? [[l, g]] : []; })), [doc, leagues]);
+  // the results have every goal; the shots leave out own goals
+  const results = useMemo(() => fromResults(ends, leagues), [ends, leagues]);
+  // not the shots' own figure first and then another a moment later
+  const aMatch = useMemo(() => results ?? new Map(out && season === '2026' && met === null ? [] : [...goals].map(([l, x]) => [l, x.goalsAMatch])), [results, goals, out, season, met]);
   const mids = new Map(leagues.map((l) => { const v = board.filter((r) => r.league === l).map((r) => r.fes); return [l, { n: v.length, mid: at(v, 0.5), top: at(v, 0.9) }]; }));
-  const gaps = new Map(leagues.map((l) => [l, strong ? spreadOf(strong.filter((c) => c.league === l).map((c) => c.v)) : NaN]));
+  const gaps = useMemo(() => new Map(leagues.map((l) => [l, strong ? spreadOf(strong.filter((c) => c.league === l).map((c) => c.v)) : NaN])), [leagues, strong]);
+  const has = useMemo(() => new Map(leagues.map((l) => [l, best.filter((r) => r.league === l).length])), [leagues, best]);
   const dp = (v: number) => (Number.isFinite(v) ? v.toFixed(scored && by !== 'fin' ? 1 : 2) : '—');
   // the overview follows whichever league stands furthest from the rest, until another is chosen
   const odd = useMemo(() => [...leagues].sort((a, b) => { const far = (l: string) => style.filter((r) => r.real).reduce((t, r) => t + Math.abs(r.z.get(l) ?? 0), 0); return far(b) - far(a); })[0], [leagues, style]);
-  const gold = lg ?? (follow && leagues.includes(follow) ? follow : odd);
+  /** Whatever follows a league, drawn again by itself when another is followed. */
+  const following = (draw: (l: string) => ReactNode) => <Reads of={followed}>{(f) => draw(f && leagues.includes(f) ? f : odd)}</Reads>;
+  const decked = small && !lg && leagues.length > 1 && look('league-deck') !== 'list';
+  // a league's numbers, opened into its clubs
+  const into = useMemo(() => {
+    if (!cards('league-clubs') || !strong || !scored) return null;
+    const names = new Map(leagues.map((l) => [l, strong.filter((c) => c.league === l).map((c) => c.name)]));
+    return new Map<string, Into>([['best', bestInto(best, names, has)], ['gap', gapInto(strong, gaps)], ...(ends && results ? [['goals', goalsInto(ends, results)] as const] : [])]);
+  }, [leagues, strong, scored, best, has, gaps, ends, results]);
+  const styles = useMemo(() => (cards('league-clubs') && scored ? new Map(style.map((r) => [r, styleInto(clubs, r)])) : null), [scored, style, clubs]);
+  const intoStyle = styles && ((r: StyleRow) => styles.get(r)!);
+  const places = Math.max(20, ...counts.values());
 
   // on a phone the row of leagues is wider than the screen: bring the chosen one into it, and leave the page where it is
   const tabRow = useRef<HTMLDivElement>(null);
@@ -224,7 +254,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   const styleTools = (
     <>
       {besides('The average club')}
-      {!lg && <Segmented label="Follow" value={gold} options={leagues.map((l) => ({ value: l, label: l }))} onChange={setFollow} />}
+      {!lg && following((l) => <Segmented label="Follow" value={l} options={leagues.map((q) => ({ value: q, label: q }))} onChange={followed.set} />)}
       <Segmented label="Rows" value={rows} options={[{ value: 'numbers', label: 'The numbers' }, { value: 'scores', label: 'The seven scores' }]} onChange={setRows} />
     </>
   );
@@ -242,8 +272,8 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     <ChartPlate id="lx-goals" wide title={<>How {lg ? 'its' : 'the'} goals <em>come</em></>} minH={420}
       guide="Every shot in the data, whoever took it: the filters above do not change these."
       tools={<>{besides(`All ${count}`)}<button type="button" className="pill" onClick={() => onShots(lg)}>Where on the pitch</button></>}
-      note={`${leagues.filter((l) => goals.has(l)).map((l) => `${l} ${goals.get(l)!.matches} matches, ${goals.get(l)!.goals} goals`).join(' · ')}. Own goals are not in the shots, so they are not here.${season === '2026' ? ' Penalties and long shots are few, and a handful of them moves a share.' : ''}`}>
-      {() => <GoalsPart goals={goals} out={out} leagues={leagues} a={lg} b={beside} />}
+      note={`${leagues.filter((l) => goals.has(l)).map((l) => `${l} ${goals.get(l)!.matches} matches, ${goals.get(l)!.goals} goals`).join(' · ')}. Own goals are not in the shots, so ${results ? 'only goals a match counts them' : 'they are not here'}.${season === '2026' ? ' Penalties and long shots are few, and a handful of them moves a share.' : ''}`}>
+      {() => <GoalsPart goals={goals} results={results} out={out} leagues={leagues} a={lg} b={beside} />}
     </ChartPlate>
   ));
   // on a club's page another league opens on a club too: the one that leads it
@@ -256,12 +286,14 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     </div>
   );
   const known = (l: string) => knownFor(style, l, 2);
+  const sections = small && cards('section-names') && <Names page={page} />;
   if (here) {
     const go = { onOpen, openClub, onClub: (c: string) => onClub(lg, c), back: () => { set({ club: null }, true); window.scrollTo(0, 0); }, table: () => { toTable.current = true; set({ club: null }, true); } };
     const mine = clubs.filter((c) => c.league === lg);
     return (
-      <div className="leagues lx">
+      <div className="leagues lx" ref={page}>
         {tabs}
+        {sections}
         {out && strong
           ? <ClubPage key={`${lg}|${club}`} out={out} name={club} league={lg} names={names} by={by} strong={strong} ends={ends} counts={counts} numbers={NUMBERS[by]} scores={SCORES} all={ALIKE} go={go} />
           : <ClubShort name={club} league={lg} names={names} clubs={mine} pool={pool} nBest={best.length} population={population} unit={unit} go={go}
@@ -277,19 +309,19 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     const mid = mids.get(lg)!;
     const g = goals.get(lg);
     const k = knownFor(style, lg, 3);
-    const has = best.filter((r) => r.league === lg).length;
     // the one followed through the season: the league's highest, until another is chosen
     const placed = [...mine].sort((x, y) => Number(x.thin) - Number(y.thin) || y.all - x.all);
     const shown = mine.some((c) => c.name === line) ? line : placed[0]?.name ?? null;
     const strip: { l: string; v: string; sub: string }[] = [
-      { l: `Of the best ${best.length}`, v: String(has), sub: `an even share is ${Math.round(even.get(lg) ?? 0)}` },
+      { l: `Of the best ${best.length}`, v: String(has.get(lg)), sub: `an even share is ${Math.round(even.get(lg) ?? 0)}` },
       { l: 'Middle score', v: dp(mid.mid), sub: `its top tenth start at ${dp(mid.top)}` },
-      ...(g ? [{ l: 'Goals a match', v: g.goalsAMatch.toFixed(2), sub: standing(new Map([...goals].map(([l, x]) => [l, x.goalsAMatch])), lg) }] : []),
+      ...(g ? [{ l: 'Goals a match', v: (aMatch.get(lg) ?? NaN).toFixed(2), sub: standing(aMatch, lg) }] : []),
       ...(strong ? [{ l: 'Gap between clubs', v: `±${gaps.get(lg)!.toFixed(2)}`, sub: `xG a game, ${standing(gaps, lg, { top: 'the widest', low: 'the closest', by: 'widest' })}` }] : []),
     ];
     return (
-      <div className="leagues lx">
+      <div className="leagues lx" ref={page}>
         {tabs}
+        {sections}
         <section className="lx-head" aria-labelledby="lx-title">
           <div>
             <h2 id="lx-title">{lg}</h2>
@@ -308,7 +340,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
           {style.length > 0 && (
             <ChartPlate id="lx-style" wide title={<>How it <em>plays</em></>} minH={620} tools={styleTools}
               guide={`${lg} in gold${beside ? `, ${beside} in ink` : ''}. Press a mark to put that league beside it.`}>
-              {() => <Style style={style} a={lg} b={beside} clubs={clubs.filter((c) => !c.thin).length} onPick={(l) => l !== lg && set({ vs: l })} />}
+              {() => <Style style={style} a={lg} b={beside} clubs={clubs.filter((c) => !c.thin).length} onPick={(l) => l !== lg && set({ vs: l })} into={intoStyle} places={places} />}
             </ChartPlate>
           )}
           {noStyle}
@@ -348,37 +380,24 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     );
   }
 
+  const lines: Line[] = [
+    { id: 'mid', name: 'Middle score', v: new Map([...mids].map(([l, x]) => [l, x.mid])), f: dp, words: { top: 'the highest', low: 'the lowest' } },
+    { id: 'top', name: 'Top tenth from', v: new Map([...mids].map(([l, x]) => [l, x.top])), f: dp, words: { top: 'the highest', low: 'the lowest' } },
+    ...(goals.size > 0 ? [{ id: 'goals', name: 'Goals a match', v: aMatch, f: (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—'), words: { top: 'the most', low: 'the fewest' } }] : []),
+    ...(strong ? [{ id: 'gap', name: 'Gap between clubs', v: gaps, f: (v: number) => `±${v.toFixed(2)}`, words: { top: 'the widest', low: 'the closest', by: 'widest' } }] : []),
+  ];
   return (
-    <div className="leagues lx">
+    <div className="leagues lx" ref={page}>
       {tabs}
+      {sections}
+      {cards('league-lit') && <Lit root={page} followed={followed} leagues={leagues} front={decked ? odd : null} />}
       <div className="lx-stack">
         <section className="plate pad" aria-labelledby="lx-title">
           <h2 id="lx-title" className="ctitle">{leagues.length === 5 ? 'Five leagues' : `${count[0].toUpperCase()}${count.slice(1)} ${unit}s`}, at a <em>glance</em></h2>
-          <p className="cguide">Press a {unit} to open it: {scored ? 'how it plays, its clubs, their form' : 'its clubs, its goals'} and its best players.</p>
-          <table className="lx-glance">
-            <thead><tr>
-              <th scope="col">{unit === 'league' ? 'League' : 'Competition'}</th><th scope="col">Of the best {best.length}</th><th scope="col">Middle score</th><th scope="col">Top tenth from</th>
-              {goals.size > 0 && <th scope="col">Goals a match</th>}{strong && <th scope="col">Gap between clubs</th>}{style.length > 0 && <th scope="col">Stands out for</th>}
-            </tr></thead>
-            <tbody>
-              {leagues.map((l) => {
-                const has = best.filter((r) => r.league === l).length;
-                const g = goals.get(l);
-                const top = Math.max(...leagues.map((q) => best.filter((r) => r.league === q).length), ...even.values());
-                return (
-                  <tr key={l} onClick={() => open(l)}>
-                    <th scope="row"><button type="button" onClick={(e) => { e.stopPropagation(); open(l); }}>{l}</button><small>{counts.get(l)} clubs, {mids.get(l)!.n} players</small></th>
-                    <td data-l={`Of the best ${best.length}`}><span className="has"><b className="num">{has}</b><span className="bar" aria-hidden="true"><i style={{ width: `${(100 * has) / top}%` }} /><s style={{ left: `${(100 * (even.get(l) ?? 0)) / top}%` }} /></span></span></td>
-                    <td data-l="Middle score" className="num">{dp(mids.get(l)!.mid)}</td>
-                    <td data-l="Top tenth from" className="num">{dp(mids.get(l)!.top)}</td>
-                    {goals.size > 0 && <td data-l="Goals a match" className="num">{g ? g.goalsAMatch.toFixed(2) : '—'}</td>}
-                    {strong && <td data-l="Gap between clubs" className="num">±{gaps.get(l)!.toFixed(2)}</td>}
-                    {style.length > 0 && <td data-l="Stands out for" className="say">{known(l).join(', ').replace(/^./, (c) => c.toUpperCase()) || 'Nothing beyond chance'}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <p className="cguide">{decked ? `Slide to the next ${unit}, or press a name. Open one for` : `Press a ${unit} to open it:`} {scored ? 'how it plays, its clubs, their form' : 'its clubs, its goals'} and its best players.</p>
+          {look('league-deck') === 'both' && decked && <Reads of={how}>{(h) => <div className="lx-how"><Segmented label="Cards" value={h} options={[{ value: 'pack', label: 'Pack' }, { value: 'row', label: 'Row' }]} onChange={how.set} /></div>}</Reads>}
+          {following((front) => <Glance leagues={leagues} unit={unit} n={best.length} has={has} even={even} clubs={counts} players={new Map(leagues.map((l) => [l, mids.get(l)!.n]))} lines={lines}
+            known={style.length > 0 ? (l) => known(l).join(', ') : null} open={open} into={into} deck={decked ? { how, at: front, onAt: followed.set } : null} />)}
           <p className="hint">{population}, by {what} score{everyone ? `: the best ${best.length} are the best ${nBest} in each position` : ''}. The mark on each bar is an even share for its number of clubs.
             {strong && ` The gap is how far a typical club sits from level, in expected goals a game: the smaller, the closer the ${unit}.`}</p>
         </section>
@@ -386,7 +405,8 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
         <section aria-labelledby="lx-cols-h">
           <h2 id="lx-cols-h" className="ctitle lx-sec">The best in each <em>{unit}</em></h2>
           {bar}
-          <Columns cols={cols} m={m} depth={Number(depth)} unit={unit} onOpen={onOpen} />
+          {!decked ? <Columns cols={cols} m={m} depth={Number(depth)} unit={unit} onOpen={onOpen} lit />
+            : <Reads of={how}>{(h) => following((l) => <Columns cols={cols} m={m} depth={Number(depth)} unit={unit} onOpen={onOpen} deck={{ how: h, at: l, onAt: followed.set, short: (q) => LEAGUE_ABBR[q] ?? q, label: 'The best, a league to a card' }} />)}</Reads>}
           {colNote}
         </section>
 
@@ -398,7 +418,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
 
         {style.length > 0 && (
           <ChartPlate id="lx-style" wide title={<>How each league <em>plays</em></>} minH={620} tools={styleTools} guide="Choose a league to follow down the page, or press its mark.">
-            {() => <Style style={style} a={gold} b={null} clubs={clubs.filter((c) => !c.thin).length} onPick={setFollow} />}
+            {() => following((l) => <Style style={style} a={l} b={null} clubs={clubs.filter((c) => !c.thin).length} onPick={followed.set} into={intoStyle} places={places} order={leagues} />)}
           </ChartPlate>
         )}
         {noStyle}
@@ -417,10 +437,10 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
 }
 
 /** The goals, with the moves behind them once the players under 450 minutes are here: a goal counts whoever is in it. */
-function GoalsPart({ goals, out, leagues, a, b }: { goals: ReadonlyMap<string, GoalFigures>; out: OutData | null; leagues: string[]; a: string | null; b: string | null }) {
+function GoalsPart({ goals, results, out, leagues, a, b }: { goals: ReadonlyMap<string, GoalFigures>; results: ReadonlyMap<string, number> | null; out: OutData | null; leagues: string[]; a: string | null; b: string | null }) {
   const [few, setFew] = useState<Few | null>(null);
   useEffect(() => { let on = true; if (out) loadFew(out).then((d) => on && setFew(d), () => undefined); return () => { on = false; }; }, [out]);
-  const cards = useMemo(() => goalCards(goals, out && few ? handsOf([...out.rows, ...few.rows]) : null), [goals, out, few]);
+  const cards = useMemo(() => goalCards(goals, out && few ? handsOf([...out.rows, ...few.rows]) : null, results), [goals, out, few, results]);
   return <Goals cards={cards} leagues={leagues} a={a} b={b} />;
 }
 

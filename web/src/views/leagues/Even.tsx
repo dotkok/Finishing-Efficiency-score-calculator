@@ -28,12 +28,12 @@ export function Even({ clubs, leagues, w, lit, onClub, onLeague }: {
   const H = 66;
   return (
     <div className={`lx-even${side ? '' : ' narrow'}`} ref={p.box}>
-      {leagues.map((lg) => {
+      {leagues.map((lg, li) => {
         const cs = clubs.filter((c) => c.league === lg).sort((a, b) => b.v - a.v);
         const pos = stack(cs.map((c) => x(c.v)));
         const ends = [cs[0], cs[cs.length - 1]];
         return (
-          <div key={lg} className="row">
+          <div key={lg} className="row" data-lg={leagues.length > 1 ? li : undefined}>
             {onLeague ? <button type="button" className="link lx-name" onClick={() => onLeague(lg)}>{lg}</button> : <span className="lx-name">{lg}</span>}
             <svg width={pw} height={H} role="group" aria-label={`${lg}: ${cs.length} clubs, from ${ends[0]?.name} to ${ends[1]?.name}`} onKeyDown={walk}>
               <line className="base" x1={0} x2={pw} y1={42} y2={42} />
