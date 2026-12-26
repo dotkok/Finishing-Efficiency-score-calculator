@@ -35,7 +35,7 @@ under all of it. It knows nothing about football, and needs no library.
 | `components/DepthCard.tsx` | A layered card, floating square to the page |
 | `components/Popup.tsx` | The card that comes, travels and goes. Set `spot`. `tilts` stands it at a slight angle; only the goal card does |
 | `components/LayerStack.tsx` | Slabs: thickness is weight, fill is amount, `mark` a second amount, and `on` slides one out of the pile |
-| `core/blocks.ts`, `components/Blocks.tsx` | An average opened into what it is the average of: a slab that splits into blocks, wide as their weight and high as their value, with words that go along. Give it another average and it bends into that one. An ordinary 2D canvas, no WebGL. Worked example: `views/leagues/made.ts` lays it out, `MadeOf.tsx` is the card |
+| `core/blocks.ts`, `components/Blocks.tsx` | An average opened into what it is the average of: a slab that splits into blocks, wide as their weight and high as their value, with words that go along. Give it another average and it bends into that one. An ordinary 2D canvas, no WebGL. `lit` is the block pointed at, and `outline` is its edge as it is seen, to cut a button to. Worked example: `views/leagues/made.ts` lays it out, `MadeOf.tsx` is the card, `Behind.tsx` a large one whose blocks can be pointed at |
 | `components/Glide.tsx` | A list that changes order, for React: `core/flip.ts` run for you |
 | `components/useFollow.ts` | Numbers that chase the page's state, drawn without React |
 

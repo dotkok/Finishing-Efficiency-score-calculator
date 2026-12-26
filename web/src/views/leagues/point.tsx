@@ -40,7 +40,7 @@ function spotOf(n: Now<unknown>, chart: Element | null, { sides, by, gap }: Wher
   const b = boxAt(n.el);
   if (n.at) return { by: { x: b.x + n.at.x - 8, y: b.y + n.at.y - 8, w: 16, h: 16 } };
   // a mark as tall as its chart is read from beside it
-  return b.h > 150 ? { by: b, sides: ['right', 'left'], gap: 6 } : { by: by && chart ? by(b, boxOf(chart.getBoundingClientRect())) : b, sides, gap };
+  return b.h > 150 && !by ? { by: b, sides: ['right', 'left'], gap: 6 } : { by: by && chart ? by(b, boxOf(chart.getBoundingClientRect())) : b, sides, gap };
 }
 
 export function usePoint<T>(where: Where = {}) {

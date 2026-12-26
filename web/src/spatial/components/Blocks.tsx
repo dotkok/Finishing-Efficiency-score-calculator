@@ -23,7 +23,7 @@ export interface Word {
 /** Slower than the card that carries it, so the blocks can be seen changing. */
 const PACE = 22;
 
-export function Blocks({ stage, base, level, blocks, words }: { stage: Stage; base: number; level: number; blocks: readonly Block[]; words: readonly Word[] }) {
+export function Blocks({ stage, base, level, blocks, words, lit = -1, children }: { stage: Stage; base: number; level: number; blocks: readonly Block[]; words: readonly Word[]; /** The block pointed at. */ lit?: number; /** What answers to a pointer, over the picture. */ children?: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const said = useRef<HTMLDivElement>(null);
   const inks = useRef<Inks | null>(null);
@@ -37,7 +37,7 @@ export function Blocks({ stage, base, level, blocks, words }: { stage: Stage; ba
     const t = began.current < 0 ? OPENS : (performance.now() - began.current) / 1000;
     const dpr = canvas.current!.width / stage.w;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    paintBlocks(g, stage, row.current, n, inks.current, t);
+    paintBlocks(g, stage, row.current, n, inks.current, t, lit);
     const late = wordsAt(t);
     [...said.current!.children].forEach((el, i) => {
       const [x, y, on] = row.current.slice(rowLength(n) + i * 3);
@@ -68,9 +68,10 @@ export function Blocks({ stage, base, level, blocks, words }: { stage: Stage; ba
   const paint = useRef(draw);
   paint.current = draw;
   useLayoutEffect(() => {
-    // the page may change its colours while a card is up, and says so on <html>
+    // the page may change its colours while a card is up: on <html>, or in a style of its own (the portfolio's demo look)
     const seen = new MutationObserver(() => { dip(); paint.current(); });
     seen.observe(document.documentElement, { attributes: true });
+    seen.observe(document.head, { childList: true, characterData: true, subtree: true });
     return () => seen.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useFollow([...rowOf(base, level, blocks), ...words.flatMap((w) => [w.x, w.y, w.on ? 1 : 0])], (v) => {
@@ -78,6 +79,7 @@ export function Blocks({ stage, base, level, blocks, words }: { stage: Stage; ba
     // while it opens, that draws
     if (began.current < 0) draw();
   }, PACE);
+  useLayoutEffect(() => paint.current(), [lit]);
   useLayoutEffect(() => {
     if (!moves()) return paint.current();
     began.current = performance.now();
@@ -94,6 +96,7 @@ export function Blocks({ stage, base, level, blocks, words }: { stage: Stage; ba
     <div className="sp-blocks" style={{ width: stage.w, height: stage.h }}>
       <canvas ref={canvas} style={{ width: stage.w, height: stage.h }} aria-hidden="true" />
       <div ref={said}>{words.map((w, i) => <span key={i} className={w.className}>{w.children}</span>)}</div>
+      {children}
     </div>
   );
 }

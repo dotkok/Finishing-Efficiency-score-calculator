@@ -9,11 +9,12 @@ import { cards } from '../../ui/cards.ts';
 import { fmt } from '../../ui/primitives.tsx';
 import { UNSTEADY } from './club.ts';
 import { signed2 } from './Even.tsx';
+import type { Ends } from './ends.ts';
 import type { Club, Strength } from './figures.ts';
 import { avg, spreadOf } from './figures.ts';
 import type { OfPlayer } from './made.ts';
-import { placesFor } from './made.ts';
-import type { Score } from './MadeOf.tsx';
+import { monthsOf, placesFor, playedOf, playersOf } from './made.ts';
+import type { Opened } from './MadeOf.tsx';
 import { MadeOf } from './MadeOf.tsx';
 import { usePoint, walk } from './point.tsx';
 
@@ -46,18 +47,19 @@ export function columns(clubs: readonly Club[], strong: ReadonlyMap<string, Stre
 interface Asked { k: Club; c: string }
 type On = ReturnType<typeof usePoint<Asked>>['on'];
 /** One club's row. Drawn again only when it is its own score that is pointed at, or no longer. */
-const Row = memo(function Row({ k, cols, sort, tint, on, stop, open, pop, openClub }: {
+const Row = memo(function Row({ k, cols, sort, tint, opens, on, stop, open, pop, openClub }: {
   k: Club; cols: readonly Col[]; sort: Col; tint: (c: Col, k: Club) => CSSProperties | undefined;
-  /** What a score listens for, where they open (MadeOf.tsx). */
+  /** The columns that open (MadeOf.tsx), and what a number of theirs listens for. */
+  opens: ReadonlyMap<string, Opened>;
   on: On | null;
   /** The Tab key stops here, at the first of them. */
   stop: boolean;
   /** The column of this row whose card is up, and that card. */
   open: string | null; pop?: string; openClub: (c: string) => void;
 }) {
-  const first = cols.find((c) => c.of);
+  const first = cols.find((c) => opens.has(c.id));
   const point = (c: Col) => {
-    if (!on || !c.of || !Number.isFinite(c.get(k))) return undefined;
+    if (!on || !opens.has(c.id) || !Number.isFinite(c.get(k))) return undefined;
     // a press is the row's, and opens the club
     const { onClick: _, ...hover } = on(`${k.name}|${c.id}`, { k, c: c.id });
     return { ...hover, 'data-mark': `${k.name}|${c.id}`, 'data-open': c.id === open ? '' : undefined, tabIndex: stop && c === first ? 0 : -1, 'aria-describedby': c.id === open ? pop : undefined };
@@ -70,8 +72,10 @@ const Row = memo(function Row({ k, cols, sort, tint, on, stop, open, pop, openCl
   );
 });
 
-export function Clubs({ clubs, strong, by, nBest, roles, openClub }: { clubs: Club[]; strong: ReadonlyMap<string, Strength> | null; by: LensId | null; nBest: number; /** The positions, where the clubs have the eight scores. */ roles: readonly Role[] | null; openClub: (c: string) => void }) {
-  const cols = useMemo(() => columns(clubs, strong, by !== null, nBest), [clubs, strong, by, nBest]);
+/** Who counts as one of the best: them, and how to say it; and what each club of this league would have if they were spread evenly. */
+export interface Best { ids: ReadonlySet<string>; which: string; share: number }
+export function Clubs({ clubs, strong, ends, by, best, roles, openClub }: { clubs: Club[]; strong: ReadonlyMap<string, Strength> | null; /** The league's matches from both sides, where there are any. */ ends: readonly Ends[] | null; by: LensId | null; best: Best; /** The positions, where the clubs have the eight scores. */ roles: readonly Role[] | null; openClub: (c: string) => void }) {
+  const cols = useMemo(() => columns(clubs, strong, by !== null, best.ids.size), [clubs, strong, by, best]);
   const [picked, setPicked] = useState<string | null>(null);
   const sort = cols.find((c) => c.id === picked) ?? cols.find((c) => c.id === by && !c.loose) ?? cols.find((c) => c.id === 'all')!;
   // a club with too few players here goes under the ones that can be placed
@@ -83,12 +87,18 @@ export function Clubs({ clubs, strong, by, nBest, roles, openClub }: { clubs: Cl
     const z = Math.max(0, Math.min(2, (c.get(k) - s.m) / s.sd));
     return z > 0.25 ? { background: `color-mix(in srgb, var(--gold) ${Math.round(z * 19)}%, transparent)` } : undefined;
   }, [scale]);
-  // a score opens into the players it is made of (MadeOf.tsx)
-  const opens = roles !== null && cards('club-scores');
-  const scores = useMemo(() => new Map(cols.flatMap((c): [string, Score][] => (c.of ? [[c.id, { title: c.title, ofClub: c.get, ofPlayer: c.of, usual: scale.get(c.id)!.m, loose: c.loose }]] : []))), [cols, scale]);
-  const places = useMemo(() => placesFor(clubs, roles?.length ?? 0), [clubs, roles]);
+  // a number opens into what it is made of (MadeOf.tsx)
+  const wanted = roles !== null && cards('club-scores');
+  const opens = useMemo(() => new Map(!wanted ? [] : cols.flatMap((c): [string, Opened][] => {
+    const n = { of: c.get, f: c.f, loose: c.loose };
+    if (c.of) return [[c.id, { ...n, into: 'players', title: c.title, ofPlayer: c.of, usual: scale.get(c.id)!.m, places: placesFor(clubs.map((k) => playersOf(k, c.of!)), roles.length) }]];
+    if (c.id === 'best') return [[c.id, { ...n, into: 'best', title: c.title, ...best }]];
+    if (c.id !== 'xgd' || !ends) return [];
+    const months = monthsOf(ends);
+    return [[c.id, { ...n, into: 'matches', title: 'xG difference a match', ends: new Map(ends.map((e) => [e.name, e])), months, places: placesFor(ends.map((e) => playedOf(e, months)), months.length) }]];
+  })), [wanted, cols, scale, clubs, roles, ends, best]);
   const { box, on, tip, hide, item, pop } = usePoint<Asked>({ sides: ['right', 'left', 'above', 'below'], gap: 14 });
-  useEffect(() => (opens && box.current ? slides(box.current) : undefined), [opens, box]);
+  useEffect(() => (wanted && box.current ? slides(box.current) : undefined), [wanted, box]);
   // the first of these does all the later ones do, and the rows need not be drawn again for a new one
   const [point, go] = [useRef(on).current, useRef(openClub)];
   go.current = openClub;
@@ -98,7 +108,7 @@ export function Clubs({ clubs, strong, by, nBest, roles, openClub }: { clubs: Cl
     <div className="lx-clubs">
       <p className="hint lx-slide">Slide the table sideways for the other scores.</p>
       <div className="lx-scroll" tabIndex={0} role="region" aria-label="Clubs" ref={box}>
-        <table role={opens ? 'grid' : undefined} onKeyDown={opens ? (e) => { if (e.key === 'Escape') hide(); else walk(e, scores.size); } : undefined}>
+        <table role={wanted ? 'grid' : undefined} onKeyDown={wanted ? (e) => { if (e.key === 'Escape') hide(); else walk(e, opens.size); } : undefined}>
           <thead><tr>
             <th scope="col" className="club">Club</th>
             {cols.map((c) => (
@@ -107,12 +117,12 @@ export function Clubs({ clubs, strong, by, nBest, roles, openClub }: { clubs: Cl
             ))}
           </tr></thead>
           <tbody>
-            {rows.map((k, i) => <Row key={k.name} k={k} cols={cols} sort={sort} tint={tint} on={opens ? point : null} stop={i === 0} open={item?.k === k ? item.c : null} pop={pop} openClub={toClub} />)}
+            {rows.map((k, i) => <Row key={k.name} k={k} cols={cols} sort={sort} tint={tint} opens={opens} on={wanted ? point : null} stop={i === 0} open={item?.k === k ? item.c : null} pop={pop} openClub={toClub} />)}
           </tbody>
         </table>
       </div>
       {cols.some((c) => c.loose) && <p className="hint">* A club’s duels change so much from match to match that an order made of them would be mostly chance.</p>}
-      {opens && tip(({ k, c }) => <MadeOf club={k} score={scores.get(c)!} clubs={clubs} roles={roles} places={places} />, true)}
+      {wanted && tip(({ k, c }) => (opens.has(c) ? <MadeOf club={k} it={opens.get(c)!} clubs={clubs} roles={roles} /> : null), true)}
     </div>
   );
 }

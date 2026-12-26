@@ -465,6 +465,13 @@ button.pip:hover, button.pip:focus-visible { transform: translateY(-2px); }
 .lx-made p.lx-made-n { display: flex; align-items: baseline; gap: 10px; }
 .lx-made p.lx-made-n b { display: block; font: 500 2rem/1.05 var(--font-mono); letter-spacing: -0.03em; color: var(--gold); }
 .lx-made p.lx-made-key { margin-top: 2px; font-size: 0.6875rem; }
+.lx-made-list { list-style: none; margin: 8px 16px 6px; padding: 0; font-size: 0.8125rem; }
+.lx-made-list li { display: grid; grid-template-columns: 24px auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 0; border-top: 1px solid var(--line); }
+.lx-made-list .bust { width: 24px; height: 24px; background: var(--paper-2); }
+.lx-made-list .bust-i { font-size: 0.5625rem; }
+.lx-made-list b { font-weight: 600; }
+.lx-made-list span:not(.bust, .bust-i) { font-size: 0.6875rem; color: var(--ink-soft); text-align: right; }
+.lx-made-list i { min-width: 2ch; font: 500 0.8125rem/1 var(--font-mono); text-align: right; color: var(--gold); }
 .lx-made .sp-blocks { margin: 2px 0 5px; line-height: 1.1; }
 .lx-role { --sp-y: calc(-100% - 2px); font-size: 0.6875rem; color: var(--ink-soft); }
 .lx-mine { --sp-x: 0px; font: 600 0.8125rem/1 var(--font-mono); color: var(--gold); }
@@ -475,3 +482,21 @@ button.pip:hover, button.pip:focus-visible { transform: translateY(-2px); }
 .lx-who .bust-i { font-size: 0.625rem; }
 .lx-who b { font-weight: 600; }
 .lx-who span:not(.bust, .bust-i) { font-family: var(--font-mono); color: var(--gold); }
+.lx-mine small { display: block; margin-top: 2px; font: 400 0.625rem/1 var(--font-body); white-space: nowrap; }
+
+/* something that opens under the figures at the top of a club's page (Roll.tsx, Behind.tsx) */
+.lx-roll { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--sp-roll, 0.34s) cubic-bezier(0.22, 1, 0.36, 1); }
+.lx-roll[hidden] { display: none; }
+.lx-roll[data-open] { grid-template-rows: 1fr; }
+.lx-roll > div { min-height: 0; overflow: hidden; }
+.lx-behind-pic { position: relative; margin-inline: auto; line-height: 1.1; }
+.lx-behind-pic + p { margin-top: 10px; }
+.lx-roll > div > div > p:last-of-type { padding-bottom: 22px; }
+.lx-behind-key { margin-top: 2px; font-size: var(--text-floor); color: var(--ink-soft); }
+.lx-behind-pic .lx-who, .lx-behind-pic .lx-role { font-size: 0.75rem; }
+.lx-behind-pic .lx-usual { font-size: 0.6875rem; }
+.lx-behind-pic .sp-blocks button { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; touch-action: pan-y; }
+.lx-roll .lx-role { --sp-y: calc(-100% - 4px); }
+[data-quality] .lx-roll { transition: none; }
+/* a finger needs 44 px; the words stay where they are */
+@media (max-width: 767px), (pointer: coarse) { .lx-strip .dsub .link { padding-block: 10px; margin-block: -10px; } }

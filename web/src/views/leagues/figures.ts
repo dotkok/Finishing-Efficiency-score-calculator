@@ -66,6 +66,8 @@ export function clubCounts(rows: Iterable<{ league: string; squad: string }>): M
 }
 /** The best `n` of the list, or of each position on a list of every position (Ranked.rank is already the place among their own). */
 export const theBest = (board: readonly Ranked[], n: number) => board.filter((r) => r.rank > 0 && r.rank <= n);
+/** The highest placed of these, by how far down their own list they are. */
+export const closestTo = (rows: readonly Ranked[]): Ranked | null => rows.filter((r) => r.rank > 0).reduce<Ranked | null>((m, r) => (!m || r.rank < m.rank || (r.rank === m.rank && r.fes > m.fes) ? r : m), null);
 /** What each league would hold of `total` if every club had the same number. */
 export function evenShare(total: number, clubs: ReadonlyMap<string, number>): Map<string, number> {
   const all = [...clubs.values()].reduce((a, b) => a + b, 0);

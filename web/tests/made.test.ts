@@ -5,13 +5,16 @@ import type { Ranked } from '../src/model.ts';
 import type { OutRow } from '../src/out.ts';
 import type { Club } from '../src/views/leagues/figures.ts';
 import { byMinutes, clubsOf } from '../src/views/leagues/figures.ts';
-import type { Made } from '../src/views/leagues/made.ts';
-import { goesBy, madeOf, NAMES, placesFor, stageOf } from '../src/views/leagues/made.ts';
+import type { Laid, Player } from '../src/views/leagues/made.ts';
+import { cardOf, gamesCard, goesBy, layOut, monthName, monthsOf, pageOf, placesFor, playedOf, playersOf } from '../src/views/leagues/made.ts';
+import { endsOf, strengthsOf } from '../src/views/leagues/ends.ts';
+import type { Meeting } from '../src/out.ts';
 import type { Inks } from '../src/spatial/core/blocks.ts';
-import { HEAD, OPENS, paintBlocks, rowLength, rowOf, seen } from '../src/spatial/core/blocks.ts';
+import { HEAD, OPENS, paintBlocks, outline, rowLength, rowOf, seen } from '../src/spatial/core/blocks.ts';
 
 const ROLES = ['centre-backs', 'full-backs', 'midfielders', 'forwards'];
-const s = stageOf(408, 200);
+const size = cardOf(408, 200);
+const s = size.stage;
 const one = (name: string, squad: string, role: number, min: number, all: number, s0: number | null = 5): Ranked => {
   const o = { key: `${name}|${squad}`, pid: 0, name, squad, league: 'X', role, tag: '', also: [], guess: false, s: [s0, 5, 5, 5, 5, 5, 5], p: [], c: { min } } as unknown as OutRow;
   return { key: o.key, name, squad, league: 'X', rank: 1, fes: all, all, pct: 0, comps: { WGP: NaN, SSQ: NaN, CE: NaN, BCC: NaN }, o };
@@ -24,27 +27,28 @@ const rows = [
 ];
 const clubs = clubsOf(rows, new Set(), 2);
 const club = (n: string): Club => clubs.find((c) => c.name === n)!;
-const places = placesFor(clubs, 4);
-const made = (n: string, get: (r: Ranked) => number | null | undefined = all, usual = 4.8): Made => madeOf(club(n), get, usual, s, places, ROLES)!;
+const places = placesFor(clubs.map((c) => playersOf(c, all)), 4);
+const made = (n: string, get: (r: Ranked) => number | null | undefined = all, usual = 4.8, z = size): Laid<Player> => layOut(playersOf(club(n), get), usual, z, places, ROLES)!;
 
 test('the blocks average to the score the table shows', () => {
   assert.ok(Math.abs(made('A').score - club('A').all) < 1e-9);
   assert.ok(Math.abs(made('B').score - club('B').all) < 1e-9);
   // whoever has no figure for it is left out of it, as they are of the table's
   const first = made('A', (r) => r.o!.s[0]);
-  assert.equal(first.players.length, 6);
+  assert.equal(first.pieces.length, 6);
   assert.ok(Math.abs(first.score - byMinutes(club('A').rows.map((r) => r.o!), (o) => o.s[0])) < 1e-9);
 });
 test('what everybody adds comes to what the club is over the usual one', () => {
-  for (const n of ['A', 'B']) { const m = made(n); assert.ok(Math.abs(m.players.reduce((t, p) => t + p.pull, 0) - (m.score - m.usual)) < 1e-9); }
+  for (const n of ['A', 'B']) { const m = made(n); assert.ok(Math.abs(m.pieces.reduce((t, p) => t + p.pull, 0) - (m.score - m.usual)) < 1e-9); }
 });
 test('a block is as wide as its minutes, and as high as its score', () => {
-  const { players, blocks, base, level, score, usual } = made('A');
+  const { pieces, blocks, base, level, score, usual } = made('A');
   const drawn = blocks.filter((b) => b.at[1] > b.at[0]);
-  assert.equal(drawn.length, players.length);
+  assert.equal(drawn.length, pieces.length);
   const w = (i: number) => drawn[i].at[1] - drawn[i].at[0];
-  players.forEach((p, i) => {
-    assert.ok(Math.abs(w(i) / w(0) - p.min / players[0].min) < 1e-9);
+  pieces.forEach(({ p, i: mine, at }, i) => {
+    assert.equal(blocks[mine].at, at);
+    assert.ok(Math.abs(w(i) / w(0) - p.weight / pieces[0].p.weight) < 1e-9);
     // one scale for all of it, the two sheets with it
     assert.ok(Math.abs((drawn[i].top - base) / (p.v - usual) - (level - base) / (score - usual)) < 1e-6);
   });
@@ -52,15 +56,15 @@ test('a block is as wide as its minutes, and as high as its score', () => {
 });
 test('every club has the same count of everything, so one can turn into another', () => {
   assert.deepEqual(places, [2, 1, 2, 2]);
-  for (const n of ['A', 'B']) { const m = made(n); assert.equal(m.blocks.length, 7); assert.equal(m.names.length, NAMES); assert.equal(m.roles.length, 4); }
+  for (const n of ['A', 'B']) { const m = made(n); assert.equal(m.blocks.length, 7); assert.equal(m.names.length, size.names); assert.equal(m.groups.length, 4); }
 });
 test('the names are of who lifts it most, over its own score', () => {
   const m = made('A');
   const on = m.names.filter((n) => n.on);
   assert.ok(on.length > 0 && on.every((n) => n.who!.v > m.score));
-  assert.equal(m.best!.who.r.name, 'Dee Mid');
-  const rest = m.players.filter((p) => p !== m.best!.who);
-  assert.ok(Math.abs(m.best!.without - rest.reduce((t, p) => t + p.v * p.min, 0) / rest.reduce((t, p) => t + p.min, 0)) < 1e-9);
+  assert.equal(m.best!.p.r.name, 'Dee Mid');
+  const rest = m.pieces.map((x) => x.p).filter((p) => p !== m.best!.p);
+  assert.ok(Math.abs(m.best!.without - rest.reduce((t, p) => t + p.v * p.weight, 0) / rest.reduce((t, p) => t + p.weight, 0)) < 1e-9);
 });
 test('where nobody is over the usual club, nobody is named or thanked', () => {
   const m = made('B');
@@ -71,11 +75,51 @@ test('the two heights are never said over each other', () => {
   for (const usual of [4.8, 5.9, 6, 6.1, 6.2]) { const m = made('A', all, usual); assert.ok(Math.abs(m.mine.y - m.others.y) >= 24.9, String(usual)); }
 });
 test('nothing to draw is said to be nothing', () => {
-  assert.equal(madeOf(club('A'), () => null, 5, s, places, ROLES), null);
-  assert.equal(madeOf(club('A'), all, NaN, s, places, ROLES), null);
+  assert.equal(layOut(playersOf(club('A'), () => null), 5, size, places, ROLES), null);
+  assert.equal(layOut(playersOf(club('A'), all), NaN, size, places, ROLES), null);
 });
 test('a name is the last one, with what belongs to it', () => {
   assert.deepEqual(['Virgil van Dijk', 'Rodri', 'Micky van de Ven', 'Elliot Anderson'].map(goesBy), ['van Dijk', 'Rodri', 'van de Ven', 'Anderson']);
+});
+
+
+const day = (m: number, d: number) => Date.UTC(2026, m, d);
+const meet = (home: string, away: string, date: number, h: number, a: number): Meeting => ({ day: String(date), date, home, away, h: { xg: h, n: 10, g: 1 }, a: { xg: a, n: 8, g: 0 } });
+const league = endsOf([meet('A', 'B', day(7, 20), 2, 0.5), meet('C', 'A', day(8, 3), 1.5, 1), meet('A', 'C', day(8, 9), 1, 0.9), meet('B', 'A', day(9, 1), NaN, 1), meet('B', 'C', day(9, 9), 1, 1)], () => 'X');
+test('the matches average to the difference the table shows, and a lost one is left out', () => {
+  const months = monthsOf(league);
+  assert.deepEqual(months.map((m) => monthName(m).slice(0, 3)), ['Aug', 'Sep', 'Oct']);
+  for (const e of league) {
+    const m = layOut(playedOf(e, months), 0, gamesCard(408, 200), placesFor(league.map((x) => playedOf(x, months)), months.length), months.map(monthName))!;
+    assert.ok(Math.abs(m.score - strengthsOf(league).find((x) => x.name === e.name)!.v) < 1e-9, e.name);
+  }
+  const a = playedOf(league.find((e) => e.name === 'A')!, months);
+  assert.deepEqual(a.map((p) => [p.says, p.group, Number(p.v.toFixed(2))]), [['B', 0, 1.5], ['C', 1, -0.5], ['C', 1, 0.1]]);
+});
+test('on a club page there is room for more of the names, and the same sums', () => {
+  const big = made('A', all, 4.8, pageOf(1100));
+  assert.ok(Math.abs(big.score - club('A').all) < 1e-9);
+  assert.ok(big.names.filter((n) => n.on).length >= made('A').names.filter((n) => n.on).length);
+});
+test('a block is as wide and as tall to a pointer as it is drawn, side and top as well', () => {
+  const m = made('A');
+  for (const { i, at, top } of m.pieces) {
+    const p = outline(s, m.base, m.blocks[i]);
+    const [xs, ys] = [p.map((q) => q[0]), p.map((q) => q[1])];
+    assert.ok(Math.abs(Math.min(...xs) - at[0]) < 1e-6);
+    // the back right corner, which leans over whatever stands to the right
+    assert.ok(Math.abs(Math.max(...xs) - seen(s, at[1], 0, -s.deep)[0]) < 1e-6);
+    assert.ok(Math.max(...ys) >= s.h - Math.min(m.base, top) - 1e-6);
+  }
+});
+test('without a player the level goes to where the rest would put it, and no two words meet there', () => {
+  const m = made('A');
+  assert.deepEqual(m.levelAt(m.score), { level: m.level, mine: m.mine, others: m.others });
+  for (const p of m.pieces) {
+    const at = m.levelAt(p.without);
+    assert.equal(at.level > m.level, p.p.v < m.score);
+    assert.ok(Math.abs(at.mine.y - at.others.y) >= 25 - 1e-6);
+  }
 });
 
 test('the front of the picture is never foreshortened', () => {

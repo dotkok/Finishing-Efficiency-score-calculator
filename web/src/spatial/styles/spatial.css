@@ -2,7 +2,7 @@
  * tokens, with the portfolio's paper mode as the fallback. */
 @property --sp-open { syntax: '<number>'; inherits: true; initial-value: 1; }
 
-.sp-stage, .sp-pop {
+.sp-stage, .sp-pop, .sp-blocks {
   --sp-ink: var(--ink, #151515); --sp-paper: var(--paper, #f7f2e8); --sp-back: var(--paper-2, #efe8d8);
   --sp-line: var(--line, rgba(21, 21, 21, 0.18)); --sp-accent: var(--gold, #7d6330);
   /* on a black page a dark shadow says nothing: the edge catches the light instead */
@@ -88,5 +88,5 @@
 .sp-blocks { position: relative; contain: layout style; }
 .sp-blocks canvas { display: block; }
 /* the words move over the picture on every frame: on a layer of their own, the card and its shadow are not painted again with them */
-.sp-blocks > div { position: absolute; inset: 0; will-change: transform; }
+.sp-blocks > div { position: absolute; inset: 0; will-change: transform; pointer-events: none; }
 .sp-blocks > div > * { position: absolute; left: 0; top: 0; white-space: nowrap; }

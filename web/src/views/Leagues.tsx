@@ -140,6 +140,12 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     const lgOf = new Map(out.rows.filter((o) => !movedClub(o.squad)).map((o) => [o.squad, o.league]));
     return endsOf(met, (c) => lgOf.get(c));
   }, [out, met]);
+  // kept: a new one is a new table
+  const mineEnds = useMemo(() => ends?.filter((e) => e.league === lg) ?? null, [ends, lg]);
+  const counted = useMemo(() => ({
+    ids: new Set(best.map((r) => r.key)), share: lg ? (even.get(lg) ?? NaN) / (counts.get(lg) ?? NaN) : NaN,
+    which: out ? `The ${nBest} highest ${everyone ? 'in each position' : out.roles[role].many} in the ${count} leagues by ${by === 'all' ? 'overall' : lensOf(by).name.toLowerCase()} score.` : '',
+  }), [best, even, counts, lg, out, nBest, everyone, role, count, by]);
   const strong = useMemo(() => (ends ? strengthsOf(ends) : out ? strengths(out.rows) : null), [out, ends]);
   const style = useMemo(() => (scored && clubs.filter((c) => !c.thin).length >= leagues.length * 5 ? styleOf(clubs, rows === 'scores' ? SCORES : NUMBERS[by], leagues) : []), [scored, clubs, rows, by, leagues]);
   const [zones, setZones] = useState<{ season: SeasonId; doc: ZoneDoc | null } | null>(null);
@@ -295,7 +301,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
             guide={scored ? 'A club’s players averaged by their minutes. The more colour, the further above the league’s usual club. Press a club to open its own page, a heading to sort.'
               : `Only the players on this list (${population.toLowerCase()}), so a club’s other scorers are not counted. Press a club to open its own page, a heading to sort.`}
             note={`${mine.some((c) => c.thin) ? `Clubs in grey have fewer than ${enoughFor(everyone)} players here, too few to place. ` : ''}A player who changed clubs inside the ${unit} counts for it, and for neither club.`}>
-            {() => <Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} by={scored ? by : null} nBest={best.length} roles={scored && out ? out.roles : null} openClub={(c) => openClub(lg, c)} />}
+            {() => <Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} ends={mineEnds} by={scored ? by : null} best={counted} roles={scored && out ? out.roles : null} openClub={(c) => openClub(lg, c)} />}
           </ChartPlate>
           {scored && out && (
             <ChartPlate id="lx-form" wide title={<>Through the <em>season</em></>} minH={400}

@@ -48,7 +48,7 @@ export const rowOf = (base: number, level: number, blocks: readonly Block[]): nu
   [base, level, ...blocks.flatMap((b) => [...b.slab, ...b.at, b.top, b.lines])];
 
 /** The colours, ready for a canvas. */
-export interface Inks { dim: string; dimSide: string; dimTop: string; lit: string; litSide: string; litTop: string; low: string; lowSide: string; lowTop: string; line: string; accent: string; mute: string }
+export interface Inks { dim: string; dimSide: string; dimTop: string; lit: string; litSide: string; litTop: string; low: string; lowSide: string; lowTop: string; /** The one pointed at, over the base and under it. */ on: string; onSide: string; onTop: string; off: string; offSide: string; offTop: string; line: string; accent: string; mute: string }
 export function inksOf(paper: string, ink: string, accent: string): Inks {
   // `a` of the ink laid on the paper, then `b` of the accent over that
   const on = (a: number, b: number) => `color-mix(in srgb, ${accent} ${b * 100}%, color-mix(in srgb, ${ink} ${a * 100}%, ${paper}))`;
@@ -56,6 +56,7 @@ export function inksOf(paper: string, ink: string, accent: string): Inks {
     dim: on(0.02, 0.07), dimSide: on(0.05, 0.2), dimTop: on(0, 0.06),
     lit: on(0.02, 0.34), litSide: on(0.05, 0.56), litTop: on(0, 0.16),
     low: on(0.06, 0), lowSide: on(0.18, 0), lowTop: on(0.04, 0),
+    on: on(0.02, 0.66), onSide: on(0.08, 0.84), onTop: on(0, 0.42), off: on(0.34, 0), offSide: on(0.5, 0), offTop: on(0.22, 0),
     line: ink, accent, mute: `color-mix(in srgb, ${ink} 62%, ${paper})`,
   };
 }
@@ -70,8 +71,15 @@ export const wordsAt = (t: number) => { const x = part(0.42, 0.62, t); return x 
 
 type Pen = Pick<CanvasRenderingContext2D, 'beginPath' | 'moveTo' | 'lineTo' | 'closePath' | 'fill' | 'stroke' | 'clearRect' | 'fillStyle' | 'strokeStyle' | 'lineWidth' | 'globalAlpha' | 'lineJoin' | 'lineCap'>;
 
-/** `v` begins with a row (rowOf) of `n` blocks. `t` is seconds since it began to open. */
-export function paintBlocks(g: Pen, s: Stage, v: readonly number[], n: number, c: Inks, t: number) {
+/** The edge of a block as it is seen once open, all the way round: face, side and top. What stands to its right is in front of it. */
+export function outline(s: Stage, base: number, { at: [x0, x1], top }: Block): [x: number, y: number][] {
+  const back = -s.deep;
+  const [lo, hi] = [Math.min(base, top), Math.max(base, top)];
+  return [seen(s, x0, lo), seen(s, x1, lo), seen(s, x1, lo, back), seen(s, x1, hi, back), seen(s, x0, hi, back), seen(s, x0, hi)];
+}
+
+/** `v` begins with a row (rowOf) of `n` blocks. `t` is seconds since it began to open. `lit` is the block pointed at. */
+export function paintBlocks(g: Pen, s: Stage, v: readonly number[], n: number, c: Inks, t: number, lit = -1) {
   const come = out(part(0, 0.7, t));
   const rest = eyeOf(s);
   const [ex, ey] = [rest[0] + 260 * (1 - come), rest[1] + 420 * (1 - come)];
@@ -92,7 +100,7 @@ export function paintBlocks(g: Pen, s: Stage, v: readonly number[], n: number, c
   g.clearRect(0, 0, s.w, s.h);
   g.lineJoin = 'round';
 
-  const all: { x0: number; x1: number; up: boolean; lo: number; hi: number; lines: number }[] = [];
+  const all: { x0: number; x1: number; up: boolean; lo: number; hi: number; lines: number; it: boolean }[] = [];
   for (let i = 0; i < n; i++) {
     const k = HEAD + i * EACH;
     // from the left, one just after another
@@ -101,24 +109,25 @@ export function paintBlocks(g: Pen, s: Stage, v: readonly number[], n: number, c
     const [x0, x1, y] = [mix(v[k], v[k + 2], go), mix(v[k + 1], v[k + 3], go), mix(level, v[k + 4], go)];
     if (x1 - x0 < 0.6) continue;
     const lo = Math.min(base, y);
-    all.push({ x0, x1, up: y >= base, lo, hi: Math.max(base, y, lo + 0.6), lines: v[k + 5] });
+    all.push({ x0, x1, up: y >= base, lo, hi: Math.max(base, y, lo + 0.6), lines: v[k + 5], it: i === lit });
   }
 
   /** The part of every block between two heights. */
   const layer = (under: number, over: number) => {
-    for (const { x0, x1, up, lo, hi, lines } of all) {
+    for (const { x0, x1, up, lo, hi, lines, it } of all) {
       const [a, b] = [Math.max(lo, under), Math.min(hi, over)];
       if (b - a < 0.05) continue;
       // over the average is the darker part
-      const lit = up && a >= Math.max(level, base) - 0.01;
+      const more = up && a >= Math.max(level, base) - 0.01;
+      const [front, side, lid] = it ? (up ? [c.on, c.onSide, c.onTop] : [c.off, c.offSide, c.offTop]) : more ? [c.lit, c.litSide, c.litTop] : up ? [c.dim, c.dimSide, c.dimTop] : [c.low, c.lowSide, c.lowTop];
       const top = b >= hi - 0.01;
       const [fa, fb, ba, bb, b0, b1] = [y0(a), y0(b), back.y(a), back.y(b), back.x(x0), back.x(x1)];
-      four(lit ? c.lit : up ? c.dim : c.low, x0, fa, x1, fa, x1, fb, x0, fb);
-      four(lit ? c.litSide : up ? c.dimSide : c.lowSide, x1, fa, b1, ba, b1, bb, x1, fb);
-      if (top) four(lit ? c.litTop : up ? c.dimTop : c.lowTop, x0, fb, x1, fb, b1, bb, b0, bb);
+      four(front, x0, fa, x1, fa, x1, fb, x0, fb);
+      four(side, x1, fa, b1, ba, b1, bb, x1, fb);
+      if (top) four(lid, x0, fb, x1, fb, b1, bb, b0, bb);
       if (lines > 1.25) {
         g.lineCap = 'butt';
-        ink(up ? c.accent : c.line, 1, lit ? 0.6 : 0.28);
+        ink(up ? c.accent : c.line, 1, more ? 0.6 : 0.28);
         for (let i = 1; i < lines - 0.25; i++) {
           const x = mix(x0, x1, i / lines);
           g.moveTo(x, fa); g.lineTo(x, fb);
@@ -127,7 +136,7 @@ export function paintBlocks(g: Pen, s: Stage, v: readonly number[], n: number, c
         done();
       }
       g.lineCap = 'round';
-      ink(up ? c.accent : c.line, up ? 1.6 : 1.3, up ? 1 : 0.85);
+      ink(up ? c.accent : c.line, (up ? 1.6 : 1.3) + (it ? 0.9 : 0), up || it ? 1 : 0.85);
       g.moveTo(x0, fa); g.lineTo(x0, fb);
       g.moveTo(x1, fa); g.lineTo(x1, fb);
       g.moveTo(b1, ba); g.lineTo(b1, bb);

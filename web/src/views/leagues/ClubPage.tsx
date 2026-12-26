@@ -32,6 +32,7 @@ import { signed2 } from './Even.tsx';
 import type { Club, Strength, StyleMeasure } from './figures.ts';
 import { at, byMinutes, clubsOf, enoughFor, evenShare, formOf, movedClub, placeIn, theBest } from './figures.ts';
 import { Corners, EndsTable, Mirror } from './BothEnds.tsx';
+import { Behind } from './Behind.tsx';
 import { ClubPick } from './ClubPick.tsx';
 import { DayCard } from './DayCard.tsx';
 import type { Ends } from './ends.ts';
@@ -39,6 +40,7 @@ import { placeBy } from './ends.ts';
 import type { LeanRow } from './Leans.tsx';
 import { Leans } from './Leans.tsx';
 import { Matches } from './Matches.tsx';
+import { Roll } from './Roll.tsx';
 import type { Standing } from './table.ts';
 import { tableOf } from './table.ts';
 import { Pips, standingOf } from './Table.tsx';
@@ -59,7 +61,7 @@ const listed = (v: string[]) => (v.length > 1 ? `${v.slice(0, -1).join(', ')} an
 export interface Ways { onOpen: (key: string) => void; openClub: (lg: string, club: string) => void; onClub: (c: string) => void; back: () => void; /** Its league's table. */ table: () => void }
 
 /** The name, what it is among its league's, and the ways on from it. */
-function Head({ name, league, names, table = null, say: line, strip, go }: { name: string; league: string; names: string[]; table?: readonly Standing[] | null; say: ReactNode; strip: { l: string; v: ReactNode; sub: ReactNode }[]; go: Ways }) {
+function Head({ name, league, names, table = null, say: line, strip, under, go }: { name: string; league: string; names: string[]; table?: readonly Standing[] | null; say: ReactNode; strip: { l: string; v: ReactNode; sub: ReactNode }[]; /** What one of the figures opens, under them all. */ under?: ReactNode; go: Ways }) {
   return (
     <>
       <section className="lx-head" aria-labelledby="lx-title">
@@ -75,6 +77,7 @@ function Head({ name, league, names, table = null, say: line, strip, go }: { nam
         </div>
       </section>
       <dl className="strip lx-strip">{strip.map((s) => <div key={s.l}><dt className="kicker">{s.l}</dt><dd className="num">{s.v}<span className="dsub">{s.sub}</span></dd></div>)}</dl>
+      {under}
     </>
   );
 }
@@ -166,6 +169,8 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
   const [rows, setRows] = useState<'numbers' | 'scores'>('numbers');
   const [look, setLook] = useState<'shots' | 'heat'>('shots');
   const seat = useSeat();
+  /** The overall score, opened into its players. */
+  const [behind, setBehind] = useState(false);
   const [laid, setLaid] = useState<'heat' | 'dots'>('heat');
   const ink = useStrip();
   /** The match the pitch shows; none is the whole season. */
@@ -264,17 +269,23 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
   const gap = goals - xg;
   const table = useMemo(() => (ends ? tableOf(ends.filter((e) => e.league === league)) : null), [ends, league]);
   const stands = standingOf(table, name);
+  const opens = club !== undefined && cards('club-overall');
   return (
     <>
       <Head name={name} league={league} names={names} table={table} go={go}
         say={<>{club ? club.rows.length : 0} ranked players.{known.length > 0 && <> In {theLeague(league)} it has {listed(known.map((k) => `the ${k}`))}.</>} This page counts every position, whatever is chosen above.</>}
         strip={[
           ...(stands ? [{ l: 'In the table', v: <span className="lx-place">{ord(stands.n)}<Pips form={stands.form} /></span>, sub: <>{stands.pts} points from {stands.p} matches <button type="button" className="link" onClick={go.table}>See the table</button></> }] : []),
-          { l: 'Overall', v: n1(club?.all ?? NaN), sub: place ? `${ord(place)} of ${placed} in the league` : 'too few players to place' },
+          { l: 'Overall', v: n1(club?.all ?? NaN), sub: <>{place ? `${ord(place)} of ${placed} in the league` : 'too few players to place'}{opens && <> <button type="button" className="link" aria-expanded={behind} aria-controls="lx-behind" onClick={() => setBehind(!behind)}>{behind ? 'Hide its players' : 'See its players'}</button></>}</> },
           { l: 'Chances for, less against', v: signed2(v), sub: Number.isFinite(v) ? `xG a game, ${ord(strength.filter((s) => s.v > v).length + 1)} of ${strength.length}` : 'not known' },
           { l: `Of the best ${best.length}`, v: String(club?.best ?? 0), sub: `an even share is ${(evenShare(best.length, counts).get(league)! / counts.get(league)!).toFixed(1)}` },
           { l: 'Goals', v: taken ? String(goals) : '…', sub: taken ? `from chances worth ${xg.toFixed(1)}` : 'adding them up' },
-        ]} />
+        ]}
+        under={opens && (
+          <Roll id="lx-behind" open={behind} label={`What ${name}’s overall score is made of`}>
+            {() => <Behind club={club} clubs={mine} roles={out.roles} onOpen={go.onOpen} tip={(r, says) => <PlayerCard r={r} board={overall} many={roleOf(out, r.o!.role).many} by="all" says={says} />} />}
+          </Roll>
+        )} />
       <div className="lx-stack">
         <ChartPlate id="lx-c-season" wide title={<>Match by <em>match</em></>} minH={420}
           guide={`Its ${lens === 'all' ? 'match score' : `${what} score`} each time, beside what it usually gets against that opponent, there. 5 is an ordinary match. Press one to see the team that day on the pitch below.`}

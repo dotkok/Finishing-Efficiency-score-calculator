@@ -1,75 +1,138 @@
 /**
- * The card behind a club's score: the players it is made of, as blocks
- * (made.ts, spatial/core/blocks.ts). One card for the whole table: another
- * score, and the picture that is there bends into the new one.
+ * The card behind a club's number in the table (Clubs.tsx), one for the whole
+ * of it. A score opens into its players and the xG difference into its
+ * matches, both as blocks (made.ts, spatial/core/blocks.ts): another club, and
+ * the picture that is there bends into the new one. How many of the best it
+ * has is not an average, so that one is a list of them.
  */
+import type { ReactNode } from 'react';
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import type { Ranked } from '../../model.ts';
 import type { Role } from '../../out.ts';
 import { Blocks } from '../../spatial/components/Blocks.tsx';
 import type { Word } from '../../spatial/components/Blocks.tsx';
 import { DepthCard } from '../../spatial/components/DepthCard.tsx';
 import { MS, play } from '../../spatial/core/motion.ts';
 import { Bust } from '../../ui/Bust.tsx';
+import { say } from '../../ui/primitives.tsx';
+import type { Ends } from './ends.ts';
 import type { Club } from './figures.ts';
-import { placeIn } from './figures.ts';
-import type { OfPlayer } from './made.ts';
-import { goesBy, madeOf, stageOf } from './made.ts';
+import { closestTo, placeIn } from './figures.ts';
+import type { Laid, OfPlayer, Piece } from './made.ts';
+import { cardOf, gamesCard, goesBy, layOut, monthName, playedOf, playersOf } from './made.ts';
 import { ord } from './words.ts';
 
-export interface Score {
+interface Num {
   /** Its whole name: Overall, Dribbling. */
   title: string;
-  ofClub: (c: Club) => number; ofPlayer: OfPlayer;
-  /** The average of the clubs that can be placed. */
-  usual: number;
+  of: (c: Club) => number; f: (v: number) => string;
   /** Changes too much from match to match to put clubs in order by. */
   loose?: boolean;
 }
+/** What a column's numbers open into. */
+export type Opened =
+  /** `usual` is the average of the clubs that can be placed. */
+  | Num & { into: 'players'; ofPlayer: OfPlayer; usual: number; places: readonly number[] }
+  | Num & { into: 'matches'; ends: ReadonlyMap<string, Ends>; months: readonly number[]; places: readonly number[] }
+  /** `share` is what a club would have if they were spread evenly. */
+  | Num & { into: 'best'; ids: ReadonlySet<string>; which: string; share: number };
+
 const n1 = (v: number) => v.toFixed(1);
+const n2 = (v: number) => v.toFixed(2);
+export const many = (r: Role) => r.many.charAt(0).toUpperCase() + r.many.slice(1);
 
 /** Where the club stands, as far as that can be said. */
-function placeOf(club: Club, { ofClub, loose }: Score, clubs: readonly Club[]): string {
-  if (club.thin) return 'Too few players here to place';
+function placeOf(club: Club, { of, loose, into }: Opened, clubs: readonly Club[]): string {
   if (loose) return 'Changes too much to place';
-  const all = clubs.filter((c) => !c.thin && Number.isFinite(ofClub(c))).length;
-  const n = placeIn(clubs, club, ofClub);
+  // the matches are the whole club's, however few of its players are here
+  const there = into === 'matches' ? clubs.map((c) => ({ ...c, thin: false })) : clubs;
+  const me = there.find((c) => c.name === club.name)!;
+  if (me.thin) return 'Too few players here to place';
+  const all = there.filter((c) => !c.thin && Number.isFinite(of(c))).length;
+  const n = placeIn(there, me, of);
+  if (into === 'best') {
+    // counts, so many are level
+    const level = there.filter((c) => !c.thin && of(c) === of(me)).length;
+    if (!of(me)) return level === 1 ? 'The only club here with none' : `${level} of the ${all} clubs have none`;
+    return `${level > 1 ? 'Joint ' : ''}${n === 1 ? (level > 1 ? 'most' : 'Most') : ord(n)} of the ${all} clubs`;
+  }
   return `${n === 1 ? 'Highest' : n === all ? 'Lowest' : ord(n)} of the ${all} clubs`;
 }
-/** Who comes next under it, if that is where it would be. */
-function levelWith(club: Club, { ofClub, loose }: Score, clubs: readonly Club[], v: number): string {
-  if (club.thin || loose) return '';
-  const next = clubs.filter((c) => !c.thin && ofClub(c) < ofClub(club)).sort((a, b) => ofClub(b) - ofClub(a))[0];
-  return next && n1(ofClub(next)) === n1(v) ? `, level with ${next.name}` : '';
+/** What it would be without the one that lifts it the most, and who it would be level with then. */
+export function Without({ m, club, clubs, of }: { m: Laid<Piece & { r: Ranked }>; club: Club; clubs: readonly Club[]; of: ((c: Club) => number) | null }) {
+  if (!m.best) return <>None of them is over the usual club.</>;
+  const v = m.best.without;
+  const next = of && !club.thin ? clubs.filter((c) => !c.thin && of(c) < of(club)).sort((a, b) => of(b) - of(a))[0] : null;
+  return <>Without <b>{m.best.p.r.name}</b> it would {n1(v) === n1(m.score) ? 'still ' : ''}be {n1(v)}{next && n1(of!(next)) === n1(v) ? `, level with ${next.name}` : ''}.</>;
 }
 
-export function MadeOf({ club, score, clubs, roles, places }: { club: Club; score: Score; clubs: readonly Club[]; roles: readonly Role[]; places: readonly number[] }) {
-  const room = document.documentElement.clientWidth;
-  const stage = useMemo(() => (room < 700 ? stageOf(Math.min(room - 22, 372), 188) : stageOf(408, 200)), [room]);
-  const names = useMemo(() => roles.map((r) => r.many.charAt(0).toUpperCase() + r.many.slice(1)), [roles]);
-  const m = useMemo(() => madeOf(club, score.ofPlayer, score.usual, stage, places, names), [club, score, stage, places, names]);
-  const shown = n1(score.ofClub(club));
+/** The words that go with the blocks. The same number of them for every club. */
+export const wordsOf = <P extends Piece>(m: Laid<P>, groups: readonly string[], f: (v: number) => string, usual: ReactNode, name: (p: P) => ReactNode, mine: ReactNode = f(m.score)): Word[] => [
+  ...m.groups.map((g, i) => ({ ...g, className: 'lx-role', children: groups[i] })),
+  { ...m.mine, className: 'lx-mine', children: mine },
+  { ...m.others, className: 'lx-usual', children: usual },
+  ...m.names.map((n) => ({ ...n, late: true, className: 'lx-who', children: n.who && name(n.who) })),
+];
+export const Named = ({ r, v }: { r: Ranked; v: number }) => <><Bust pid={r.o!.pid} name={r.name} /><b>{goesBy(r.name)}</b> <span>{n1(v)}</span></>;
 
+type Drawn = { club: Club; clubs: readonly Club[]; room: number };
+function OfPlayers({ club, clubs, room, it, roles }: Drawn & { it: Opened & { into: 'players' }; roles: readonly Role[] }) {
+  const size = useMemo(() => cardOf(room, room < 400 ? 188 : 200), [room]);
+  const names = useMemo(() => roles.map(many), [roles]);
+  const m = useMemo(() => layOut(playersOf(club, it.ofPlayer), it.usual, size, it.places, names), [club, it, size, names]);
+  if (!m) return null;
+  return (
+    <>
+      <Blocks stage={size.stage} base={m.base} level={m.level} blocks={m.blocks} words={wordsOf(m, names, n1, <><b>{n1(m.usual)}</b>usual club</>, (p) => <Named r={p.r} v={p.v} />)} />
+      <p><Without m={m} club={club} clubs={clubs} of={it.loose ? null : it.of} /></p>
+      <p className="lx-made-key">Each block is a player. Wider means more minutes.</p>
+    </>
+  );
+}
+function OfMatches({ club, room, it }: Drawn & { it: Opened & { into: 'matches' } }) {
+  const size = useMemo(() => gamesCard(room, room < 400 ? 176 : 188), [room]);
+  const names = useMemo(() => it.months.map(monthName), [it]);
+  const e = it.ends.get(club.name);
+  const m = useMemo(() => e && layOut(playedOf(e, it.months), 0, size, it.places, names), [e, it, size, names]);
+  if (!m || !e) return null;
+  return (
+    <>
+      <Blocks stage={size.stage} base={m.base} level={m.level} blocks={m.blocks} words={wordsOf(m, names, it.f, <><b>0</b>even</>, (p) => <><b>{p.says}</b> <span>{it.f(p.v)}</span></>)} />
+      <p>Makes <b>{n2(e.f)}</b> xG a match from <b>{n1(e.nf)}</b> shots, gives up <b>{n2(e.a)}</b> from <b>{n1(e.na)}</b>.</p>
+      <p className="lx-made-key">Each block is a match. Up means it had the better chances.</p>
+    </>
+  );
+}
+function OfBest({ club, it, roles }: Drawn & { it: Opened & { into: 'best' }; roles: readonly Role[] }) {
+  const has = club.rows.filter((r) => it.ids.has(r.key)).sort((a, b) => a.rank - b.rank || b.fes - a.fes);
+  const near = has.length ? null : closestTo(club.rows);
+  const place = (r: Ranked) => `${ord(r.rank)} of ${r.of ?? ''} ${roles[r.o!.role].many}`;
+  return (
+    <>
+      {has.length > 0 && <ol className="lx-made-list">{has.map((r) => <li key={r.key}><Bust pid={r.o!.pid} name={r.name} /><b>{r.name}</b><span>{place(r)}</span><i>{say(r)}</i></li>)}</ol>}
+      {near && <p>The closest is <b>{near.name}</b>, {place(near)}.</p>}
+      <p className="lx-made-key">{it.which} Spread evenly, a club would have {n1(it.share)}.</p>
+    </>
+  );
+}
+
+export function MadeOf({ club, it, clubs, roles }: { club: Club; it: Opened; clubs: readonly Club[]; roles: readonly Role[] }) {
+  const wide = document.documentElement.clientWidth;
+  const room = wide < 700 ? Math.min(wide - 22, 372) : 408;
+  const shown = it.f(it.of(club));
   const big = useRef<HTMLElement>(null);
   const was = useRef(shown);
   useLayoutEffect(() => {
     if (was.current !== shown && big.current) play(big.current, { transform: 'translateY(35%)', opacity: 0 }, { ms: MS.quick });
     was.current = shown;
   }, [shown]);
-
-  const words: Word[] = m ? [
-    ...m.roles.map((r, i) => ({ ...r, className: 'lx-role', children: names[i] })),
-    { ...m.mine, className: 'lx-mine', children: n1(m.score) },
-    { ...m.others, className: 'lx-usual', children: <><b>{n1(m.usual)}</b>usual club</> },
-    ...m.names.map((n) => ({ ...n, late: true, className: 'lx-who', children: n.who && <><Bust pid={n.who.o.pid} name={n.who.r.name} /><b>{goesBy(n.who.r.name)}</b> <span>{n1(n.who.v)}</span></> })),
-  ] : [];
+  const at = { club, clubs, room };
   return (
     <DepthCard className="lx-made" sheets={1}>
-      <div className="lx-made-in" style={{ width: stage.w }}>
-        <p className="lx-made-top"><b>{club.name}</b><span>{score.title}</span></p>
-        <p className="lx-made-n"><b ref={big}>{shown}</b><span>{placeOf(club, score, clubs)}</span></p>
-        {m && <Blocks stage={stage} base={m.base} level={m.level} blocks={m.blocks} words={words} />}
-        {m && <p>{m.best ? <>Without <b>{m.best.who.r.name}</b> it would {n1(m.best.without) === shown ? 'still ' : ''}be {n1(m.best.without)}{levelWith(club, score, clubs, m.best.without)}.</> : 'None of them is over the usual club.'}</p>}
-        {m && <p className="lx-made-key">Each block is a player. Wider means more minutes.</p>}
+      <div className="lx-made-in" style={{ width: room }}>
+        <p className="lx-made-top"><b>{club.name}</b><span>{it.title}</span></p>
+        <p className="lx-made-n"><b ref={big}>{shown}</b><span>{placeOf(club, it, clubs)}</span></p>
+        {it.into === 'players' ? <OfPlayers {...at} it={it} roles={roles} /> : it.into === 'matches' ? <OfMatches {...at} it={it} /> : <OfBest {...at} it={it} roles={roles} />}
       </div>
     </DepthCard>
   );
