@@ -71,13 +71,20 @@ function go(e: Eased, dt: number): boolean {
   return true;
 }
 const luck = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+/**
+ * How far a step goes on past the scores, in points of a score: the name is written on the left end and the count on the right.
+ * The crowd of the step in front stands over whatever is past a score of 0, so the longest name has to end before it, in any order.
+ */
+export const ends = (narrow = false) => (narrow ? { less: 2.4, more: 1.5 } : { less: 1.3, more: 2.15 });
+/** The part of a step between its two ends, and how far into it a score of 0 is. */
+export const [MIDDLE, ZERO] = [HALF * 2, HALF - 5];
 export type People = readonly (readonly (number | null)[])[];
 export function stand(canvas: HTMLCanvasElement, first: { people: People; out: readonly boolean[] }, colours: Colours, paint: (c: CanvasRenderingContext2D, w: number, h: number) => void, opts: {
   still?: boolean; /** A narrow screen: deeper, higher steps, so what is written on them can be read. */
   narrow?: boolean; /** What is written on the front of a step. `at` is where the mark is just now. */
   write: (c: CanvasRenderingContext2D, row: number, w: number, h: number, at: number, on: boolean) => void;
 }) {
-  const D = opts.narrow ? 1.42 : 1.12, STEP = opts.narrow ? 0.76 : 0.56, SIT = opts.narrow ? 0.62 : 0.4, MORE = opts.narrow ? 1.5 : 2.15, LESS = opts.narrow ? 1.4 : 1.3, SEEN = 4.2; // the ends of a step, past the scores: the count on the right, the name on the left
+  const D = opts.narrow ? 1.42 : 1.12, STEP = opts.narrow ? 0.76 : 0.56, SIT = opts.narrow ? 0.62 : 0.4, { less: LESS, more: MORE } = ends(opts.narrow), SEEN = 4.2;
   // SIT: how far the first seat is from the step behind it
   const gl = new WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
   gl.autoClear = false;
@@ -609,7 +616,7 @@ export function stand(canvas: HTMLCanvasElement, first: { people: People; out: r
       if (step === null && x > -HALF - LESS && x < HALF + MORE && zf > z - D / 2 && zf < z + D / 2)
         step = r;
       const tf = (z + D / 2 - eye.z) / go_.z, yf = eye.y + go_.y * tf;
-      if (step === null && Math.abs(eye.x + go_.x * tf) < HALF + LESS && yf < y && yf > y - STEP)
+      if (step === null && eye.x + go_.x * tf > -HALF - LESS && eye.x + go_.x * tf < HALF + MORE && yf < y && yf > y - STEP)
         step = r;
       if (step !== null)
         return { row: step, who: null };

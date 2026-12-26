@@ -24,7 +24,7 @@ import { above, best, justAhead, ladder, nth, scoreOf, standing } from '../pitch
 import { noStand } from '../pitch-way.ts';
 import { Tip } from '../tip.tsx';
 import type { Colours, Stand, Want } from './stand.ts';
-import { stand } from './stand.ts';
+import { ends, MIDDLE, stand, ZERO } from './stand.ts';
 import './pitch-stand.css';
 
 export interface StandProps {
@@ -125,7 +125,8 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
     const css = getComputedStyle(root.current!);
     const [body, mono] = [css.getPropertyValue('--font-body'), css.getPropertyValue('--font-mono')];
     const best_ = top.has(r);
-    const units = small ? 14 : 14.55;                               // the width of a step, in points of a score
+    const { less, more } = ends(small);
+    const units = less + MIDDLE + more;                             // the width of a step, in points of a score
     const stretch = (wide / units) / (high / (small ? 0.76 : 0.56)); // the board is not as wide as it is painted
     const y = high * (small ? 0.5 : 0.47);
     c.textBaseline = 'middle';
@@ -133,16 +134,16 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
     c.fillStyle = best_ ? '#0f0' : '#f00';
     c.save();
     c.scale(small ? 1 : stretch, 1);
-    c.font = `${best_ ? 600 : 500} ${small ? 84 : 60}px ${body}`;
-    // the crowd of the step in front stands over whatever is past a score of 0, so a long name is set a little narrower to end before it
-    const from = small ? 22 : 26, room = (wide / units) * (small ? 1.95 : 1.85) / (small ? 1 : stretch) - from - 8, whole = c.measureText(NAMES[r]).width;
-    c.fillText(NAMES[r], from, y, Math.max(whole * 0.85, Math.min(whole, room)));
+    c.font = `${best_ ? 600 : 500} ${small ? 82 : 60}px ${body}`;
+    // it ends before a score of 0, where the crowd of the step in front begins: the longest is set a little narrower for that
+    const from = small ? 22 : 26, room = (wide / units) * (less + ZERO) / (small ? 1 : stretch) - from - 8;
+    c.fillText(NAMES[r], from, y, room);
     c.restore();
     c.save();
     c.scale(stretch, 1);
     const n = above(ladder(board)[r], at);
     // the count has its own end of the step, past a score of 10, where no post can stand in front of it
-    const x = (wide / stretch) * ((small ? (n > 999 ? 12.35 : 12.65) : 12.6) / units);
+    const x = (wide / stretch) * ((less + MIDDLE + (small ? (n > 999 ? -0.15 : 0.15) : 0.2)) / units);
     c.fillStyle = '#f00';
     if (!on) {
       c.globalAlpha = 0.8;
@@ -169,6 +170,7 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
     if (!s || !el) return;
     const f = s.folded;
     const one = (q: string) => el.querySelector<HTMLElement>(q);
+    let high = { x: 0, y: Infinity };
     SKILLS.forEach((_, i) => {
       const end = s.end(i);
       const lab = one(`.step[data-i="${i}"]`)!;
@@ -181,13 +183,15 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
       // a low score's label stands beside its post, off the name behind it
       const aside = f < 0.5 ? 0 : Math.max(0, Math.min(1, ((small ? 92 : 104) - (p.x - end.x)) / 26));
       put(tag, p.x + aside * (small ? 24 : 30), p.y - (small ? 4 : 7) + aside * 20, -0.5, -1);
+      if (p.y < high.y) high = { x: p.x, y: p.y };
       tag.style.opacity = String(open !== null && open !== i ? 0 : Math.max(0, Math.min(1, f * 1.6 - 0.1)));
     });
     el.querySelectorAll<HTMLElement>('.num').forEach((e, k) => { const p = s.scale(k * 2); put(e, p.x, p.y + 7, -0.5, 0); });
     const mid = s.scale(5);
     put(one('.mean'), mid.x, mid.y + (small ? 25 : 7), -0.5, 0);
     const o = s.over();
-    put(one('.aheads'), o.x, o.y - 8, -0.5, -1);
+    // the best score of all stands where this word is, so the word goes on past it
+    put(one('.aheads'), Math.abs(high.y - o.y) < 26 ? Math.max(o.x, Math.min(high.x + 46, w - 20)) : o.x, o.y - 8, -0.5, -1);
     // whoever is pointed at, and a second player: their seat in every row
     for (const [who, cls] of [[seen, 'hot'], [second, 'two']] as const) {
       const pts: string[] = [];
@@ -285,6 +289,7 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
   const down = useRef<{ x: number; y: number; from: readonly [number, number]; finger: boolean } | null>(null);
   const turning = useRef(false);
   const finger = useRef(false);
+  const pressed = useRef<typeof asked>(null);
 
   // the same keys as the chart lying flat: along a row, from row to row, Enter to pin
   const walk = (e: React.KeyboardEvent) => {
@@ -315,6 +320,7 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
         onPointerDown={(e) => {
           turning.current = false;
           finger.current = e.pointerType === 'touch';
+          pressed.current = asked;
           down.current = { x: e.clientX, y: e.clientY, from: turn, finger: finger.current };
         }}
         onPointerMove={(e) => {
@@ -353,7 +359,7 @@ export function PitchStand({ w, board, a, b, order, open, setOpen, name, by, out
           if (!p) return;
           // a seat is too small for a finger until its step is gone up to
           if (finger.current && open === null) setOpen(p.row);
-          else if (p.who !== null) press((!finger.current && asked ? asked.r : all[p.who]).key);
+          else if (p.who !== null) press((!finger.current && pressed.current ? pressed.current.r : all[p.who]).key); // whoever was named as the button went down: the stand may be moving
           else setOpen(open === p.row ? null : p.row);
         }}>
         <div ref={host} className="canvas" />
