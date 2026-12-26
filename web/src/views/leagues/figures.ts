@@ -6,7 +6,8 @@
  *
  * How it stays fair:
  * - Averages are weighted by minutes, so a player with 450 does not count
- *   the same as one with 1,300.
+ *   the same as one with 1,300. A club's finishing is not an average: it is
+ *   its goals against its chances (finish.ts).
  * - Leagues are compared by their clubs, each counted once: 18 clubs or 20, a
  *   league is not louder for having more players.
  * - "Of the best" is counted within a position, and set beside the share that
@@ -17,6 +18,7 @@
  *   dates for either, so they count for the league and for no club.
  */
 import type { LeagueAgg, Ranked, ZoneDoc } from '../../model.ts';
+import type { Finishing } from './finish.ts';
 import { ord } from './words.ts';
 import type { Game, OutRow } from '../../out.ts';
 
@@ -81,9 +83,11 @@ export interface Club {
   league: string;
   /** Its players on this list, best first. */
   rows: Ranked[];
-  /** Their overall score and the seven, weighted by minutes. */
+  /** Their overall score and the seven, weighted by minutes; but finishing is the club's own (finish.ts withFinishing). */
   all: number;
   s: number[];
+  /** What its finishing is made of. */
+  fin?: Finishing | null;
   /** How many of its players are among the best (theBest). */
   best: number;
   /** Too few players here to say what the club is like: shown, and not placed. */
@@ -137,7 +141,11 @@ export interface StyleMeasure {
   id: string; label: string; f: (v: number) => string; get: (o: OutRow) => number | null;
   /** How its two ends read in a sentence; "most" and "fewest" when it does not say. */
   ends?: [string, string];
+  /** A club's own figure, where that is not its players' averaged by their minutes. */
+  club?: (c: Club) => number;
 }
+/** What a club has on a measure. The one place it is worked out, so that a chart, its card and the club's page say the same. */
+export const clubFigure = (c: Club, m: Pick<StyleMeasure, 'get' | 'club'>) => (m.club ? m.club(c) : byMinutes(c.rows.map((r) => r.o!), m.get));
 export interface StyleRow {
   m: StyleMeasure;
   /** Each league's typical club, in the measure's own units. */
@@ -193,7 +201,7 @@ export function realGap(v: readonly number[], league: readonly string[], deals =
 export function styleOf(clubs: readonly Club[], measures: readonly StyleMeasure[], leagues: readonly string[]): StyleRow[] {
   const kept = clubs.filter((c) => !c.thin);
   return measures.map((m) => {
-    const cs = kept.map((c) => ({ name: c.name, league: c.league, v: byMinutes(c.rows.map((r) => r.o!), m.get) })).filter((c) => Number.isFinite(c.v));
+    const cs = kept.map((c) => ({ name: c.name, league: c.league, v: clubFigure(c, m) })).filter((c) => Number.isFinite(c.v));
     const mean = avg(cs.map((c) => c.v));
     const sd = spreadOf(cs.map((c) => c.v)) || 1;
     const v = new Map(leagues.map((l) => [l, avg(cs.filter((c) => c.league === l).map((c) => c.v))]));

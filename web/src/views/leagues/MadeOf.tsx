@@ -2,8 +2,9 @@
  * The card behind a club's number in the table (Clubs.tsx), one for the whole
  * of it. A score opens into its players and the xG difference into its
  * matches, both as blocks (made.ts, spatial/core/blocks.ts): another club, and
- * the picture that is there bends into the new one. How many of the best it
- * has is not an average, so that one is a list of them.
+ * the picture that is there bends into the new one. Its finishing is its
+ * matches too, a match's goals against its chances (finish.ts). How many of
+ * the best it has is not an average, so that one is a list of them.
  */
 import type { ReactNode } from 'react';
 import { useLayoutEffect, useMemo, useRef } from 'react';
@@ -18,8 +19,10 @@ import { say } from '../../ui/primitives.tsx';
 import type { Ends } from './ends.ts';
 import type { Club } from './figures.ts';
 import { closestTo, placeIn } from './figures.ts';
+import { against } from './finish.ts';
+import { signed2 } from './Even.tsx';
 import type { Laid, OfPlayer, Piece } from './made.ts';
-import { cardOf, gamesCard, goesBy, layOut, monthName, playedOf, playersOf } from './made.ts';
+import { cardOf, gamesCard, goesBy, layOut, monthName, playedOf, playersOf, struckOf } from './made.ts';
 import { ord } from './words.ts';
 
 interface Num {
@@ -34,6 +37,7 @@ export type Opened =
   /** `usual` is the average of the clubs that can be placed. */
   | Num & { into: 'players'; ofPlayer: OfPlayer; usual: number; places: readonly number[] }
   | Num & { into: 'matches'; ends: ReadonlyMap<string, Ends>; months: readonly number[]; places: readonly number[] }
+  | Num & { into: 'goals'; months: readonly number[]; places: readonly number[] }
   /** `share` is what a club would have if they were spread evenly. */
   | Num & { into: 'best'; ids: ReadonlySet<string>; which: string; share: number };
 
@@ -45,7 +49,7 @@ export const many = (r: Role) => r.many.charAt(0).toUpperCase() + r.many.slice(1
 function placeOf(club: Club, { of, loose, into }: Opened, clubs: readonly Club[]): string {
   if (loose) return 'Changes too much to place';
   // the matches are the whole club's, however few of its players are here
-  const there = into === 'matches' ? clubs.map((c) => ({ ...c, thin: false })) : clubs;
+  const there = into === 'matches' || (into === 'goals' && club.fin?.games) ? clubs.map((c) => ({ ...c, thin: false })) : clubs;
   const me = there.find((c) => c.name === club.name)!;
   if (me.thin) return 'Too few players here to place';
   const all = there.filter((c) => !c.thin && Number.isFinite(of(c))).length;
@@ -103,6 +107,23 @@ function OfMatches({ club, room, it }: Drawn & { it: Opened & { into: 'matches' 
     </>
   );
 }
+/** Its goals against its chances: match by match for the whole club, and by player where one position is chosen. */
+function OfGoals({ club, room, it }: Drawn & { it: Opened & { into: 'goals' } }) {
+  const size = useMemo(() => gamesCard(room, room < 400 ? 176 : 188), [room]);
+  const names = useMemo(() => it.months.map(monthName), [it]);
+  const fin = club.fin;
+  const m = useMemo(() => (fin?.games ? layOut(struckOf(fin.games, it.months), 0, size, it.places, names) : null), [fin, it, size, names]);
+  if (!fin) return null;
+  const most = m ? [] : club.rows.filter((r) => r.o!.c.xg > 0).sort((a, b) => b.o!.c.xg - a.o!.c.xg).slice(0, 5);
+  return (
+    <>
+      {m && <Blocks stage={size.stage} base={m.base} level={m.level} blocks={m.blocks} words={wordsOf(m, names, signed2, <><b>0</b>even</>, (p) => <><b>{p.says}</b> <span>{signed2(p.v)}</span></>, <>{signed2(m.score)}<small>a match</small></>)} />}
+      <p><b>{fin.g}</b> goals from chances worth <b>{n1(fin.x)}</b>: {against(fin.g - fin.x)}.</p>
+      {most.length > 0 && <ol className="lx-made-list">{most.map((r) => <li key={r.key}><Bust pid={r.o!.pid} name={r.name} /><b>{r.name}</b><span>from {n1(r.o!.c.xg)}</span><i>{r.o!.c.gls}</i></li>)}</ol>}
+      <p className="lx-made-key">{m ? 'Each block is a match. Up means more goals than its chances were worth.' : 'Those with the most chances: what they were worth, and the goals from them.'} The average club is 5.</p>
+    </>
+  );
+}
 function OfBest({ club, it, roles }: Drawn & { it: Opened & { into: 'best' }; roles: readonly Role[] }) {
   const has = club.rows.filter((r) => it.ids.has(r.key)).sort((a, b) => a.rank - b.rank || b.fes - a.fes);
   const near = has.length ? null : closestTo(club.rows);
@@ -137,7 +158,7 @@ export function MadeOf({ club, it, clubs, roles }: { club: Club; it: Opened; clu
       <div className="lx-made-in" style={{ width: room }}>
         <p className="lx-made-top"><b>{club.name}</b><span>{it.title}</span></p>
         <p className="lx-made-n"><Turning>{it.f(it.of(club))}</Turning><span>{placeOf(club, it, clubs)}</span></p>
-        {it.into === 'players' ? <OfPlayers {...at} it={it} roles={roles} /> : it.into === 'matches' ? <OfMatches {...at} it={it} /> : <OfBest {...at} it={it} roles={roles} />}
+        {it.into === 'players' ? <OfPlayers {...at} it={it} roles={roles} /> : it.into === 'matches' ? <OfMatches {...at} it={it} /> : it.into === 'goals' ? <OfGoals {...at} it={it} /> : <OfBest {...at} it={it} roles={roles} />}
       </div>
     </DepthCard>
   );

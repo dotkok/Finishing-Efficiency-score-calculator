@@ -18,6 +18,8 @@ import type { Ranked, SeasonId, ZoneDoc } from '../model.ts';
 import { LEAGUE_ABBR, leaguesOf, theLeague, unitOf } from '../model.ts';
 import type { Few, LensId, Meeting, OutData } from '../out.ts';
 import { ALL, lensOf, loadFew, loadMeetings, outMeasure, SKILLS } from '../out.ts';
+import type { Sides } from '../scores.ts';
+import { loadSides } from '../scores.ts';
 import { fmt, Segmented } from '../ui/primitives.tsx';
 import { ChartPlate, median } from '../charts/kit.tsx';
 import type { Measure as Chart } from '../charts/measures.ts';
@@ -25,6 +27,7 @@ import type { GoalFigures, StyleMeasure, StyleRow } from './leagues/figures.ts';
 import { endsOf, strengthsOf } from './leagues/ends.ts';
 import { at, clubCounts, clubsOf, enoughFor, evenShare, goalFigures, handsOf, knownFor, movedClub, spreadOf, standing, strengths, styleOf, theBest } from './leagues/figures.ts';
 import { Best } from './leagues/Best.tsx';
+import { withFinishing } from './leagues/finish.ts';
 import { fromResults } from './leagues/five.ts';
 import type { Line } from './leagues/Glance.tsx';
 import { Glance } from './leagues/Glance.tsx';
@@ -83,7 +86,7 @@ const measureOf = (id: string): StyleMeasure => {
 const ALIKE: StyleMeasure[] = [...STYLE.all.map(measureOf), { id: 'ax', label: 'Height up the pitch', f: (v) => `${Math.round(v)}`, get: (o) => o.c.ax ?? null, ends: ['highest', 'lowest'] }];
 /** Kept, so a chart is not worked out again for a list made anew. */
 const NUMBERS = Object.fromEntries((['all', 'ball', 'duel', 'pass', 'crea', 'drib', 'chan', 'fin'] as LensId[]).map((k) => [k, STYLE[k === 'fin' ? 'all' : k].map(measureOf)])) as Record<LensId, StyleMeasure[]>;
-const SCORES: StyleMeasure[] = SKILLS.map((l) => ({ id: l.id, label: l.name, f: (v) => (Number.isFinite(v) ? v.toFixed(1) : '—'), get: (o) => o.s[l.i], ends: ['highest', 'lowest'] }));
+const SCORES: StyleMeasure[] = SKILLS.map((l) => ({ id: l.id, label: l.name, f: (v) => (Number.isFinite(v) ? v.toFixed(1) : '—'), get: (o) => o.s[l.i], club: (c) => c.s[l.i], ends: ['highest', 'lowest'] }));
 
 export function Leagues({ board, out, pool, scored, role, by, season, population, metric, setMetric, onOpen, onLeague, onClub, onCompare, onShots, own, unitNote, league, vs, club, set }: {
   /** Every league's players, best first, on the page's filters. */
@@ -141,7 +144,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
   const nBest = everyone ? 25 : board.length >= 200 ? 50 : board.length >= 80 ? 25 : 10;
   const best = useMemo(() => theBest(board, nBest), [board, nBest]);
   const even = useMemo(() => evenShare(best.length, counts), [best, counts]);
-  const clubs = useMemo(() => clubsOf(board, new Set(best.map((r) => r.key)), enoughFor(everyone)), [board, best, everyone]);
+  const averaged = useMemo(() => clubsOf(board, new Set(best.map((r) => r.key)), enoughFor(everyone)), [board, best, everyone]);
   // both sides of every match, where this copy of the season has them; until they are here (and in an older copy) a club's strength is told from its players
   // 'old' is a copy without them. One that did not come is asked for again on the button, on another league or club, and when the connection is back
   const [met, setMet] = useState<Meeting[] | 'old' | 'failed' | null>(null);
@@ -160,6 +163,18 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
     const lgOf = new Map(out.rows.filter((o) => !movedClub(o.squad)).map((o) => [o.squad, o.league]));
     return endsOf(met, (c) => lgOf.get(c));
   }, [out, met]);
+  // a club's finishing is its goals against its chances, so it waits for both: who scored for whom (undefined until it is here, null where there is none), and the matches
+  const [struck, setStruck] = useState<Sides | null | undefined>(undefined);
+  const finishes = scored && !!out && (lg !== null || rows === 'scores');
+  useEffect(() => {
+    if (!finishes || struck) return;
+    let on = true;
+    loadSides().then((s) => on && startTransition(() => setStruck(s)));
+    return () => { on = false; };
+  }, [finishes, asked, league, club]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sides = met === null ? undefined : struck;
+  // with one position chosen it is that position's goals, which the players' own rows have
+  const clubs = useMemo(() => (scored ? withFinishing(averaged, ends, everyone ? sides : null) : averaged), [scored, averaged, ends, everyone, sides]);
   // kept: a new one is a new table
   const mineEnds = useMemo(() => ends?.filter((e) => e.league === lg) ?? null, [ends, lg]);
   const counted = useMemo(() => ({
@@ -295,7 +310,7 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
         {tabs}
         {sections}
         {out && strong
-          ? <ClubPage key={`${lg}|${club}`} out={out} name={club} league={lg} names={names} by={by} strong={strong} ends={ends} counts={counts} numbers={NUMBERS[by]} scores={SCORES} all={ALIKE} go={go} />
+          ? <ClubPage key={`${lg}|${club}`} out={out} name={club} league={lg} names={names} by={by} strong={strong} ends={ends} sides={sides} counts={counts} numbers={NUMBERS[by]} scores={SCORES} all={ALIKE} go={go} />
           : <ClubShort name={club} league={lg} names={names} clubs={mine} pool={pool} nBest={best.length} population={population} unit={unit} go={go}
             lines={columns(mine, null, false, best.length).filter((c) => c.id !== 'best').map((c) => ({ id: c.id, label: c.id === 'all' ? 'Finishing' : c.id === 'gmx' ? 'Goals − xG' : c.id === 'conv' ? 'Conversion' : c.id === 'xg' ? 'Expected goals' : c.head, get: c.get, f: c.f }))} />}
       </div>
@@ -345,16 +360,16 @@ export function Leagues({ board, out, pool, scored, role, by, season, population
           )}
           {noStyle}
           <ChartPlate id="lx-clubs" wide title={<>Club by <em>club</em></>} minH={560}
-            guide={scored ? 'A club’s players averaged by their minutes. The more colour, the further above the league’s usual club. Press a club to open its own page, a heading to sort.'
+            guide={scored ? 'A club’s players averaged by their minutes, and its finishing from its goals. The more colour, the further above the league’s usual club. Press a club to open its own page, a heading to sort.'
               : `Only the players on this list (${population.toLowerCase()}), so a club’s other scorers are not counted. Press a club to open its own page, a heading to sort.`}
-            note={`${mine.some((c) => c.thin) ? `Clubs in grey have fewer than ${enoughFor(everyone)} players here, too few to place. ` : ''}A player who changed clubs inside the ${unit} counts for it, and for neither club.`}>
+            note={`${mine.some((c) => c.thin) ? `Clubs in grey have fewer than ${enoughFor(everyone)} players here, too few to place. ` : ''}A player who changed clubs inside the ${unit} counts for it, and for neither club.${mine.some((c) => c.fin?.games) ? ' Their goals still count for the club they were playing for.' : ''}`}>
             {() => <Paired kept={kept} lg={lg} first={first} clubs={mine}>{(pair, sent) => <><Clubs key={lg} clubs={mine} strong={strong ? new Map(strong.filter((c) => c.league === lg).map((c) => [c.name, c])) : null} ends={mineEnds} by={scored ? by : null} best={counted} roles={scored && out ? out.roles : null} openClub={(c) => openClub(lg, c)}
               two={pair?.of} send={(c, from) => { if (pair!.of.includes(c)) return toTwo(); const next = sendTo(pair!, c); kept.set({ lg, pair: next, sent: { side: next.last, from, n: (sent?.n ?? 0) + 1 } }); }} />
               {pair && sent && <Tray pair={pair} sent={sent} go={toTwo} away={() => kept.set({ lg, pair, sent: null })} />}</>}</Paired>}
           </ChartPlate>
           {first && out && (
             <ChartPlate id="lx-two" wide title={<>Two clubs, <em>side by side</em></>} minH={520}
-              note={`Every score is the average of a club’s players by their minutes. Duels change so much from match to match that a small gap there says little.`}>
+              note={`Every score is the average of a club’s players by their minutes, but for finishing: that is its goals against what its chances were worth. Duels change so much from match to match that a small gap there says little.`}>
               {(w) => <Paired kept={kept} lg={lg} first={first} clubs={mine}>{(pair) => pair && <Two key={lg} w={w} league={lg} clubs={mine} pair={pair} put={(side, c) => kept.set({ lg, pair: putAt(pair, side, c), sent: null })} ends={mineEnds} table={standings} names={mine.map((c) => c.name).sort((a, b) => a.localeCompare(b))}
                 out={out} role={role} by={by === 'all' ? '' : ` by ${what} score`} openClub={(c) => openClub(lg, c)} compare={(a, b) => onCompare?.(a, b)} />}</Paired>}
             </ChartPlate>

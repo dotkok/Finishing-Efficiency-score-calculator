@@ -7,7 +7,7 @@ import type { Ranked } from '../../model.ts';
 import { seen } from '../../spatial/core/blocks.ts';
 import type { Ends } from './ends.ts';
 import type { Club, Strength, StyleMeasure } from './figures.ts';
-import { avg, byMinutes, movedClub, spreadOf, standing } from './figures.ts';
+import { avg, clubFigure, movedClub, spreadOf, standing } from './figures.ts';
 import type { Laid, Piece, Placed, Size } from './made.ts';
 import { cardOf, layOut } from './made.ts';
 
@@ -46,7 +46,7 @@ export function bestBehind(best: readonly Ranked[], names: ReadonlyMap<string, r
 }
 /** A number of how a league plays: its clubs beside the average club of all. The same clubs, and the same averages, as styleOf. */
 export function styleBehind(clubs: readonly Club[], m: StyleMeasure, league: string): Behind {
-  const all = clubs.filter((c) => !c.thin).map((c) => ({ name: c.name, league: c.league, v: byMinutes(c.rows.map((r) => r.o!), m.get), weight: 1 })).filter((c) => Number.isFinite(c.v));
+  const all = clubs.filter((c) => !c.thin).map((c) => ({ name: c.name, league: c.league, v: clubFigure(c, m), weight: 1 })).filter((c) => Number.isFinite(c.v));
   return { league, list: down(all.filter((c) => c.league === league).map(({ name, v, weight }) => ({ name, v, weight }))), usual: avg(all.map((c) => c.v)), span: spanOf(all.map((c) => c.v)) };
 }
 

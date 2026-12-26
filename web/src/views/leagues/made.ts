@@ -1,6 +1,6 @@
 /**
  * What a club's number is made of, laid out for the picture of it
- * (spatial/core/blocks.ts, drawn by MadeOf.tsx). Two of them are averages:
+ * (spatial/core/blocks.ts, drawn by MadeOf.tsx). Most of them are averages:
  *
  * - A score is its players' scores counted by their minutes (figures.ts), so
  *   each player is a block as wide as their minutes, standing at their own
@@ -8,7 +8,8 @@
  *   club: the average of the clubs in the league, which is what the table's
  *   own tint is counted from.
  * - The xG difference is the average of its matches (ends.ts), so each match is
- *   a block, first to last, counted from an even one.
+ *   a block, first to last, counted from an even one. So is its finishing: a
+ *   match's goals, less what its chances were worth (finish.ts).
  *
  * It says what is named, too: whatever lifts the club the most and stands over
  * its own figure, and only where a name has room.
@@ -19,6 +20,7 @@ import type { Block, Stage } from '../../spatial/core/blocks.ts';
 import { seen } from '../../spatial/core/blocks.ts';
 import type { End, Ends } from './ends.ts';
 import type { Club } from './figures.ts';
+import type { Struck } from './finish.ts';
 
 /** One of the things averaged. */
 export interface Piece {
@@ -204,3 +206,6 @@ export const monthName = (m: number) => new Date(Date.UTC(Math.floor(m / 12), m 
 /** First to last. A match the feed has lost the chances of is left out, as it is of the average. */
 export const playedOf = (e: Ends, months: readonly number[]): Played[] =>
   e.games.flatMap((g) => (Number.isFinite(g.xf) && Number.isFinite(g.xa) ? [{ g, v: g.xf - g.xa, weight: 1, lines: 1, group: months.indexOf(monthOf(g.date)), says: g.opp }] : []));
+/** The same matches as its finishing has them: goals less what the chances were worth. */
+export const struckOf = (games: readonly Struck[], months: readonly number[]): Piece[] =>
+  games.map((g) => ({ v: g.g - g.x, weight: 1, lines: 1, group: months.indexOf(monthOf(g.date)), says: g.opp }));

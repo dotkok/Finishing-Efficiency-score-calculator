@@ -37,6 +37,25 @@ export function scoreOf(all: Scores | null, g: Pick<Goal, 'd' | 's' | 'm'>): Sco
   return near.length === 1 ? near[0].s : null;
 }
 
+/** How many each side scored in every match with a goal, own goals left out; and the day the list ends, as a match has its date. */
+export interface Sides { of: ReadonlyMap<string, readonly [home: number, away: number]>; last: number }
+/** `day` is the month and day, as matches.json has it. */
+export const matchKey = (day: string, home: string, away: string) => `${day}|${home}|${away}`;
+export function readSides([head, ...games]: any[]): Sides {
+  const of = new Map<string, readonly [number, number]>();
+  let last = 0;
+  for (const [d, home, away, goals] of games as [string, number, number, Row[]][]) {
+    const h = goals.filter((g) => g[2]).length;
+    of.set(matchKey(d.slice(5), head.clubs[home], head.clubs[away]), [h, goals.length - h]);
+    last = Math.max(last, Date.parse(`${d}T00:00:00Z`));
+  }
+  return { of, last };
+}
+
+let file: Promise<any[]> | null = null;
+/** One fetch for the two of them, and a failure is not kept. */
+const read = <T,>(how: (raw: any[]) => T): Promise<T | null> => (file ??= get<any[]>('scores.json')).then(how).catch(() => { file = null; return null; });
 let p: Promise<Scores | null> | null = null;
 /** Null where there is no such file: a copy of the season from before 2026-12-22. */
-export const loadScores = () => (p ??= get<any[]>('scores.json').then(readScores).catch(() => { p = null; return null; }));
+export const loadScores = () => (p ??= read(readScores).then((s) => { if (!s) p = null; return s; }));
+export const loadSides = () => read(readSides);

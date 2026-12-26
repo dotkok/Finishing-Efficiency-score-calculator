@@ -57,7 +57,7 @@ export const LIST = {
     without: 'The row lights up.' },
   // built 2026-12-26, and off until Grace has used it
   'club-scores': { page: 'Leagues', name: 'Club by club: what a number is made of', on: false,
-    with: 'Rest on any number, or press and hold it on a phone. A score shows its players as blocks, the xG difference its matches, and Top 100 the players counted.',
+    with: 'Rest on any number, or press and hold it on a phone. A score shows its players as blocks, finishing and the xG difference its matches, and Top 100 the players counted.',
     without: 'The numbers only.' },
   'club-two': { page: 'Leagues', name: 'Two clubs, side by side', on: false,
     with: 'A section under Club by club, for one league: two clubs’ scores as lines, and their players in each position. A + on each club’s row sends it there.',

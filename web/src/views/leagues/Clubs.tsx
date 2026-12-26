@@ -12,8 +12,9 @@ import { signed2 } from './Even.tsx';
 import type { Ends } from './ends.ts';
 import type { Club, Strength } from './figures.ts';
 import { avg, spreadOf } from './figures.ts';
+import { FIN } from './finish.ts';
 import type { OfPlayer } from './made.ts';
-import { monthsOf, placesFor, playedOf, playersOf } from './made.ts';
+import { monthsOf, placesFor, playedOf, playersOf, struckOf } from './made.ts';
 import type { Opened } from './MadeOf.tsx';
 import { MadeOf } from './MadeOf.tsx';
 import { usePoint, walk } from './point.tsx';
@@ -29,7 +30,7 @@ export function columns(clubs: readonly Club[], strong: ReadonlyMap<string, Stre
       best,
       ...(strong ? [{ id: 'xgd', head: 'xG diff', title: 'Expected goals less the other side’s, a game', get: (c: Club) => strong.get(c.name)?.v ?? NaN, f: signed2 }] : []),
       { id: 'all', head: 'All', title: 'Overall', get: (c) => c.all, f: n1, tint: true, of: (r) => r.all },
-      ...SKILLS.map((l) => ({ id: l.id as string, head: l.col, title: l.name, get: (c: Club) => c.s[l.i], f: n1, tint: !UNSTEADY.includes(l.id), loose: UNSTEADY.includes(l.id), of: (r: Ranked) => r.o?.s[l.i] })),
+      ...SKILLS.map((l) => ({ id: l.id as string, head: l.col, title: l.i === FIN ? 'Finishing: its goals against what its chances were worth' : l.name, get: (c: Club) => c.s[l.i], f: n1, tint: !UNSTEADY.includes(l.id), loose: UNSTEADY.includes(l.id), of: l.i === FIN ? undefined : (r: Ranked) => r.o?.s[l.i] })),
     ];
     const totals = clubs.some((c) => c.rows.some((r) => r.totals));
     return [
@@ -101,8 +102,9 @@ export function Clubs({ clubs, strong, ends, by, best, roles, openClub, two, sen
     const n = { of: c.get, f: c.f, loose: c.loose };
     if (c.of) return [[c.id, { ...n, into: 'players', title: c.title, ofPlayer: c.of, usual: scale.get(c.id)!.m, places: placesFor(clubs.map((k) => playersOf(k, c.of!)), roles.length) }]];
     if (c.id === 'best') return [[c.id, { ...n, into: 'best', title: c.title, ...best }]];
+    const months = ends ? monthsOf(ends) : [];
+    if (c.id === 'fin') return [[c.id, { ...n, into: 'goals', title: 'Finishing', months, places: placesFor(clubs.map((k) => struckOf(k.fin?.games ?? [], months)), months.length) }]];
     if (c.id !== 'xgd' || !ends) return [];
-    const months = monthsOf(ends);
     return [[c.id, { ...n, into: 'matches', title: 'xG difference a match', ends: new Map(ends.map((e) => [e.name, e])), months, places: placesFor(ends.map((e) => playedOf(e, months)), months.length) }]];
   })), [wanted, cols, scale, clubs, roles, ends, best]);
   const { box, on, tip, hide, item, pop } = usePoint<Asked>({ sides: ['right', 'left', 'above', 'below'], gap: 14 });
@@ -133,6 +135,7 @@ export function Clubs({ clubs, strong, ends, by, best, roles, openClub, two, sen
         </table>
       </div>
       {cols.some((c) => c.loose) && <p className="hint">* A club’s duels change so much from match to match that an order made of them would be mostly chance.</p>}
+      {clubs.some((c) => c.fin) && <p className="hint">Finishing is not an average of the players: it is {clubs.some((c) => c.fin?.games) ? 'the club’s goals' : 'the goals of the players listed'} against what the chances were worth, with own goals left out. It says what has happened, not what comes next: clubs above their chances in half of their matches were hardly likelier than the others to be above them in the rest.</p>}
       {wanted && tip(({ k, c }) => (opens.has(c) ? <MadeOf club={k} it={opens.get(c)!} clubs={clubs} roles={roles} /> : null), true)}
     </div>
   );

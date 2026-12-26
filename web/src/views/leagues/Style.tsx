@@ -72,7 +72,8 @@ export function Style({ style, a, b, clubs, onPick, into, places = 20, order }: 
         </div>
       ))}
       <p className="hint">Each mark is a league’s typical club, its players weighted by their minutes; figures are for a player, a full game. The further from the middle,
-        the more its clubs differ from the average of all {clubs}. “No real gap” means shuffling the clubs between leagues spreads them as far, so read nothing into the order.</p>
+        the more its clubs differ from the average of all {clubs}. “No real gap” means shuffling the clubs between leagues spreads them as far, so read nothing into the order.
+        {style.some((r) => r.m.id === 'fin') && ' Finishing is each club’s goals against what its chances were worth, not an average of its players.'}</p>
       {into && p.tip((q) => <LeagueMade league={q.lg} it={into(q.r)} places={places} />, true)}
     </div>
   );

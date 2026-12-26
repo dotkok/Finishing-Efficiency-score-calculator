@@ -30,7 +30,9 @@ import { alikeTo, effectOf, inCommon, leanOf, matchesOf, UNSTEADY, vectorsOf } f
 import { ClubGoals } from './ClubGoals.tsx';
 import { signed2 } from './Even.tsx';
 import type { Club, Strength, StyleMeasure } from './figures.ts';
-import { at, byMinutes, clubsOf, enoughFor, evenShare, formOf, movedClub, placeIn, theBest } from './figures.ts';
+import { at, clubFigure, clubsOf, enoughFor, evenShare, formOf, movedClub, placeIn, theBest } from './figures.ts';
+import type { Sides } from '../../scores.ts';
+import { against, finishingOf, withFinishing } from './finish.ts';
 import { Corners, EndsTable, Mirror } from './BothEnds.tsx';
 import { Behind } from './Behind.tsx';
 import { ClubPick } from './ClubPick.tsx';
@@ -154,10 +156,12 @@ function LeanPlate({ had, club, league, onOpen }: { had: readonly Had[]; club: s
 
 // ── this season ─────────────────────────────────────────────────────────
 
-export function ClubPage({ out, name, league, names, by, strong, ends, counts, numbers, scores, all: STYLE, go }: {
+export function ClubPage({ out, name, league, names, by, strong, ends, sides, counts, numbers, scores, all: STYLE, go }: {
   out: OutData; name: string; league: string; names: string[]; by: LensId; strong: readonly Strength[]; counts: ReadonlyMap<string, number>;
   /** Both sides of every club's matches; null in a copy of the season without them. */
   ends: readonly Ends[] | null;
+  /** Who scored for whom: undefined until it is here, and null in a copy without it. */
+  sides: Sides | null | undefined;
   /** The numbers on show, the seven scores, and the numbers clubs are matched on. */
   numbers: StyleMeasure[]; scores: StyleMeasure[]; all: StyleMeasure[]; go: Ways;
 }) {
@@ -183,7 +187,7 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
   const board = useMemo(() => rankOut(out, { role: ALL, by: lens, leagues: [], mins: 0 }), [out, lens]);
   const overall = useMemo(() => (lens === 'all' ? board : rankOut(out, { role: ALL, by: 'all', leagues: [], mins: 0 })), [out, board, lens]);
   const best = useMemo(() => theBest(overall, 25), [overall]);
-  const clubs = useMemo(() => clubsOf(overall, new Set(best.map((r) => r.key)), enoughFor(true)), [overall, best]);
+  const clubs = useMemo(() => withFinishing(clubsOf(overall, new Set(best.map((r) => r.key)), enoughFor(true)), ends, sides), [overall, best, ends, sides]);
   const mine = clubs.filter((c) => c.league === league);
   const club = mine.find((c) => c.name === name)!;
   const team = useMemo(() => board.filter((r) => r.squad === name && r.league === league), [board, name, league]);
@@ -229,7 +233,7 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
   const goals = taken?.list.filter((s) => s.outcome === 'goal').length ?? 0;
   const xg = taken?.list.reduce((t, s) => t + num(Number(s.xG)), 0) ?? 0;
   const placed = mine.filter((c) => !c.thin).length;
-  const lines = (ms: StyleMeasure[]): Line[] => ms.map((m) => ({ id: m.id, label: m.label, f: m.f, get: (c) => byMinutes(c.rows.map((r) => r.o!), m.get), unplaced: UNSTEADY.includes(m.id) ? 'changes too much to place' : undefined }));
+  const lines = (ms: StyleMeasure[]): Line[] => ms.map((m) => ({ id: m.id, label: m.label, f: m.f, get: (c) => clubFigure(c, m), unplaced: UNSTEADY.includes(m.id) ? 'changes too much to place' : undefined }));
   // what it is most and least of in its league, for the line under its name
   const known = club && !club.thin ? lines(STYLE).map((l) => { const n = placeIn(mine, club, l.get); return { l, n, end: Math.min(n - 1, placed - n), hi: n <= placed / 2 }; })
     .filter((x) => x.n && x.end === 0).slice(0, 3).map((x) => `${(STYLE.find((m) => m.id === x.l.id)?.ends ?? ['most', 'fewest'])[x.hi ? 0 : 1]} ${low(x.l.label)}`) : [];
@@ -238,6 +242,9 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
 
   const peers = useMemo(() => ends?.filter((e) => e.league === league) ?? [], [ends, league]);
   const me = peers.find((e) => e.name === name) ?? null;
+  // the whole club's goals and chances. The shots drawn are its own players', so those of anyone who has changed clubs are missing there
+  const whole = useMemo(() => (me && sides ? finishingOf(me, sides) : null), [me, sides]);
+  const gone = useMemo(() => [...out.rows, ...(few?.rows ?? [])].filter((o) => o.league === league && movedClub(o.squad) && o.squad.split(',').includes(name) && o.c.sh > 0).map((o) => o.name), [out, few, league, name]);
   // where they stood: over the season, or in the one match chosen
   const met = day ? matches?.find((m) => m.day === day) ?? null : null;
   const stood = useMemo((): Stood[] => {
@@ -279,7 +286,8 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
           { l: 'Overall', v: n1(club?.all ?? NaN), sub: <>{place ? `${ord(place)} of ${placed} in the league` : 'too few players to place'}{opens && <> <button type="button" className="link" aria-expanded={behind} aria-controls="lx-behind" onClick={() => setBehind(!behind)}>{behind ? 'Hide its players' : 'See its players'}</button></>}</> },
           { l: 'Chances for, less against', v: signed2(v), sub: Number.isFinite(v) ? `xG a game, ${ord(strength.filter((s) => s.v > v).length + 1)} of ${strength.length}` : 'not known' },
           { l: `Of the best ${best.length}`, v: String(club?.best ?? 0), sub: `an even share is ${(evenShare(best.length, counts).get(league)! / counts.get(league)!).toFixed(1)}` },
-          { l: 'Goals', v: taken ? String(goals) : '…', sub: taken ? `from chances worth ${xg.toFixed(1)}` : 'adding them up' },
+          whole ? { l: 'Goals', v: String(whole.g), sub: `from chances worth ${whole.x.toFixed(1)}` }
+            : { l: 'Goals', v: taken && sides !== undefined ? String(goals) : '…', sub: taken && sides !== undefined ? `from chances worth ${xg.toFixed(1)}` : 'adding them up' },
         ]}
         under={opens && (
           <Roll id="lx-behind" open={behind} label={`What ${name}’s overall score is made of`}>
@@ -358,7 +366,7 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
         {club && (
           <ChartPlate id="lx-c-style" wide title={<>How it <em>plays</em></>} minH={480} guide={`A tick is a club of ${theLeague(league)}, the gold dot is ${name}. Press a tick to open that club.`}
             tools={<Segmented label="Rows" value={rows} options={[{ value: 'numbers', label: 'The numbers' }, { value: 'scores', label: 'The seven scores' }]} onChange={setRows} />}
-            note="Its players’ figures for a full game, weighted by their minutes. The clubs most like it, in all five leagues, are found on the twelve numbers shown under Overall and how far up the pitch it plays: alike is about style, not about being as good.">
+            note={`Its players’ figures for a full game, weighted by their minutes.${rows === 'scores' ? ' Finishing is the club’s own: its goals against what its chances were worth.' : ''} The clubs most like it, in all five leagues, are found on the twelve numbers shown under Overall and how far up the pitch it plays: alike is about style, not about being as good.`}>
             {() => (
               <div className="lx-side">
                 <Lines club={club} clubs={mine} lines={lines(rows === 'scores' ? scores : numbers)} openClub={go.openClub} />
@@ -396,7 +404,8 @@ export function ClubPage({ out, name, league, names, by, strong, ends, counts, n
               <div className="lx-side even">
                 <div>{look === 'heat' ? <ChanceMap key={name} shots={taken.list} /> : <Measure>{(w) => <ShotMap key={name} shots={taken.list} width={w} />}</Measure>}<Whose who={taken.who} /></div>
                 <div>
-                  <p className="lx-read"><b className="num">{goals}</b> goals from chances worth <b className="num">{xg.toFixed(1)}</b>: {Math.abs(gap) < 1 ? 'about what they were worth' : `${Math.abs(gap).toFixed(1)} ${gap > 0 ? 'more' : 'fewer'} than an ordinary finisher would have`}.</p>
+                  <p className="lx-read"><b className="num">{goals}</b> goals from chances worth <b className="num">{xg.toFixed(1)}</b>: {against(gap)}.</p>
+                  {whole && gone.length > 0 && (whole.g !== goals || Math.abs(whole.x - xg) >= 0.1) && <p className="hint">The shots of {listed(gone)} are not drawn, because they changed clubs this season. With them it is {whole.g} goals from chances worth {whole.x.toFixed(1)}.</p>}
                   <Measure>{(w) => <Cumulative w={w} ordered={taken.list} upto={null} />}</Measure>
                   {Math.abs(gap) >= 1 && <p className="hint">Read the gap as luck more than skill. When this was tried on every club in December 2026, those above their chances in half of their matches were no likelier than the others to be above them in the rest, so gaps like this tend to close.</p>}
                 </div>
