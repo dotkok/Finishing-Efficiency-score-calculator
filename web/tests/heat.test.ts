@@ -72,7 +72,7 @@ const hex = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2),
 const at = (s: Uint8Array, t: number): RGB => { const i = Math.round(t * 255) * 4; return [s[i], s[i + 1], s[i + 2]]; };
 // each skin's stronger accent on paper, then on ink (theme/tokens.css)
 const SKINS: Record<string, [string, string]> = {
-  gilt: ['#7d6330', '#e2c78a'], chromatic: ['#4b43c8', '#c9a6ff'], glaze: ['#6e6e80', '#d9cbb4'],
+  gilt: ['#7d6330', '#e2c78a'], chromatic: ['#4b43c8', '#c9a6ff'], glaze: ['#666678', '#d9cbb4'],
   loupe: ['#8b2a5a', '#f0b0c0'], red: ['#c22844', '#4cd0dc'], midnight: ['#3d5bb8', '#7cd6f0'],
 };
 
